@@ -4,6 +4,9 @@ bin/
 # Storage for data files
 .data/
 
+#
+./stubs
+
 # Meta files
 .meta/
 
