@@ -14,4 +14,4 @@ bin/
 *.log
 
 # Map pack
-./packs/
+packs/

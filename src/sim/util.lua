@@ -1,8 +1,40 @@
 -- sim/src/sim/util.lua — 基础工具
 local U = {}
 
+local pathmap = require 'sim.pathmap'
+
 U.pack = table.pack
 U.unpack = table.unpack
+
+-- Windows 上标准 Lua 的 fopen 使用 ANSI 代码页，UTF-8 的中文路径打不开。
+-- 这里把 UTF-8 字符转换成当前代码页字节（生成表见 src/sim/pathmap.lua）。
+local IS_WINDOWS = package.config:sub(1, 1) == '\\'
+function U.ansi(p)
+    p = tostring(p)
+    if not IS_WINDOWS or not p:find '[\128-\255]' then return p end
+    local out = {}
+    local i = 1
+    while i <= #p do
+        local b = p:byte(i)
+        if b < 0x80 then
+            out[#out + 1] = string.char(b)
+            i = i + 1
+        else
+            local len = 1
+            if b >= 0xF0 then
+                len = 4
+            elseif b >= 0xE0 then
+                len = 3
+            elseif b >= 0xC0 then
+                len = 2
+            end
+            local ch = p:sub(i, i + len - 1)
+            out[#out + 1] = pathmap[ch] or ch
+            i = i + len
+        end
+    end
+    return table.concat(out)
+end
 
 function U.trim(s)
     return (tostring(s):gsub('^%s+', ''):gsub('%s+$', ''))
@@ -17,7 +49,7 @@ function U.basename(p)
 end
 
 function U.file_exists(p)
-    local f = io.open(p, 'rb')
+    local f = io.open(U.ansi(p), 'rb')
     if f then
         f:close()
         return true
@@ -26,7 +58,7 @@ function U.file_exists(p)
 end
 
 function U.read_file(p)
-    local f = io.open(p, 'rb')
+    local f = io.open(U.ansi(p), 'rb')
     if not f then return nil end
     local data = f:read 'a'
     f:close()
@@ -34,13 +66,22 @@ function U.read_file(p)
 end
 
 function U.write_file(p, data)
-    local f = assert(io.open(p, 'wb'))
+    local f = assert(io.open(U.ansi(p), 'wb'))
     f:write(data)
     f:close()
 end
 
+-- loadfile 的 UTF-8 路径版本：源码名保留原始 UTF-8，报错位置仍是可读的中文路径
+function U.loadfile(p)
+    local data = U.read_file(p)
+    if not data then
+        return nil, tostring(p) .. ': No such file or directory'
+    end
+    return load(data, '@' .. tostring(p), 't')
+end
+
 function U.mkdir(p)
-    os.execute('mkdir "' .. tostring(p):gsub('/', '\\') .. '" 2>nul')
+    os.execute('mkdir "' .. U.ansi(tostring(p):gsub('/', '\\')) .. '" 2>nul')
 end
 
 function U.split(s, sep)

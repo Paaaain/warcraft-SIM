@@ -51,10 +51,59 @@ sim\run.cmd <脚本.lua> [选项]
 | `--call NAME`          | 运行结束后调用全局函数（如 `main`）                                 |
 | `--seed N`             | 随机种子（`GetRandomInt` 等）                                       |
 | `--data DIR`           | 数据目录（`storm` 文件、日志），默认 `sim\.data`                    |
+| `--fixtures DIR`       | 只读数据目录；`storm.load` 在 `--data` 找不到文件时回退到这里       |
+| `--path DIR`           | 追加 `package.path` 搜索目录（可重复；用于地图的 `core/` 等模块根） |
+| `--players N`          | 在线玩家数量（默认 4），其余玩家槽位为电脑/空槽                     |
+| `--jass-root DIR`      | `.j` 文件根目录（默认 `Jass/`）                                     |
+| `--jass-strict`        | 只使用 `.j` 声明（默认）                                            |
+| `--no-jass-strict`     | 叠加 `.meta` 生成数据作为补充                                       |
 | `--verbose`            | 打印 `DisplayTextToPlayer` / 日志输出                               |
 | `--no-trace`           | 不记录句柄创建栈（更快，但泄漏报告没有位置信息）                    |
 
 退出码：`0` 正常；`1` 有泄漏/运行错误（`--strict`）；`2` 用法或环境初始化失败。
+
+---
+
+## JASS 源码（.j）驱动注册
+
+`jass.common` / `jass.code` / `jass.japi` 的函数签名不再写死在 sim 源码里，而是从 `.j` 文件读取：
+
+| 来源                      | 注册到        | 规则                                   |
+| ------------------------- | ------------- | -------------------------------------- |
+| `Jass/Base/Common.j`      | `jass.common` | 所有 `native` / `constant native`      |
+| `Jass/Base/Blizzard.j` 等 | `jass.code`   | 所有 `function`                        |
+| `Jass/Japi/*.j`           | `jass.japi`   | 只取 `native` / `constant native` 部分 |
+
+- 解析器是 [jass_source.lua](src/sim/jass_source.lua)；
+  `register_japi(text)` 复用同一个解析器，因此地图里写的 native 声明与 `.j` 文件行为一致。
+- 平台接口同时支持 `DzXxx` 与 `Xxx` 两种写法：`.j` 只声明 `DzXxx` 时，`japi.Xxx` 会自动回退。
+- 默认 `--jass-strict`：只使用 `.j` 声明。`.j` 较旧时可用 `--no-jass-strict` 叠加 `.meta`；
+  也可运行 [gen_jass_compat.lua](tools/gen_jass_compat.lua) 生成 `DbCompat.j` 补齐缺少的新补丁函数。
+- `Jass/Japi/SimCompat.j` 声明 sim 提供语义、但标准 `.j` 中没有的 native（如 `GetTriggerEvent`）；
+  真实行为在 `src/sim/natives_japi.lua` 中实现。
+
+---
+
+## 调试 `packs\scripts`（地图工程，可选）
+
+地图工程一般不是一个单文件，而是带 `core/`、`配置/`、`系统/` 等目录的模块树。把入口脚本交给 sim 即可：
+
+```bat
+run.cmd packs\scripts\init.lua --warmup 35 --time 60 --sample 10 ^
+        --fixtures stubs\mapdata --no-strict
+```
+
+- `Sim.load` 会自动把脚本目录、脚本目录下的 `core/`、以及上一级目录加入 `package.path`，
+  因此 `require 'core.xxx'`、`require 'util.xxx'`、`require 'scripts.core.xxx'` 都能解析。
+- Windows 上标准 Lua 的 `fopen` 使用 ANSI 代码页，中文模块名（`require '配置'`）默认打不开。
+  sim 内置了一个 `package.searchers`，会按 `src/sim/pathmap.lua` 把 UTF-8 路径转成当前代码页字节。
+  如果地图新增了中文文件名，用 `tools\gen_pathmap.ps1` 重新生成映射表。
+- `stubs/` 提供地图构建期生成物的本地替代：
+    - `stubs/symbol/*`：`symbol.unit/item/rect/ability/spellbook/orderSkill`（名称 ↔ FourCC、ID 池、预设区域）；
+    - `stubs/libxl/excel.lua`：最小 `state.xlsx`（成长属性），其它表返回 nil（地图走“未找到数据表”分支）；
+    - `stubs/mapdata/`：最小 `.iniconfig` / `config.lni`，让配置、模式选择能启动。
+      真实数据存在时应优先使用真实数据；这些桩只用于在没有 MPQ/Excel 的环境里跑通逻辑。
+- 默认只把前 4 个玩家槽设为在线；`--players N` 可调整。
 
 ---
 
@@ -174,9 +223,16 @@ sim\
     generic.lua                 类型驱动的通用兜底层
     globals.lua                 _G.PATH / import / register_japi / post_message
     init.lua                    启动、加载脚本、报告（`require 'sim'` 的助手也在这里）
+    pathmap.lua                 UTF-8 -> Windows ANSI 路径映射（gen_pathmap.ps1 生成）
+    jass_source.lua             解析 Jass/Base、Jass/Japi 下的 .j 声明
   tools\gen.lua                 从 .meta 生成 API 数据库
+  tools\gen_jass_compat.lua     从 .meta 生成 Jass/Base、Jass/Japi 的 DbCompat.j
+  tools\gen_pathmap.ps1         从 packs\scripts 的文件名生成 pathmap.lua
   gen\api_db.lua, constants.lua, types.lua   生成结果（勿手改）
-  tests\                        自测（92 个用例）
+  Jass\Base\*.j                 标准库（Common.j / Blizzard.j / Cheats.j / DbCompat.j）
+  Jass\Japi\*.j                 平台 native（含 DbCompat.j / SimCompat.j）
+  stubs\                        地图构建期生成物的本地替代（symbol / libxl / LNI 数据）
+  tests\                        自测（104 个用例）
   examples\                     clean.lua / leak.lua
 ```
 
@@ -199,6 +255,9 @@ sim\bin\lua54.exe sim\tools\gen.lua --check   :: 校验是否与 .meta 不同步
 - 输出 `gen/api_db.lua`（3554 个函数签名 + 3 个类级构造器）、`gen/constants.lua`（1901 个常量）、
   `gen/types.lua`（句柄继承链）。
 
+> `jass.common` / `jass.code` / `jass.japi` 的函数签名在启动时会以 `Jass/Base`、`Jass/Japi`
+> 下的 `.j` 文件为准（默认 strict；`--no-jass-strict` 时再叠加 `.meta` 生成数据）。
+
 ### 2. 三层分发
 
 每个模块表的 `__index` 依次尝试：
@@ -214,7 +273,7 @@ sim\bin\lua54.exe sim\tools\gen.lua --check   :: 校验是否与 .meta 不同步
 - `Convert*(n)` → 原样返回 `n`（JASS 的枚举句柄本来就是整数）；
 - `Destroy*(h)` / `Release*(h)` → 释放句柄；
 - `SetXxx(obj, v)` / `GetXxx(obj)` → 属性记忆（会自动对齐 `DzFrameSetText` / `DzFrameGetText`）；
-- 其它 → 按 `---@return` 的类型给默认值，返回对象类型时分配**真实句柄**（因此也能被泄漏检测统计）；
+- 其它 → 按声明（`.j` 或 `.meta`）的返回类型给默认值，返回对象类型时分配**真实句柄**（因此也能被泄漏检测统计）；
 - `jass.code` 里形如 `KillUnitBJ` 且 `jass.common` 有同参数个数的 `KillUnit` 时自动委托。
 
 ### 3. 句柄与泄漏
@@ -256,8 +315,10 @@ sim\bin\lua54.exe sim\tools\gen.lua --check   :: 校验是否与 .meta 不同步
 | 渲染 / 音频 / 真实网络                   | 不实现。`yasio` 是进程内回环（写入的数据在下一次 dispatch 作为收到的包），足以驱动封包/解包逻辑                    |
 | `ffi`                                    | 只记录 `cdef` 并提供安全桩：`new/sizeof/typeof/cast/load` 可调用，真实 C 调用返回 0（`cfg.ffi_strict` 可改为抛错） |
 | `lpeglabel`                              | 支持 `P/S/R/C/Ct/Cc/Cp/Cg/Cb/B`、运算符与 `match`；语法（grammar）、`Carg/Cmt/Cs/Cf` 会明确报错                    |
-| `storm`                                  | 文件读写在 `--data` 目录下（绝对路径直接放行）                                                                     |
+| `storm`                                  | 文件读写在 `--data` 目录下（绝对路径直接放行）；读不到时回退 `--fixtures`                                          |
 | 时间                                     | 虚拟时间，与真实帧率无关；周期定时器不会丢帧                                                                       |
+| 中文模块名 / 路径                        | Windows 下自动按代码页转换（`src/sim/pathmap.lua`）；新增文件名需重新生成映射表                                    |
+| 平台数据（SLK / Excel）                  | 没有真实数据时按空记录处理；`stubs/` 提供最小替代，用于跑通逻辑而非还原数值                                        |
 | Lua 版本                                 | 5.4（地图运行时可能是 5.3/LuaJIT 变体，`ffi` 已按桩处理）                                                          |
 | `hashtable`                              | 归入世界对象：引擎里没有销毁语义，报告不把它算作泄漏                                                               |
 | `Class` 库（`.meta/native/class.d.lua`） | 属于地图侧库，不在 `.meta/client` 范围内，未实现                                                                   |
@@ -288,4 +349,7 @@ end)
 ## 维护
 
 - 修改 `.meta` 后执行 `sim\bin\lua54.exe sim\tools\gen.lua`（或 `--check` 验证没跑偏）；
+- 修改 `.meta` 后同时执行 `sim\bin\lua54.exe sim\tools\gen_jass_compat.lua`，
+  重新生成 `Jass/Base/DbCompat.j`、`Jass/Japi/DbCompat.j`；
+- 新增/修改 `Jass/Base`、`Jass/Japi` 下的 `.j` 文件后无需改 sim 源码，启动时会自动解析；
 - `sim\.data` 是运行时数据目录（日志、strom 文件、测试产物），可随时删除。

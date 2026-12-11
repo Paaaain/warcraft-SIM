@@ -1,5 +1,6 @@
 -- sim/src/sim/globals.lua — basic.lua 里的全局环境：PATH/import/register_japi/post_message
 local U = require 'sim.util'
+local JassSource = require 'sim.jass_source'
 
 local G = {}
 
@@ -15,6 +16,51 @@ local TYPE_DEFAULTS = {
 
 function G.install(ctx)
     local cfg = ctx.cfg
+
+    -- 地图脚本按“句柄就是整数”的运行时编写，经常用 %d 格式化句柄。
+    -- sim 的对象句柄是 table（为了 __gc 泄漏检测），这里在 string.format 里自动转成 id。
+    if not package.__sim_format_wrapped then
+        package.__sim_format_wrapped = true
+        local raw_format = string.format
+        local NUMERIC_SPEC = { d = true, i = true, o = true, u = true, x = true, X = true, c = true }
+        string.format = function(fmt, ...)
+            if type(fmt) ~= 'string' then return raw_format(fmt, ...) end
+            -- LuaJIT/5.1 接受 C 的空格标志（如 % 7s），5.4 会报 invalid conversion
+            fmt = fmt:gsub('%%([%-%+ #0]*)(%d*)', function(flags, width)
+                if flags:find(' ', 1, true) then flags = flags:gsub(' ', '') end
+                return '%' .. flags .. width
+            end)
+            local n = select('#', ...)
+            if n == 0 then return raw_format(fmt) end
+            local args = table.pack(...)
+            local argIndex = 0
+            local i = 1
+            while i <= #fmt do
+                local ch = fmt:sub(i, i)
+                if ch == '%' then
+                    local j = i + 1
+                    if fmt:sub(j, j) == '%' then
+                        i = j + 1
+                    else
+                        while j <= #fmt and fmt:sub(j, j):match '[%-%+ #0%d%.%$]' do j = j + 1 end
+                        local spec = fmt:sub(j, j)
+                        if spec ~= '' then
+                            argIndex = argIndex + 1
+                            local value = args[argIndex]
+                            if NUMERIC_SPEC[spec] and type(value) == 'table' then
+                                local rec = rawget(value, '__rec')
+                                if rec then args[argIndex] = rec.id end
+                            end
+                        end
+                        i = j + 1
+                    end
+                else
+                    i = i + 1
+                end
+            end
+            return raw_format(fmt, table.unpack(args, 1, args.n))
+        end
+    end
 
     -- 生成的全局变量
     for _, gv in ipairs(ctx.db.globalvars or {}) do
@@ -75,7 +121,7 @@ function G.install(ctx)
 
         local path = resolveRelative(name, callerDir)
         if loaded[path] ~= nil then return loaded[path] end
-        local chunk, err = loadfile(path)
+        local chunk, err = U.loadfile(path)
         if not chunk then
             error(('import: 加载失败 %s\n%s'):format(path, tostring(err)), 2)
         end
@@ -86,47 +132,19 @@ function G.install(ctx)
     end)
 
     -- register_japi：解析 JASS 风格声明并注册到 jass.japi
-    local function mapType(jassType)
-        local t = (jassType or ''):lower()
-        if t == 'integer' then return 'integer' end
-        if t == 'real' then return 'real' end
-        if t == 'boolean' then return 'boolean' end
-        if t == 'string' then return 'string' end
-        if t == 'nothing' or t == '' then return nil end
-        if t == 'code' then return 'code' end
-        if t == 'handle' then return 'handle' end
-        if t == 'unit' then return 'unit' end
-        if t == 'player' then return 'player' end
-        if t == 'group' then return 'group' end
-        if t == 'timer' then return 'timer' end
-        if t == 'trigger' then return 'trigger' end
-        if t == 'location' then return 'location' end
-        if t == 'rect' then return 'rect' end
-        if t == 'item' then return 'item' end
-        if t == 'effect' then return 'effect' end
-        return 'integer'
-    end
-
+    -- 与 Jass/Base、Jass/Japi 下的 .j 文件使用同一个解析器。
     rawset(_G, 'register_japi', function(definition)
-        local text = tostring(definition or '')
+        local declarations = JassSource.parse(definition)
         ctx.registeredJapi = ctx.registeredJapi or {}
         local count = 0
-        for line in (text .. '\n'):gmatch '([^\n]*)\n' do
-            local kind, name, args, ret = line:match '^%s*(%a+)%s+([%w_]+)%s+takes%s+(.-)%s+returns%s+(%w+)'
-            if name then
-                local params = {}
-                if args and args:lower() ~= 'nothing' and args ~= '' then
-                    for _, token in ipairs(U.split(args, ',')) do
-                        local typ, pname = token:match '^%s*(%w+)%s*([%w_]*)'
-                        if typ then
-                            params[#params + 1] = { pname ~= '' and pname or ('arg' .. (#params + 1)), mapType(typ) }
-                        end
-                    end
-                end
-                local rtype = mapType(ret)
-                local sig = { name = name, params = params, returns = rtype and { rtype } or {} }
-                ctx.sigOf['jass.japi'][name] = sig
-                local fn = function(...)
+        for _, declaration in ipairs(declarations) do
+            local name = declaration.name
+            local sig = JassSource.toSig(declaration)
+            ctx.sigOf['jass.japi'][name] = sig
+            -- 已经实现过语义的接口保持真实行为（例如 DzGetMouseX / DzFrameSetText）
+            if not ctx:has('jass.japi', name) then
+                local rtype = sig.returns[1]
+                local fallback = function(...)
                     if rtype == nil then return nil end
                     if rtype == 'integer' then return 0 end
                     if rtype == 'real' then return 0.0 end
@@ -134,11 +152,15 @@ function G.install(ctx)
                     if rtype == 'string' then return '' end
                     return nil
                 end
-                ctx:def('jass.japi', name, fn)
-                ctx.api['jass.japi'][name] = fn
-                ctx.registeredJapi[name] = sig
-                count = count + 1
+                ctx:def('jass.japi', name, fallback)
+                -- jass.common 里有同名实现时直接复用（如 UnitAlive）
+                if ctx.sigOf['jass.common'][name] then
+                    ctx.semantic['jass.japi'][name] = function(...) return ctx:common(name)(...) end
+                end
             end
+            ctx.api['jass.japi'][name] = nil
+            ctx.registeredJapi[name] = sig
+            count = count + 1
         end
         return count
     end)

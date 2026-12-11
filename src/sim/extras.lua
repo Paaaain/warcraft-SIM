@@ -30,11 +30,29 @@ local function parseLni(text)
             end))
         end
         if token:match '^%{' then
+            local body = token:match '^{(.*)}$' or ''
             local arr = {}
-            for item in token:gmatch '{([^}]*)}' do
-                for part in item:gmatch '[^,]+' do
-                    local v = parseValue(part)
-                    if v ~= nil then arr[#arr + 1] = v end
+            -- 先按顶层逗号切分（忽略 {} 内部的逗号）
+            local parts, depth, start = {}, 0, 1
+            for i = 1, #body do
+                local ch = body:sub(i, i)
+                if ch == '{' then
+                    depth = depth + 1
+                elseif ch == '}' then
+                    depth = depth - 1
+                elseif ch == ',' and depth == 0 then
+                    parts[#parts + 1] = body:sub(start, i - 1)
+                    start = i + 1
+                end
+            end
+            parts[#parts + 1] = body:sub(start)
+            for _, part in ipairs(parts) do
+                local k, v = part:match '^%s*([^=]-)%s*=%s*(.+)$'
+                if k and k ~= '' then
+                    arr[U.trim(k)] = parseValue(v)
+                else
+                    local v2 = parseValue(part)
+                    if v2 ~= nil then arr[#arr + 1] = v2 end
                 end
             end
             return arr
@@ -59,21 +77,31 @@ local function parseLni(text)
             elseif name == 'enum' then
                 section = enum
             else
-                data[name] = data[name] or {}
-                section = data[name]
+                -- 支持 [link.mallitem] 这样的嵌套 section
+                local cur = data
+                for part in name:gmatch '[^%.]+' do
+                    if type(cur[part]) ~= 'table' then cur[part] = {} end
+                    cur = cur[part]
+                end
+                section = cur
             end
             sectionName = name
-        elseif line:match '^[%w_%.%-]+%s*=' then
-            local key, rest = line:match '^([%w_%.%-]+)%s*=%s*(.*)$'
-            -- 支持跨行数组
-            if rest:match '^%{' and not rest:match '%}' then
-                while i <= #lines do
-                    rest = rest .. ' ' .. U.trim(lines[i])
-                    i = i + 1
-                    if rest:match '%}' then break end
+        else
+            local key, rest = line:match '^([^=]-)%s*=%s*(.*)$'
+            if key and key ~= '' then
+                key = U.trim(key)
+                local numKey = tonumber(key)
+                if numKey and math.type(numKey) == 'integer' then key = numKey end
+                -- 支持跨行数组
+                if rest:match '^%{' and not rest:match '%}' then
+                    while i <= #lines do
+                        rest = rest .. ' ' .. U.trim(lines[i])
+                        i = i + 1
+                        if rest:match '%}' then break end
+                    end
                 end
+                section[key] = parseValue(rest)
             end
-            section[key] = parseValue(rest)
         end
     end
 
@@ -137,7 +165,11 @@ local function makeFfi(ctx)
         return newCdata(nelem and math.tointeger(nelem) or nil)
     end
     ffi.typeof = function(ct) return ct end
-    ffi.cast = function(ct, v) return v end
+    ffi.cast = function(ct, v)
+        local cdata = newCdata(nil)
+        cdata[0] = v
+        return cdata
+    end
     ffi.metatype = function(ct, mt) return ct end
     ffi.gc = function(cdata, finalizer) return cdata end
     ffi.sizeof = function(ct, nelem)
@@ -184,6 +216,12 @@ function E.install(ctx)
     rt.sleep = false
     rt.catch_crash = true
     rt.debugger = 0
+    rt.error_handle = function(err)
+        local ok, msg = pcall(tostring, err)
+        if not ok then msg = 'error' end
+        local ok2, tb = pcall(debug.traceback, msg, 2)
+        return ok2 and tb or msg
+    end
 
     -- jass.debug --------------------------------------------------------
     local dbg = ctx.api['jass.debug']
@@ -226,7 +264,7 @@ function E.install(ctx)
             if path:sub(1, 1) ~= '/' and not path:match '^%a:' then
                 path = (cfg.log_path ~= '' and cfg.log_path or cfg.data_dir) .. '/' .. path
             end
-            local f = io.open(path, 'ab')
+            local f = io.open(U.ansi(path), 'ab')
             if f then
                 f:write(('[%8.3f][%s] %s\n'):format(ctx.sched.now, level, text))
                 f:close()
@@ -261,7 +299,14 @@ function E.install(ctx)
         return cfg.data_dir .. '/' .. path
     end
     storm.load = function(path)
-        return U.read_file(resolvePath(path))
+        local data = U.read_file(resolvePath(path))
+        if data == nil and cfg.fixtures_dir ~= '' then
+            local p = tostring(path or '')
+            if p:sub(1, 1) ~= '/' and not p:match '^%a:' then
+                data = U.read_file(cfg.fixtures_dir .. '/' .. p)
+            end
+        end
+        return data
     end
     storm.save = function(path, data)
         local p = resolvePath(path)
@@ -297,8 +342,20 @@ function E.install(ctx)
             slk.miscsData[sub] = values
         end
     end
+    -- 没有真实 SLK 数据时，按需生成空记录（地图里大量 slk.xxx[id].field 读取）
+    local function autoRecord()
+        local mt = {}
+        mt.__index = function(t, k)
+            if k == nil then return nil end
+            -- 技能记录至少要有 Order（地图用它作为 play_skills 的键）
+            local v = { Order = k }
+            rawset(t, k, v)
+            return v
+        end
+        return setmetatable({}, mt)
+    end
     for _, name in ipairs { 'unit', 'item', 'destructable', 'doodad', 'ability', 'buff', 'upgrade' } do
-        slk[name] = slk[name] or {}
+        slk[name] = autoRecord()
     end
 
     -- jass.selector -----------------------------------------------------
@@ -326,10 +383,18 @@ function E.install(ctx)
             return base
         end,
         __newindex = function(_, k, v)
+            local common = ctx.api['jass.common']
             if v == nil then
                 ctx.hookOverrides[k] = nil
+                local base = ctx.baseCommon[k]
+                if base ~= nil then rawset(common, k, base) end
             else
+                -- 先确保原实现已缓存（hook.CreateUnit 里通常会调用捕获的原函数）
+                if ctx.baseCommon[k] == nil and ctx.hookOverrides[k] == nil then
+                    local _ = common[k]
+                end
                 ctx.hookOverrides[k] = v
+                rawset(common, k, v)
             end
         end,
     })
@@ -393,6 +458,29 @@ function E.install(ctx)
             p = (cfg.path ~= '' and cfg.path or cfg.data_dir) .. '/' .. p
         end
         return U.read_file(p) or ''
+    end
+    -- 原生列表（handle 列表）；地图只用 create_list / 枚举，用普通表足以模拟
+    msg.create_list = function() return {} end
+    msg.list_add = function(list, handle)
+        if type(list) == 'table' then list[#list + 1] = handle end
+    end
+    msg.list_remove = function(list, handle)
+        if type(list) ~= 'table' then return end
+        for i = #list, 1, -1 do
+            if list[i] == handle then table.remove(list, i) end
+        end
+    end
+    msg.list_enum_range = function(list, x, y, range)
+        local out = {}
+        local r2 = (range or 0.0) * (range or 0.0)
+        for _, handle in ipairs(list or {}) do
+            local u = ctx:unit(handle)
+            if u then
+                local dx, dy = u.x - (x or 0.0), u.y - (y or 0.0)
+                if dx * dx + dy * dy <= r2 then out[#out + 1] = handle end
+            end
+        end
+        return out
     end
 
     -- jass.bignum -------------------------------------------------------

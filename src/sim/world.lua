@@ -103,14 +103,15 @@ function W.install(ctx)
     }
     for i = 0, 15 do
         local h                                  = ctx.handle:new('player', 'Player')
+        local online                             = i < (ctx.cfg.online_players or 4)
         local data                               = {
             id                 = i,
             handle             = h,
             name               = names[i] or ('Player ' .. (i + 1)),
             race               = C.RACE_HUMAN or 1,
             color              = C.PLAYER_COLOR_RED or 0,
-            controller         = (i <= 11) and (C.MAP_CONTROL_USER or 0) or (C.MAP_CONTROL_COMPUTER or 1),
-            slot_state         = (i <= 11) and (C.PLAYER_SLOT_STATE_PLAYING or 1) or (C.PLAYER_SLOT_STATE_EMPTY or 0),
+            controller         = online and (C.MAP_CONTROL_USER or 0) or (C.MAP_CONTROL_COMPUTER or 1),
+            slot_state         = online and (C.PLAYER_SLOT_STATE_PLAYING or 1) or (C.PLAYER_SLOT_STATE_EMPTY or 0),
             team               = (i <= 11) and 0 or 3,
             start_location     = i,
             gold               = 0,

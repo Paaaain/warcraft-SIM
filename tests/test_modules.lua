@@ -196,6 +196,58 @@ test('jass.hook 替换 native 后立即生效，并可调用原函数', function
     assert(C.GetUnitX(u) == 10.0, '取消勾子后恢复')
 end)
 
+test('jass.hook 中调用从 jass.common 捕获的原函数不会递归', function(ctx)
+    local C = require('jass.common')
+    local hook = require('jass.hook')
+    local u = C.CreateUnit(C.Player(0), 0x68706561, 3.0, 0.0, 0)
+    local original = C.GetUnitX
+    hook.GetUnitX = function(h) return original(h) + 1.0 end
+    assert(C.GetUnitX(u) == 4.0, '捕获的引用应保持原实现')
+    hook.GetUnitX = nil
+end)
+
+test('register_japi 不覆盖已实现的平台语义', function(ctx)
+    ctx.input.mouseX = 123
+    register_japi('native DzGetMouseX takes nothing returns integer')
+    local japi = require('jass.japi')
+    assert(japi.DzGetMouseX() == 123, '应保留 DzGetMouseX 的真实实现')
+end)
+
+test('lni 支持数字键、嵌套 section 与内联表', function(ctx)
+    local lni = require('jass.lni')
+    local data = lni([[
+[gameMode]
+1 = { GameMode = "测试模式", GameDifficult = 1 }
+[link.mallitem]
+道具 = "i001"
+]])
+    assert(data.gameMode[1].GameMode == '测试模式', '数字键 + 内联表')
+    assert(data.gameMode[1].GameDifficult == 1, '内联数字')
+    assert(data.link.mallitem['道具'] == 'i001', '嵌套 section')
+end)
+
+test('UTF-8 路径的 loadfile（Windows ANSI 转换）', function(ctx)
+    local path = ctx.cfg.data_dir .. '/unit_test/配置.lua'
+    U.write_file(path, 'return 42')
+    local chunk, err = U.loadfile(path)
+    assert(chunk, '应能加载中文路径: ' .. tostring(err))
+    assert(chunk() == 42)
+end)
+
+test('jass.japi 未声明函数回退到 jass.common', function(ctx)
+    local C = require('jass.common')
+    local japi = require('jass.japi')
+    assert(type(japi.IsTerrainPathable) == 'function', 'japi 应能调用 common native')
+    local u = C.CreateUnit(C.Player(0), 0x68706561, 0, 0, 0)
+    local trig = C.CreateTrigger()
+    C.TriggerRegisterUnitEvent(trig, u, C.EVENT_UNIT_DEATH)
+    local seen
+    C.TriggerAddAction(trig, function() seen = japi.GetTriggerUnit() end)
+    C.KillUnit(u)
+    assert(seen == u, 'japi.GetTriggerUnit 应返回事件单位')
+    C.DestroyTrigger(trig)
+end)
+
 test('jass.globals 每次赋值都触发变量事件', function(ctx)
     local C = require('jass.common')
     local globals = require('jass.globals')

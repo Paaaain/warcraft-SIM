@@ -1,0 +1,12 @@
+; 本地调试桩：最小配置，避免 配置/额外Api/player.lua 在加载期索引 nil。
+; 真实数据里的 [link.mallitem] 保存商城物品映射。
+
+DefaultGameMode = 测试模式
+
+[link]
+
+[link.mallitem]
+
+[gameMode]
+1 = { GameMode = "测试模式", ModeName = "测试模式", GameDifficult = 1, GameDifficultMax = 10 }
+2 = { GameMode = "挂机模式", ModeName = "挂机模式", GameDifficult = 1, GameDifficultMax = 10 }

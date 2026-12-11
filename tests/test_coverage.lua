@@ -3,22 +3,20 @@ test('所有模块的函数与常量均可解析（不会 call nil）', function
     local checkedFuncs, checkedConsts = 0, 0; local checkedStatics = 0
     local missing = {}
 
-    local moduleNames = {}
-    for name in pairs(ctx.db.modules) do
-        if name ~= '_G' then moduleNames[#moduleNames + 1] = name end
-    end
-    table.sort(moduleNames)
-
     local FALLBACK_OK = { ['jass.hook'] = true, ['jass.dzapi'] = true }
+
+    local moduleNames = {}
+    for _, name in ipairs(ctx.moduleNames) do moduleNames[#moduleNames + 1] = name end
+    table.sort(moduleNames)
 
     for _, name in ipairs(moduleNames) do
         local loaded = require(name)
-        local mod = ctx.db.modules[name]
-        for _, fn in ipairs(mod.functions) do
+        local sigs = ctx.sigOf[name] or {}
+        for fnName in pairs(sigs) do
             checkedFuncs = checkedFuncs + 1
-            local value = type(loaded) == 'table' and loaded[fn.name] or nil
+            local value = type(loaded) == 'table' and loaded[fnName] or nil
             if type(value) ~= 'function' then
-                missing[#missing + 1] = name .. '.' .. fn.name
+                missing[#missing + 1] = name .. '.' .. fnName
             end
         end
         local consts = ctx.consts[name]

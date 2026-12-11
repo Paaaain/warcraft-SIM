@@ -1162,13 +1162,14 @@ function N.install(ctx)
 
     local function addEvent(triggerHandle, desc)
         local t = ctx:trigger(triggerHandle)
-        if not t then return triggerHandle end
+        if not t then return 0 end
+        local eventHandle = ctx:newEvent(triggerHandle, desc)
         t.events[#t.events + 1] = desc
-        return triggerHandle
+        return eventHandle
     end
     d('TriggerRegisterTimerEvent', function(t, timeout, periodic)
         local token = {}
-        addEvent(t, { kind = 'triggertimer', token = token })
+        local eventHandle = addEvent(t, { kind = 'triggertimer', token = token })
         local generation = 0
         local function schedule(at)
             generation = generation + 1
@@ -1185,98 +1186,78 @@ function N.install(ctx)
             end, 'trigger-timer')
         end
         schedule(ctx.sched.now + (timeout or 0))
-        return t
+        return eventHandle
     end)
     d('TriggerRegisterTimerExpireEvent', function(t, timer)
-        addEvent(t, { kind = 'timerexpire', timer = timer })
-        return t
+        return addEvent(t, { kind = 'timerexpire', timer = timer })
     end)
     d('TriggerRegisterGameEvent', function(t, eventid)
-        addEvent(t, { kind = 'gameevent', eventid = eventid })
-        return t
+        return addEvent(t, { kind = 'gameevent', eventid = eventid })
     end)
     d('TriggerRegisterGameStateEvent', function(t, whichState, op, limit)
-        addEvent(t, { kind = 'gamestate', state = whichState, op = op, limit = limit })
-        return t
+        return addEvent(t, { kind = 'gamestate', state = whichState, op = op, limit = limit })
     end)
     d('TriggerRegisterPlayerEvent', function(t, whichPlayer, eventid)
-        addEvent(t, { kind = 'playerevent', playerid = ctx:playerId(whichPlayer) or 0, eventid = eventid })
-        return t
+        return addEvent(t, { kind = 'playerevent', playerid = ctx:playerId(whichPlayer) or 0, eventid = eventid })
     end)
     d('TriggerRegisterPlayerUnitEvent', function(t, whichPlayer, eventid, filter)
-        addEvent(t, { kind = 'playerunit', playerid = ctx:playerId(whichPlayer) or 0, eventid = eventid })
-        return t
+        return addEvent(t, { kind = 'playerunit', playerid = ctx:playerId(whichPlayer) or 0, eventid = eventid })
     end)
     d('TriggerRegisterUnitEvent', function(t, unit, eventid)
-        addEvent(t, { kind = 'unitevent', unit = unit, eventid = eventid })
-        return t
+        return addEvent(t, { kind = 'unitevent', unit = unit, eventid = eventid })
     end)
     d('TriggerRegisterFilterUnitEvent', function(t, unit, eventid, filter)
-        addEvent(t, { kind = 'unitevent', unit = unit, eventid = eventid })
-        return t
+        return addEvent(t, { kind = 'unitevent', unit = unit, eventid = eventid })
     end)
     d('TriggerRegisterEnterRegion', function(t, region, filter)
-        addEvent(t, { kind = 'regionenter', region = region })
-        return t
+        return addEvent(t, { kind = 'regionenter', region = region })
     end)
     d('TriggerRegisterLeaveRegion', function(t, region, filter)
-        addEvent(t, { kind = 'regionleave', region = region })
-        return t
+        return addEvent(t, { kind = 'regionleave', region = region })
     end)
     d('TriggerRegisterDeathEvent', function(t, widget)
-        addEvent(t, { kind = 'widgetdeath', widget = widget })
-        return t
+        return addEvent(t, { kind = 'widgetdeath', widget = widget })
     end)
     d('TriggerRegisterDialogEvent', function(t, dialog)
-        addEvent(t, { kind = 'dialog', dialog = dialog })
-        return t
+        return addEvent(t, { kind = 'dialog', dialog = dialog })
     end)
     d('TriggerRegisterDialogButtonEvent', function(t, button)
-        addEvent(t, { kind = 'dialogbutton', button = button })
-        return t
+        return addEvent(t, { kind = 'dialogbutton', button = button })
     end)
     d('TriggerRegisterTrackableHitEvent', function(t, trackable)
-        addEvent(t, { kind = 'trackablehit', trackable = trackable })
-        return t
+        return addEvent(t, { kind = 'trackablehit', trackable = trackable })
     end)
     d('TriggerRegisterTrackableTrackEvent', function(t, trackable)
-        addEvent(t, { kind = 'trackabletrack', trackable = trackable })
-        return t
+        return addEvent(t, { kind = 'trackabletrack', trackable = trackable })
     end)
     d('TriggerRegisterUnitInRange', function(t, unit, range, filter)
-        addEvent(t, { kind = 'unitinrange', unit = unit, radius = range })
-        return t
+        return addEvent(t, { kind = 'unitinrange', unit = unit, radius = range })
     end)
     d('TriggerRegisterPlayerStateEvent', function(t, whichPlayer, whichState, op, limit)
-        addEvent(t, {
+        return addEvent(t, {
             kind = 'playerstate',
             playerid = ctx:playerId(whichPlayer) or 0,
             state = whichState,
             op = op,
             limit = limit,
         })
-        return t
     end)
     d('TriggerRegisterUnitStateEvent', function(t, unit, whichState, op, limit)
-        addEvent(t, { kind = 'unitstate', unit = unit, state = whichState, op = op, limit = limit })
-        return t
+        return addEvent(t, { kind = 'unitstate', unit = unit, state = whichState, op = op, limit = limit })
     end)
     d('TriggerRegisterPlayerAllianceChange', function(t, whichPlayer, allianceType)
-        addEvent(t, { kind = 'alliancechange', playerid = ctx:playerId(whichPlayer) or 0, alliance = allianceType })
-        return t
+        return addEvent(t, { kind = 'alliancechange', playerid = ctx:playerId(whichPlayer) or 0, alliance = allianceType })
     end)
     d('TriggerRegisterPlayerChatEvent', function(t, whichPlayer, chatMessageToCompareTo, exactMatchOnly)
-        addEvent(t, {
+        return addEvent(t, {
             kind = 'chat',
             playerid = ctx:playerId(whichPlayer) or 0,
             text = chatMessageToCompareTo,
             exact = exactMatchOnly and true or false,
         })
-        return t
     end)
     d('TriggerRegisterVariableEvent', function(t, varName, op, limit)
-        addEvent(t, { kind = 'variable', name = varName, op = op, limit = limit })
-        return t
+        return addEvent(t, { kind = 'variable', name = varName, op = op, limit = limit })
     end)
 
     -- 单位进入范围（由移动触发）

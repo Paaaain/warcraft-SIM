@@ -1,0 +1,4 @@
+; 本地调试桩：地图 LNI 配置文件清单
+; 真实地图会从 MPQ 读取 .iniconfig；这里只提供最小可运行配置。
+[config]
+1 = config.lni

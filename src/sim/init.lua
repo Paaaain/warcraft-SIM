@@ -13,6 +13,26 @@ function Sim.bootstrap(simRoot)
     }, ';')
 end
 
+-- 让 require 支持 UTF-8 路径：默认 Lua searcher 用 fopen，打不开中文文件名
+function Sim.installSearcher()
+    if package.__sim_unicode_searcher then return end
+    package.__sim_unicode_searcher = true
+    local function searcher(name)
+        local tried = {}
+        local searchName = name:gsub('%.', '/')
+        for template in package.path:gmatch '[^;]+' do
+            local filename = template:gsub('%?', function() return searchName end)
+            local chunk, err = U.loadfile(filename)
+            if chunk then return chunk, filename end
+            if err and not tostring(err):match 'No such file' then
+                tried[#tried + 1] = '\n\t' .. tostring(err)
+            end
+        end
+        return table.concat(tried)
+    end
+    table.insert(package.searchers, 2, searcher)
+end
+
 -- 启动一个虚拟环境
 -- opts: { path=脚本目录, data_dir=, log_path=, map_name=, verbose=, seed=, ignore_types=, trace= }
 function Sim.boot(opts)
@@ -20,6 +40,7 @@ function Sim.boot(opts)
     local simRoot = opts.sim_root or (package.path:match '([^;]+)/src/%?%.lua' or 'sim')
     opts.sim_root = simRoot
     Sim.bootstrap(simRoot)
+    Sim.installSearcher()
 
     if opts.seed then math.randomseed(opts.seed) else math.randomseed(os.time()) end
 
@@ -51,9 +72,18 @@ function Sim.load(ctx, scriptPath)
     local dir = U.dirname(path)
     if dir ~= '' and dir ~= '.' then
         ctx.cfg.path = ctx.cfg.path ~= '' and ctx.cfg.path or dir
-        package.path = dir .. '/?.lua;' .. dir .. '/?/init.lua;' .. package.path
+        -- 地图脚本常见的两种模块根：脚本目录本身，以及脚本目录下的 core/；
+        -- 少数脚本用 `scripts.xxx` 前缀，因此也把上一级目录加入搜索路径。
+        package.path = table.concat({
+            dir .. '/?.lua',
+            dir .. '/?/init.lua',
+            dir .. '/core/?.lua',
+            dir .. '/core/?/init.lua',
+            dir .. '/../?.lua',
+            package.path,
+        }, ';')
     end
-    local chunk, err = loadfile(path)
+    local chunk, err = U.loadfile(path)
     if not chunk then
         error(('脚本加载失败 %s\n%s'):format(path, tostring(err)), 0)
     end

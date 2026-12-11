@@ -124,6 +124,13 @@ OBJ_MT.__eq = function(a, b)
     if not ra or not rb then return false end
     return ra.id == rb.id
 end
+local function handleNumber(v)
+    if type(v) == 'number' then return v end
+    local rec = type(v) == 'table' and rawget(v, '__rec')
+    return rec and rec.id or 0
+end
+OBJ_MT.__lt = function(a, b) return handleNumber(a) < handleNumber(b) end
+OBJ_MT.__le = function(a, b) return handleNumber(a) <= handleNumber(b) end
 OBJ_MT.__gc = function(t)
     local rec = rawget(t, '__rec')
     if rec and rec.alive and not rec.leakIgnore then

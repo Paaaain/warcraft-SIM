@@ -2,50 +2,55 @@
 --
 -- 负责：加载生成的 API 数据、装配模块表、属性记忆、句柄/调度/泄漏子系统，
 -- 并把各子系统的语义实现挂到 ctx.semantic[module][name] 上。
-local U = require 'sim.util'
-local Handle = require 'sim.handle'
-local Sched = require 'sim.scheduler'
-local Leak = require 'sim.leak'
-local Generic = require 'sim.generic'
+local U           = require 'sim.util'
+local Handle      = require 'sim.handle'
+local Sched       = require 'sim.scheduler'
+local Leak        = require 'sim.leak'
+local Generic     = require 'sim.generic'
+local JassSource  = require 'sim.jass_source'
 
-local Ctx = {}
-Ctx.__index = Ctx
+local Ctx         = {}
+Ctx.__index       = Ctx
 
 local VALUE_TYPES = {
-    frame = true,
-    texture = true,
-    fontstring = true,
-    sprite = true,
-    region2d = true,
+    frame         = true,
+    texture       = true,
+    fontstring    = true,
+    sprite        = true,
+    region2d      = true,
     commandbutton = true,
-    video = true,
-    model = true,
+    video         = true,
+    model         = true,
 }
 
-local CTOR_TYPES = {
-    CreateFrame = 'frame',
-    CreateFrameByTagName = 'frame',
-    CreateSimpleFrame = 'frame',
-    CreateSimpleRegion = 'frame',
-    CreateSimpleTexture = 'texture',
+local CTOR_TYPES  = {
+    CreateFrame            = 'frame',
+    CreateFrameByTagName   = 'frame',
+    CreateSimpleFrame      = 'frame',
+    CreateSimpleRegion     = 'frame',
+    CreateSimpleTexture    = 'texture',
     CreateSimpleFontString = 'fontstring',
-    CreateSimpleSprite = 'sprite',
-    CreateCommandButton = 'commandbutton',
-    CreateVideo = 'video',
-    CreateModel = 'model',
+    CreateSimpleSprite     = 'sprite',
+    CreateCommandButton    = 'commandbutton',
+    CreateVideo            = 'video',
+    CreateModel            = 'model',
 }
 
 local DEFAULT_CFG = {
-    trace = true,
+    trace                    = true,
     strict_use_after_destroy = false,
-    seed = 0,
-    war_version = '1.27a',
-    map_name = 'SimMap',
-    path = '',
-    log_path = '',
-    data_dir = 'sim/.data',
-    handle_level = 2,
-    verbose = false,
+    seed                     = 0,
+    war_version              = '1.27a',
+    map_name                 = 'SimMap',
+    path                     = '',
+    log_path                 = '',
+    data_dir                 = 'sim/.data',
+    fixtures_dir             = '',
+    online_players           = 4,
+    jass_root                = '',
+    jass_strict              = true,
+    handle_level             = 2,
+    verbose                  = false,
 }
 
 function Ctx.new(opts)
@@ -91,21 +96,22 @@ function Ctx.new(opts)
     table.sort(self.moduleNames)
 
     self.semantic = {}
-    self.api = {}
-    self.props = {}
-    self.stub = { calls = {}, order = {}, total = 0 }
-    self.errors = {}
-    self.messages = {}
-    self.printed = {}
-    self.lastCreated = setmetatable({}, { __mode = 'v' })
-    self.hookOverrides = {}
-    self.baseCommon = {}
+    self.api      = {}
+    self.props    = {}
+    self.stub     = { calls = {}, order = {}, total = 0 }
+    self.errors   = {}
+    self:loadJassSignatures()
+    self.messages        = {}
+    self.printed         = {}
+    self.lastCreated     = setmetatable({}, { __mode = 'v' })
+    self.hookOverrides   = {}
+    self.baseCommon      = {}
     self.handle.onCreate = function(rec, obj)
         self.lastCreated[rec.type] = obj or rec.id
         if self.bootstrapping then rec.leakIgnore = true end
     end
 
-    self.stub.record = function(module, name)
+    self.stub.record     = function(module, name)
         local key = module .. '.' .. name
         local rec = self.stub.calls[key]
         if rec then
@@ -118,16 +124,16 @@ function Ctx.new(opts)
     end
 
     -- 世界状态
-    self.players = {}
-    self.units = {}
-    self.items = {}
-    self.destructables = {}
-    self.regions = {}
-    self.triggers = {}
-    self.timers = {}
-    self.unitTypes = {}
-    self.responses = {}
-    self.extraModules = {}
+    self.players         = {}
+    self.units           = {}
+    self.items           = {}
+    self.destructables   = {}
+    self.regions         = {}
+    self.triggers        = {}
+    self.timers          = {}
+    self.unitTypes       = {}
+    self.responses       = {}
+    self.extraModules    = {}
 
     -- 子系统
     require 'sim.world'.install(self)
@@ -171,6 +177,67 @@ end
 
 function Ctx:onRuntimeError(err)
     self.errors[#self.errors + 1] = { message = tostring(err), at = self.sched.now }
+end
+
+-- 从 Jass/Base、Jass/Japi 下的 .j 文件读取函数/native 声明。
+-- 这是 jass.common / jass.code / jass.japi 的权威来源；register_japi 复用同一个解析器。
+function Ctx:loadJassSignatures()
+    local root = self.cfg.jass_root
+    if not root or root == '' then
+        root = tostring(self.cfg.sim_root or '.'):gsub('[\\/]+$', '') .. '/Jass'
+    end
+
+    local function firstWithFiles(candidates)
+        for _, dir in ipairs(candidates) do
+            if #JassSource.listFiles(dir) > 0 then return dir end
+        end
+        return nil
+    end
+
+    local function appendErrors(list)
+        for _, message in ipairs(list) do
+            self.errors[#self.errors + 1] = { message = message, at = 0 }
+        end
+    end
+
+    local strictAll = self.cfg.jass_strict == true or self.cfg.jass_strict == 'all'
+    local strictJapi = strictAll or self.cfg.jass_strict == 'japi'
+
+    local baseDir = firstWithFiles { root .. '/Base', root .. '/base' }
+    if baseDir then
+        local declarations, errors = JassSource.loadDir(baseDir)
+        if #declarations > 0 then
+            -- .j 是标准库的权威来源：Common.j 的 native -> jass.common，
+            -- Blizzard.j / Cheats.j / DbCompat.j 的 function -> jass.code。
+            -- 默认 strict（只使用 .j）；jass_strict=false 时才叠加 .meta 生成数据。
+            if strictAll then
+                self.sigOf['jass.common'] = {}
+                self.sigOf['jass.code'] = {}
+            end
+            for _, declaration in ipairs(declarations) do
+                local module = declaration.kind == 'native' and 'jass.common' or 'jass.code'
+                self.sigOf[module][declaration.name] = JassSource.toSig(declaration)
+            end
+        end
+        appendErrors(errors)
+    end
+
+    local japiDir = firstWithFiles { root .. '/Japi', root .. '/japi' }
+    if japiDir then
+        local declarations, errors = JassSource.loadDir(japiDir)
+        if #declarations > 0 then
+            -- japi 只取 native 部分；function 由地图自己的 register_japi 负责
+            if strictJapi then
+                self.sigOf['jass.japi'] = {}
+            end
+            for _, declaration in ipairs(declarations) do
+                if declaration.kind == 'native' then
+                    self.sigOf['jass.japi'][declaration.name] = JassSource.toSig(declaration)
+                end
+            end
+        end
+        appendErrors(errors)
+    end
 end
 
 function Ctx:setProp(id, key, packed)
@@ -227,23 +294,35 @@ function Ctx:buildModules()
                 return cv
             end
             local sig = sigs[key]
+            local semKey = key
+            if not sig and name == 'jass.japi' then
+                -- 平台接口同时存在 DzXxx / Xxx 两种写法（.j 里通常只声明 DzXxx）
+                local alias = key:sub(1, 2) == 'Dz' and key:sub(3) or ('Dz' .. key)
+                if sigs[alias] then
+                    sig = sigs[alias]
+                    semKey = alias
+                end
+            end
             if sig then
                 if name == 'jass.common' then
-                    -- 勾子（jass.hook）在调用时生效，允许替换后立即影响 jass.common 调用
-                    local hook = self_.hookOverrides[key]
-                    if hook ~= nil then return hook end
+                    -- 钩子安装时直接替换 jass.common 的函数；
+                    -- 之前已取得的函数引用仍指向原实现（与真实运行时一致，避免 hook 自身递归）
                     local base = self_.semantic[name] and self_.semantic[name][key]
                     base = base or self_.generic:make(name, key, sig)
                     self_.baseCommon[key] = base
-                    local wrapper = function(...)
-                        local override = self_.hookOverrides[key]
-                        if override ~= nil then return override(...) end
-                        return base(...)
-                    end
-                    rawset(t, key, wrapper)
-                    return wrapper
+                    rawset(t, key, base)
+                    return base
                 end
-                local sem = self_.semantic[name] and self_.semantic[name][key]
+                local sem = self_.semantic[name]
+                    and (self_.semantic[name][key] or (semKey ~= key and self_.semantic[name][semKey]))
+                if not sem and name == 'jass.japi' then
+                    -- japi 与 common 同名的接口（SetUnitState / GetUnitState / GetMapName ...）
+                    -- 在真实运行时是同一套 native，这里委托给 common 的真实语义
+                    local commonSem = self_.semantic['jass.common'] and self_.semantic['jass.common'][key]
+                    if commonSem then
+                        sem = function(...) return self_:common(key)(...) end
+                    end
+                end
                 local fn = sem or self_.generic:make(name, key, sig)
                 rawset(t, key, fn)
                 return fn
@@ -252,6 +331,16 @@ function Ctx:buildModules()
             if sub then
                 rawset(t, key, sub)
                 return sub
+            end
+            -- jass.japi 在真实运行环境里是全部 native 的超集：
+            -- 地图里常见 japi.GetTriggerUnit / japi.IsTerrainPathable 这类写法
+            if name == 'jass.japi' then
+                local commonSig = self_.sigOf['jass.common'][key]
+                if commonSig then
+                    local fn = function(...) return self_:common(key)(...) end
+                    rawset(t, key, fn)
+                    return fn
+                end
             end
             return nil
         end

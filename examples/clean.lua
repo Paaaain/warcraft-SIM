@@ -1,16 +1,16 @@
 -- 干净的脚本示例：所有句柄都正确释放，退出码 0
 --
 --   sim\run.cmd sim\examples\clean.lua --time 3 --stubs
-local jass = require 'jass.common'
-local bj = require 'jass.code'
+local jass   = require 'jass.common'
+local bj     = require 'jass.code'
 
 local player = jass.Player(0)
 
 -- 1) 单位
-local unit = jass.CreateUnit(player, 0x48666F6F, 0.0, 0.0, 270.0)
+local unit   = jass.CreateUnit(player, 0x48666F6F, 0.0, 0.0, 270.0)
 
 -- 2) 点：用完立刻释放
-local loc = jass.GetUnitLoc(unit)
+local loc    = jass.GetUnitLoc(unit)
 jass.SetUnitPositionLoc(unit, loc)
 jass.RemoveLocation(loc)
 

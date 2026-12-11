@@ -25,6 +25,7 @@ package.path = table.concat({
     simRoot .. '/src/?.lua',
     simRoot .. '/src/?/init.lua',
     simRoot .. '/gen/?.lua',
+    simRoot .. '/stubs/?.lua',
     package.path,
 }, ';')
 
@@ -45,8 +46,13 @@ local opts = {
     json     = nil,
     md       = nil,
     data_dir = simRoot .. '/.data',
+    fixtures = '',
+    players  = 4,
+    jass_root = '',
+    jass_strict = true,
     log_path = '',
     map_name = 'SimMap',
+    paths    = {},
 }
 
 local scripts = {}
@@ -60,6 +66,8 @@ while i <= #arg do
     end
     if a == '--time' then
         opts.time = tonumber(nextArg()) or 0
+    elseif a == '--path' then
+        opts.paths[#opts.paths + 1] = nextArg()
     elseif a == '--warmup' then
         opts.warmup = tonumber(nextArg()) or 0
     elseif a == '--leak' then
@@ -86,6 +94,16 @@ while i <= #arg do
         opts.seed = tonumber(nextArg())
     elseif a == '--data' then
         opts.data_dir = nextArg()
+    elseif a == '--fixtures' then
+        opts.fixtures = nextArg()
+    elseif a == '--players' then
+        opts.players = tonumber(nextArg())
+    elseif a == '--jass-root' then
+        opts.jass_root = nextArg()
+    elseif a == '--jass-strict' then
+        opts.jass_strict = true
+    elseif a == '--no-jass-strict' then
+        opts.jass_strict = false
     elseif a == '--log-dir' then
         opts.log_path = nextArg()
     elseif a == '--verbose' then
@@ -100,11 +118,17 @@ while i <= #arg do
 
   --time N      运行 N 虚拟秒
   --sample N    每 N 秒采样一次瞬时句柄数（观察增长趋势）
-  --warmup N     基线前先运行 N 秒
+  --warmup N    基线前先运行 N 秒
   --json FILE   导出 JSON 报告
   --md FILE     导出 Markdown 报告
   --stubs [N]   列出走了通用层的函数
   --call NAME   运行结束后调用全局函数
+  --path DIR    追加模块搜索目录（可重复）
+  --fixtures DIR  storm.load 的只读回退目录
+  --players N   在线玩家数量（默认 4）
+  --jass-root DIR  .j 文件根目录（默认 Jass/）
+  --jass-strict  只使用 .j 声明（默认）
+  --no-jass-strict  叠加 .meta 生成数据作为补充
 ]]
         os.exit(0)
     else
@@ -120,15 +144,23 @@ end
 
 local ok, ctxOrErr = pcall(function()
     local ctx = Sim.boot {
-        sim_root = simRoot,
-        data_dir = opts.data_dir,
-        log_path = opts.log_path,
-        map_name = opts.map_name,
-        verbose = opts.verbose,
-        seed = opts.seed,
-        trace = opts.trace,
+        sim_root     = simRoot,
+        data_dir     = opts.data_dir,
+        log_path     = opts.log_path,
+        map_name     = opts.map_name,
+        verbose      = opts.verbose,
+        seed         = opts.seed,
+        trace        = opts.trace,
         ignore_types = opts.ignore,
+        fixtures_dir = opts.fixtures,
+        online_players = opts.players,
+        jass_root = opts.jass_root,
+        jass_strict = opts.jass_strict,
     }
+    for _, dir in ipairs(opts.paths) do
+        local d = dir:gsub('\\', '/')
+        package.path = d .. '/?.lua;' .. d .. '/?/init.lua;' .. package.path
+    end
     return ctx
 end)
 

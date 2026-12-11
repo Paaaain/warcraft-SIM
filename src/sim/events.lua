@@ -58,7 +58,10 @@ function E.install(ctx)
     function ctx:popResponse()
         local key = self:coKey()
         local stack = self.responses[key]
-        if stack then stack[#stack] = nil end
+        if stack then
+            stack[#stack] = nil
+            if #stack == 0 then self.responses[key] = nil end
+        end
     end
 
     function ctx:response()
@@ -95,6 +98,14 @@ function E.install(ctx)
     function ctx:destroyTrigger(h)
         local data = self:trigger(h)
         if not data then return false end
+        for _, desc in ipairs(data.events) do
+            local rec = desc.event and self.handle:rec(desc.event)
+            if rec then
+                if self.eventData then self.eventData[rec.id] = nil end
+                self.handle:destroy(desc.event, { reason = 'DestroyTrigger' })
+            end
+        end
+        data.events = {}
         for _, c in ipairs(data.conditions) do
             if self.handle:rec(c.handle) then
                 self.handle:destroy(c.handle, { reason = 'DestroyBoolExpr' })
@@ -166,6 +177,30 @@ function E.install(ctx)
             end
         end
         self.handle:destroy(actionHandle, { reason = 'TriggerRemoveAction' })
+    end
+
+    -- ---------------------------------------------------------------
+    -- 事件句柄（TriggerRegister* 的返回值）
+    -- ---------------------------------------------------------------
+    function ctx:newEvent(triggerHandle, desc)
+        local h = self.handle:new('event', 'TriggerRegisterEvent')
+        self.eventData = self.eventData or {}
+        self.eventData[self.handle:id(h)] = { trigger = triggerHandle, desc = desc }
+        desc.event = h
+        return h
+    end
+
+    function ctx:removeEvent(triggerHandle, eventHandle)
+        local rec = self.handle:rec(eventHandle)
+        if not rec then return false end
+        local t = self:trigger(triggerHandle)
+        if t then
+            for i = #t.events, 1, -1 do
+                if t.events[i].event == eventHandle then table.remove(t.events, i) end
+            end
+        end
+        if self.eventData then self.eventData[rec.id] = nil end
+        return self.handle:destroy(eventHandle, { reason = 'TriggerRemoveEvent' })
     end
 
     -- ---------------------------------------------------------------
@@ -247,6 +282,7 @@ function E.install(ctx)
                         if self:eventMatches(desc, kind, payload) then
                             payload.trigger = t.handle
                             payload.eventDesc = desc
+                            payload.event = desc.event
                             self:fireTrigger(t, payload)
                             fired = true
                             break
@@ -264,6 +300,7 @@ function E.install(ctx)
                             local op = opString(desc.op)
                             if U.compare(op, payload.value, desc.limit) then
                                 payload.trigger = t.handle
+                                payload.event = desc.event
                                 self:fireTrigger(t, payload)
                                 fired = true
                             end
