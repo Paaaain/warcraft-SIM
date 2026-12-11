@@ -37,22 +37,22 @@ sim\test.cmd
 sim\run.cmd <脚本.lua> [选项]
 ```
 
-| 选项 | 说明 |
-|---|---|
-| `--time N` | 脚本加载后推进 N 虚拟秒（默认 0） |
-| `--sample N` | 每 N 秒采样一次瞬时句柄总数，打印增长趋势（判断“是否持续增长”） |
-| `--warmup N` | 先把仿真推进 N 秒，再以“稳定后”的状态作为泄漏基线（忽略初始化噪音） |
-| `--leak` / `--no-leak` | 是否输出句柄报告（默认输出） |
-| `--no-strict` | 有泄漏时也返回 0（默认有泄漏返回 1） |
-| `--json FILE` | 导出 JSON 报告 |
-| `--md FILE` | 导出 Markdown 报告 |
-| `--ignore a,b` | 忽略指定句柄类型（如 `unit,item`） |
-| `--stubs [N]` | 列出走到“通用层”的函数（默认前 30），用于决定下一步补哪些实现 |
-| `--call NAME` | 运行结束后调用全局函数（如 `main`） |
-| `--seed N` | 随机种子（`GetRandomInt` 等） |
-| `--data DIR` | 数据目录（`storm` 文件、日志），默认 `sim\.data` |
-| `--verbose` | 打印 `DisplayTextToPlayer` / 日志输出 |
-| `--no-trace` | 不记录句柄创建栈（更快，但泄漏报告没有位置信息） |
+| 选项                   | 说明                                                                |
+| ---------------------- | ------------------------------------------------------------------- |
+| `--time N`             | 脚本加载后推进 N 虚拟秒（默认 0）                                   |
+| `--sample N`           | 每 N 秒采样一次瞬时句柄总数，打印增长趋势（判断“是否持续增长”）     |
+| `--warmup N`           | 先把仿真推进 N 秒，再以“稳定后”的状态作为泄漏基线（忽略初始化噪音） |
+| `--leak` / `--no-leak` | 是否输出句柄报告（默认输出）                                        |
+| `--no-strict`          | 有泄漏时也返回 0（默认有泄漏返回 1）                                |
+| `--json FILE`          | 导出 JSON 报告                                                      |
+| `--md FILE`            | 导出 Markdown 报告                                                  |
+| `--ignore a,b`         | 忽略指定句柄类型（如 `unit,item`）                                  |
+| `--stubs [N]`          | 列出走到“通用层”的函数（默认前 30），用于决定下一步补哪些实现       |
+| `--call NAME`          | 运行结束后调用全局函数（如 `main`）                                 |
+| `--seed N`             | 随机种子（`GetRandomInt` 等）                                       |
+| `--data DIR`           | 数据目录（`storm` 文件、日志），默认 `sim\.data`                    |
+| `--verbose`            | 打印 `DisplayTextToPlayer` / 日志输出                               |
+| `--no-trace`           | 不记录句柄创建栈（更快，但泄漏报告没有位置信息）                    |
 
 退出码：`0` 正常；`1` 有泄漏/运行错误（`--strict`）；`2` 用法或环境初始化失败。
 
@@ -125,21 +125,21 @@ sim.assert_no_leak(report)                 -- 抛错并打印创建位置
 
 常用接口：
 
-| 接口 | 说明 |
-|---|---|
-| `sim.tick(seconds)` | 推进虚拟时间（触发定时器/触发器/协程） |
-| `sim.now()` | 当前虚拟时间 |
-| `sim.leakcheck(fn)` / `sim.leakcheck(seconds, fn)` | 局段泄漏检查，返回报告表 |
-| `sim.assert_no_leak(rep, {include_gc=true})` | 有泄漏则抛错 |
-| `sim.snapshot()` / `sim.diff(a, b)` | 手动取快照与差异 |
-| `sim.unit(typeId, playerIndex, x, y, face)` | 直接造单位 |
+| 接口                                                                     | 说明                                                                 |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `sim.tick(seconds)`                                                      | 推进虚拟时间（触发定时器/触发器/协程）                               |
+| `sim.now()`                                                              | 当前虚拟时间                                                         |
+| `sim.leakcheck(fn)` / `sim.leakcheck(seconds, fn)`                       | 局段泄漏检查，返回报告表                                             |
+| `sim.assert_no_leak(rep, {include_gc=true})`                             | 有泄漏则抛错                                                         |
+| `sim.snapshot()` / `sim.diff(a, b)`                                      | 手动取快照与差异                                                     |
+| `sim.unit(typeId, playerIndex, x, y, face)`                              | 直接造单位                                                           |
 | `sim.register_unit_type(typeId, {hero=true, max_life=800, name='英雄'})` | 教仿真器认识单位类型（影响 `IsUnitType`、血量上限、`selector.hero`） |
-| `sim.chat(playerIndex, text)` | 模拟聊天事件 |
-| `sim.click_dialog(dialog, index)` | 模拟点击对话框按钮 |
-| `sim.messages()` / `sim.last_message()` | `DisplayTextToPlayer` / `post_message` 记录 |
-| `sim.stubs()` | 当前走了通用层的函数列表 |
-| `sim.errors()` | 运行期错误（协程里的异常也会被捕获） |
-| `sim.input` | 鼠标/按键状态（japi 的 `DzGetMouseX` 等读它） |
+| `sim.chat(playerIndex, text)`                                            | 模拟聊天事件                                                         |
+| `sim.click_dialog(dialog, index)`                                        | 模拟点击对话框按钮                                                   |
+| `sim.messages()` / `sim.last_message()`                                  | `DisplayTextToPlayer` / `post_message` 记录                          |
+| `sim.stubs()`                                                            | 当前走了通用层的函数列表                                             |
+| `sim.errors()`                                                           | 运行期错误（协程里的异常也会被捕获）                                 |
+| `sim.input`                                                              | 鼠标/按键状态（japi 的 `DzGetMouseX` 等读它）                        |
 
 ---
 
@@ -251,16 +251,16 @@ sim\bin\lua54.exe sim\tools\gen.lua --check   :: 校验是否与 .meta 不同步
 
 ## 能力边界（重要）
 
-| 项目 | 说明 |
-|---|---|
-| 渲染 / 音频 / 真实网络 | 不实现。`yasio` 是进程内回环（写入的数据在下一次 dispatch 作为收到的包），足以驱动封包/解包逻辑 |
-| `ffi` | 只记录 `cdef` 并提供安全桩：`new/sizeof/typeof/cast/load` 可调用，真实 C 调用返回 0（`cfg.ffi_strict` 可改为抛错） |
-| `lpeglabel` | 支持 `P/S/R/C/Ct/Cc/Cp/Cg/Cb/B`、运算符与 `match`；语法（grammar）、`Carg/Cmt/Cs/Cf` 会明确报错 |
-| `storm` | 文件读写在 `--data` 目录下（绝对路径直接放行） |
-| 时间 | 虚拟时间，与真实帧率无关；周期定时器不会丢帧 |
-| Lua 版本 | 5.4（地图运行时可能是 5.3/LuaJIT 变体，`ffi` 已按桩处理） |
-| `hashtable` | 归入世界对象：引擎里没有销毁语义，报告不把它算作泄漏 |
-| `Class` 库（`.meta/native/class.d.lua`） | 属于地图侧库，不在 `.meta/client` 范围内，未实现 |
+| 项目                                     | 说明                                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 渲染 / 音频 / 真实网络                   | 不实现。`yasio` 是进程内回环（写入的数据在下一次 dispatch 作为收到的包），足以驱动封包/解包逻辑                    |
+| `ffi`                                    | 只记录 `cdef` 并提供安全桩：`new/sizeof/typeof/cast/load` 可调用，真实 C 调用返回 0（`cfg.ffi_strict` 可改为抛错） |
+| `lpeglabel`                              | 支持 `P/S/R/C/Ct/Cc/Cp/Cg/Cb/B`、运算符与 `match`；语法（grammar）、`Carg/Cmt/Cs/Cf` 会明确报错                    |
+| `storm`                                  | 文件读写在 `--data` 目录下（绝对路径直接放行）                                                                     |
+| 时间                                     | 虚拟时间，与真实帧率无关；周期定时器不会丢帧                                                                       |
+| Lua 版本                                 | 5.4（地图运行时可能是 5.3/LuaJIT 变体，`ffi` 已按桩处理）                                                          |
+| `hashtable`                              | 归入世界对象：引擎里没有销毁语义，报告不把它算作泄漏                                                               |
+| `Class` 库（`.meta/native/class.d.lua`） | 属于地图侧库，不在 `.meta/client` 范围内，未实现                                                                   |
 
 ---
 
