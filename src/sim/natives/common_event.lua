@@ -6,13 +6,13 @@ local R = {}
 
 local function new_trigger_state()
     return {
-        conditions = {},
-        actions = {},
-        registrations = {},
-        enabled = true,
+        conditions     = {},
+        actions        = {},
+        registrations  = {},
+        enabled        = true,
         wait_on_sleeps = false,
-        eval_count = 0,
-        exec_count = 0,
+        eval_count     = 0,
+        exec_count     = 0,
     }
 end
 
@@ -350,7 +350,8 @@ function R.install(ctx, api)
         local code = H.code(ctx, fn, 'Filter')
         return ctx.handle:create('filterfunc', { fn = code, kind = 'filter' })
     end
-    common.DestroyBoolExpr = function(_, expr)        if expr == nil then return end
+    common.DestroyBoolExpr = function(_, expr)
+        if expr == nil then return end
         if type(expr) == 'function' then return end
         local rec = ctx.handle:rec_of(expr)
         if not rec then return end

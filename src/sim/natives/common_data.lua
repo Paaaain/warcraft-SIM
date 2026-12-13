@@ -18,20 +18,20 @@ end
 
 --- 把 SaveUnitHandle 之类的后缀映射成句柄类型名
 local HANDLE_SUFFIX = {
-    TriggerEvent = 'event',
-    TriggerAction = 'triggeraction',
+    TriggerEvent     = 'event',
+    TriggerAction    = 'triggeraction',
     TriggerCondition = 'triggercondition',
-    BooleanExpr = 'boolexpr',
-    Filter = 'filterfunc',
-    Condition = 'conditionfunc',
-    Ability = 'ability',
-    ItemPool = 'itempool',
-    UnitPool = 'unitpool',
-    FogState = 'fogstate',
-    Hashtable = 'hashtable',
-    GameCache = 'gamecache',
-    Agent = 'agent',
-    Widget = 'widget',
+    BooleanExpr      = 'boolexpr',
+    Filter           = 'filterfunc',
+    Condition        = 'conditionfunc',
+    Ability          = 'ability',
+    ItemPool         = 'itempool',
+    UnitPool         = 'unitpool',
+    FogState         = 'fogstate',
+    Hashtable        = 'hashtable',
+    GameCache        = 'gamecache',
+    Agent            = 'agent',
+    Widget           = 'widget',
 }
 
 local function kind_of_suffix(suffix)
@@ -42,15 +42,15 @@ end
 local VALUE_KIND = {
     Integer = 'integer',
     Boolean = 'boolean',
-    Real = 'real',
-    Str = 'string',
-    String = 'string',
+    Real    = 'real',
+    Str     = 'string',
+    String  = 'string',
 }
 
 --- 把 SaveInteger / SaveUnitHandle / SaveStr 之类的后缀映射成存储类型
 local function kind_for_suffix(suffix)
     if VALUE_KIND[suffix] then return VALUE_KIND[suffix] end
-    local h = suffix:match('^(.+)Handle$')
+    local h = suffix:match '^(.+)Handle$'
     if h then return kind_of_suffix(h) end
     return nil
 end
@@ -120,7 +120,7 @@ function R.install(ctx, api)
 
     -- 动态生成 SaveXxx / LoadXxx / HaveSavedXxx / RemoveSavedXxx
     for name, sig in pairs(db) do
-        local suffix = name:match('^Save(.+)$')
+        local suffix = name:match '^Save(.+)$'
         if suffix then
             local kind = kind_for_suffix(suffix)
             if kind then
@@ -133,7 +133,7 @@ function R.install(ctx, api)
         end
     end
     for name, sig in pairs(db) do
-        local suffix = name:match('^Load(.+)$')
+        local suffix = name:match '^Load(.+)$'
         if suffix then
             local kind = kind_for_suffix(suffix)
             if kind then
@@ -149,7 +149,7 @@ function R.install(ctx, api)
         end
     end
     for name, sig in pairs(db) do
-        local suffix = name:match('^HaveSaved(.+)$')
+        local suffix = name:match '^HaveSaved(.+)$'
         if suffix then
             local kind = kind_for_suffix(suffix)
             if kind then
@@ -162,7 +162,7 @@ function R.install(ctx, api)
         end
     end
     for name, sig in pairs(db) do
-        local suffix = name:match('^RemoveSaved(.+)$')
+        local suffix = name:match '^RemoveSaved(.+)$'
         if suffix then
             local kind = kind_for_suffix(suffix)
             if kind then
@@ -188,7 +188,7 @@ function R.install(ctx, api)
     end
     local GC_KIND = { Integer = 'integer', Boolean = 'boolean', Real = 'real', String = 'string', Unit = 'unit' }
     for name in pairs(db) do
-        local suffix = name:match('^Store(.+)$')
+        local suffix = name:match '^Store(.+)$'
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key, value)
@@ -199,7 +199,7 @@ function R.install(ctx, api)
         end
     end
     for name in pairs(db) do
-        local suffix = name:match('^GetStored(.+)$')
+        local suffix = name:match '^GetStored(.+)$'
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key)
@@ -212,7 +212,7 @@ function R.install(ctx, api)
         end
     end
     for name in pairs(db) do
-        local suffix = name:match('^HaveStored(.+)$')
+        local suffix = name:match '^HaveStored(.+)$'
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key)
@@ -224,7 +224,7 @@ function R.install(ctx, api)
         end
     end
     for name in pairs(db) do
-        local suffix = name:match('^FlushStored(.+)$')
+        local suffix = name:match '^FlushStored(.+)$'
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key)
@@ -236,7 +236,7 @@ function R.install(ctx, api)
         end
     end
     for name in pairs(db) do
-        if name:match('^SyncStored') then
+        if name:match '^SyncStored' then
             common[name] = function() end
         end
     end

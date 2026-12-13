@@ -11,7 +11,10 @@ local function fourcc_string(value)
         local printable = true
         for i = 1, 4 do
             local b = s:byte(i)
-            if b < 32 or b > 126 then printable = false break end
+            if b < 32 or b > 126 then
+                printable = false
+                break
+            end
         end
         if printable then return s end
     end

@@ -12,12 +12,12 @@
 -- 用法: bin\lua53.exe tools\gen_api.lua [--check]
 --   --check  只统计不写文件（用于 CI/回归比较）
 
-local ROOT = (arg and arg[0] or ''):gsub('\\', '/')
-ROOT = ROOT:match('^(.*)/tools/[^/]+$') or '.'
-package.path = ROOT .. '/src/?.lua;' .. ROOT .. '/src/?/init.lua;' .. package.path
+local ROOT      = (arg and arg[0] or ''):gsub('\\', '/')
+ROOT            = ROOT:match '^(.*)/tools/[^/]+$' or '.'
+package.path    = ROOT .. '/src/?.lua;' .. ROOT .. '/src/?/init.lua;' .. package.path
 
-local META = ROOT .. '/data/meta'
-local OUT = ROOT .. '/data/api_db.lua'
+local META      = ROOT .. '/data/meta'
+local OUT       = ROOT .. '/data/api_db.lua'
 
 local checkOnly = false
 for i = 1, #(arg or {}) do
@@ -30,14 +30,14 @@ end
 local function readfile(path)
     local f, err = io.open(path, 'rb')
     if not f then error('无法读取 ' .. path .. ': ' .. tostring(err)) end
-    local data = f:read('a')
+    local data = f:read 'a'
     f:close()
     return data
 end
 
 local function lines(path)
     local out = {}
-    for line in (readfile(path) .. '\n'):gmatch('(.-)\r?\n') do
+    for line in (readfile(path) .. '\n'):gmatch '(.-)\r?\n' do
         out[#out + 1] = line
     end
     return out
@@ -86,10 +86,10 @@ local function evalExpr(expr, declaredType, env)
     expr = trim(stripComment(trim(expr)))
     if expr == '' then return nil, 'empty expr' end
     if expr == 'null' then return nil end
-    if declaredType:match('%[%]$') then return nil end
+    if declaredType:match '%[%]$' then return nil end
 
     -- 字符串字面量：string 类型原样保留，其它类型视为 FourCC
-    local quoted = expr:match("^'(.-)'$") or expr:match('^"(.-)"$')
+    local quoted = expr:match "^'(.-)'$" or expr:match '^"(.-)"$'
     if quoted then
         if declaredType == 'string' then return quoted end
         local v, err = fourcc(quoted)
@@ -98,13 +98,16 @@ local function evalExpr(expr, declaredType, env)
 
     -- 只接受 Convert*(数字) 这种调用；其它调用（CreateTimer 等）延迟到运行时创建
     local calls = {}
-    for name in expr:gmatch('([%a_][%w_]*)%s*%(') do
+    for name in expr:gmatch '([%a_][%w_]*)%s*%(' do
         calls[#calls + 1] = name
     end
     for _, name in ipairs(calls) do
         local isConvert = false
         for _, c in ipairs(CONVERT_NAMES) do
-            if c == name then isConvert = true break end
+            if c == name then
+                isConvert = true
+                break
+            end
         end
         if not isConvert then
             return nil, 'skip call ' .. name
@@ -151,30 +154,30 @@ local function parseModuleFile(path, moduleName, into)
 
     for _, raw in ipairs(ls) do
         local line = raw:gsub('\r$', '')
-        local cls = line:match('^%-%-%-@class%s+([%w_%.%-]+)')
+        local cls = line:match '^%-%-%-@class%s+([%w_%.%-]+)'
         if cls then
             curClass = cls
             local rest = stripComment(line:gsub('^%-%-%-@class%s+[%w_%.%-]+', ''))
             rest = rest:gsub('^%s*:%s*', ''):gsub('^%s+', '')
-            local parent = rest:match('^([%w_%.]+)')
+            local parent = rest:match '^([%w_%.]+)'
             if parent and parent ~= '' and into.types then
                 into.types[cls] = parent
             end
         end
 
-        local fname, arglist = line:match('^function%s+[%w_%.]+%.([%w_]+)%s*%((.*)%)%s*end%s*$')
+        local fname, arglist = line:match '^function%s+[%w_%.]+%.([%w_]+)%s*%((.*)%)%s*end%s*$'
         if not fname then
-            fname, arglist = line:match('^function%s+([%w_]+)%s*%((.*)%)%s*end%s*$')
+            fname, arglist = line:match '^function%s+([%w_]+)%s*%((.*)%)%s*end%s*$'
         end
         if fname then
             local argNames = {}
-            for name in arglist:gmatch('[^,%s]+') do
+            for name in arglist:gmatch '[^,%s]+' do
                 argNames[#argNames + 1] = (name:gsub('%?$', ''))
             end
 
             local params = {}
             for i, pa in ipairs(pendingParams) do
-                local pname, ptype = pa:match('^([%w_%.%?]+)%s+([^%s,]+)')
+                local pname, ptype = pa:match '^([%w_%.%?]+)%s+([^%s,]+)'
                 if pname then
                     params[#params + 1] = {
                         name = (pname:gsub('%?$', '')),
@@ -195,7 +198,7 @@ local function parseModuleFile(path, moduleName, into)
 
             local returns = {}
             for _, r in ipairs(pendingReturns) do
-                local rt = r:match('^([^,%s]+)')
+                local rt = r:match '^([^,%s]+)'
                 if rt then returns[#returns + 1] = rt end
             end
 
@@ -214,18 +217,18 @@ local function parseModuleFile(path, moduleName, into)
             funcs = funcs + 1
             pendingParams, pendingReturns = {}, {}
         else
-            local ret = line:match('^%-%-%-@return%s+(.+)$')
+            local ret = line:match '^%-%-%-@return%s+(.+)$'
             if ret then
                 local r = stripComment(ret)
                 if r ~= '' then pendingReturns[#pendingReturns + 1] = r end
             end
-            local par = line:match('^%-%-%-@param%s+(.+)$')
+            local par = line:match '^%-%-%-@param%s+(.+)$'
             if par then
                 local p = stripComment(par)
                 if p ~= '' then pendingParams[#pendingParams + 1] = p end
             end
 
-            local fld, ftype, expr = line:match('^%-%-%-@field%s+([%w_%.]+)%s+([^%s]+)%s+@%s*(.-)%s*$')
+            local fld, ftype, expr = line:match '^%-%-%-@field%s+([%w_%.]+)%s+([^%s]+)%s+@%s*(.-)%s*$'
             if fld and curClass == moduleName then
                 ftype = ftype:gsub('%?$', '')
                 local value, warn = evalExpr(expr, ftype, env)
@@ -258,16 +261,16 @@ end
 local modules = {}
 -- 模块顺序很重要：code.lua 的常量会引用 common.lua 的常量
 local files = {
-    { 'jass/common.lua', 'jass.common' },
-    { 'jass/ai.lua', 'jass.ai' },
-    { 'jass/code.lua', 'jass.code' },
-    { 'jass/japi.lua', 'jass.japi' },
+    { 'jass/common.lua',           'jass.common' },
+    { 'jass/ai.lua',               'jass.ai' },
+    { 'jass/code.lua',             'jass.code' },
+    { 'jass/japi.lua',             'jass.japi' },
     { 'native/BlizzardNative.lua', 'jass.japi' },
-    { 'native/KKNative.lua', 'jass.japi' },
-    { 'native/KKPreNative.lua', 'jass.japi' },
-    { 'native/DZNative.lua', 'jass.japi' },
-    { 'native/YYNative.lua', 'jass.japi' },
-    { 'native/MerkavaApi.lua', 'jass.japi' },
+    { 'native/KKNative.lua',       'jass.japi' },
+    { 'native/KKPreNative.lua',    'jass.japi' },
+    { 'native/DZNative.lua',       'jass.japi' },
+    { 'native/YYNative.lua',       'jass.japi' },
+    { 'native/MerkavaApi.lua',     'jass.japi' },
 }
 
 local env = {}
@@ -306,17 +309,54 @@ end
 ---------------------------------------------------------------------------
 -- 实际需要“句柄对象”的类型（CreateUnit 返回值这类）；其余 handle 系类型按整数枚举处理
 local OBJECT_TYPES = {
-    agent = true, widget = true, unit = true, item = true, destructable = true,
-    ability = true, buff = true, force = true, group = true, trigger = true,
-    triggeraction = true, triggercondition = true, timer = true, location = true,
-    region = true, rect = true, boolexpr = true, conditionfunc = true,
-    filterfunc = true, sound = true, effect = true, dialog = true, button = true,
-    quest = true, questitem = true, defeatcondition = true, timerdialog = true,
-    leaderboard = true, multiboard = true, multiboarditem = true, trackable = true,
-    hashtable = true, gamecache = true, event = true, player = true, image = true,
-    ubersplat = true, lightning = true, texttag = true, fogmodifier = true,
-    terraindeformation = true, unitpool = true, itempool = true, camerasetup = true,
-    dzeffectgroup = true, weathereffect = true, framehandle = true, frame = true,
+    agent = true,
+    widget = true,
+    unit = true,
+    item = true,
+    destructable = true,
+    ability = true,
+    buff = true,
+    force = true,
+    group = true,
+    trigger = true,
+    triggeraction = true,
+    triggercondition = true,
+    timer = true,
+    location = true,
+    region = true,
+    rect = true,
+    boolexpr = true,
+    conditionfunc = true,
+    filterfunc = true,
+    sound = true,
+    effect = true,
+    dialog = true,
+    button = true,
+    quest = true,
+    questitem = true,
+    defeatcondition = true,
+    timerdialog = true,
+    leaderboard = true,
+    multiboard = true,
+    multiboarditem = true,
+    trackable = true,
+    hashtable = true,
+    gamecache = true,
+    event = true,
+    player = true,
+    image = true,
+    ubersplat = true,
+    lightning = true,
+    texttag = true,
+    fogmodifier = true,
+    terraindeformation = true,
+    unitpool = true,
+    itempool = true,
+    camerasetup = true,
+    dzeffectgroup = true,
+    weathereffect = true,
+    framehandle = true,
+    frame = true,
 }
 
 -- 方便运行期判断“这个类型是不是句柄对象”
@@ -340,12 +380,12 @@ end
 local buf = {}
 local function w(s) buf[#buf + 1] = s end
 
-w('-- @generated by tools/gen_api.lua — 请勿手工修改')
-w('-- 来源: data/meta/jass/*.lua, data/meta/native/*.lua（由 Lua-Frame .meta 注解复制而来）')
-w('-- 重新生成: bin\\lua53.exe tools\\gen_api.lua')
-w('return {')
-w('  version = 1,')
-w('  stats = {')
+w '-- @generated by tools/gen_api.lua — 请勿手工修改'
+w '-- 来源: data/meta/jass/*.lua, data/meta/native/*.lua（由 Lua-Frame .meta 注解复制而来）'
+w '-- 重新生成: bin\\lua53.exe tools\\gen_api.lua'
+w 'return {'
+w '  version = 1,'
+w '  stats = {'
 local totalFuncs, totalConsts = 0, 0
 for _, mod in ipairs(sortedKeys(modules)) do
     totalFuncs = totalFuncs + (function()
@@ -362,14 +402,14 @@ end
 w(('    functions = %d,'):format(totalFuncs))
 w(('    constants = %d,'):format(totalConsts))
 w(('    modules = %d,'):format(#sortedKeys(modules)))
-w('  },')
+w '  },'
 
-w('  modules = {')
+w '  modules = {'
 for _, mod in ipairs(sortedKeys(modules)) do
     local m = modules[mod]
     w(('    [%s] = {'):format(quote(mod)))
 
-    w('      functions = {')
+    w '      functions = {'
     for _, name in ipairs(sortedKeys(m.functions)) do
         local fn = m.functions[name]
         local params = {}
@@ -381,9 +421,9 @@ for _, mod in ipairs(sortedKeys(modules)) do
         w(('        [%s] = { params = { %s }, returns = { %s } },'):format(
             quote(name), table.concat(params, ', '), table.concat(returns, ', ')))
     end
-    w('      },')
+    w '      },'
 
-    w('      constants = {')
+    w '      constants = {'
     for _, name in ipairs(sortedKeys(m.constants)) do
         local value = m.constants[name]
         local literal
@@ -400,28 +440,28 @@ for _, mod in ipairs(sortedKeys(modules)) do
         end
         w(('        [%s] = %s,'):format(quote(name), literal))
     end
-    w('      },')
+    w '      },'
 
-    w('      const_types = {')
+    w '      const_types = {'
     for _, name in ipairs(sortedKeys(m.const_types)) do
         w(('        [%s] = %s,'):format(quote(name), quote(m.const_types[name])))
     end
-    w('      },')
-    w('    },')
+    w '      },'
+    w '    },'
 end
-w('  },')
+w '  },'
 
-w('  types = {')
+w '  types = {'
 for _, name in ipairs(sortedKeys(types)) do
     w(('    [%s] = { super = %s },'):format(quote(name), quote(types[name])))
 end
-w('  },')
-w('  object_types = {')
+w '  },'
+w '  object_types = {'
 for _, name in ipairs(sortedKeys(objectTypes)) do
     w(('    [%s] = true,'):format(quote(name)))
 end
-w('  },')
-w('}')
+w '  },'
+w '}'
 
 local out = table.concat(buf, '\n') .. '\n'
 
@@ -431,13 +471,13 @@ if checkOnly then
         print('[check] 生成结果不存在: ' .. OUT)
         os.exit(1)
     end
-    local old = existing:read('a')
+    local old = existing:read 'a'
     existing:close()
     if old ~= out then
-        print('[check] data/api_db.lua 与注解不一致，请重新运行 tools/gen_api.lua')
+        print '[check] data/api_db.lua 与注解不一致，请重新运行 tools/gen_api.lua'
         os.exit(1)
     end
-    print('[check] OK: data/api_db.lua 是最新的')
+    print '[check] OK: data/api_db.lua 是最新的'
 else
     local f = assert(io.open(OUT, 'wb'))
     f:write(out)
@@ -450,4 +490,3 @@ if #warnings > 0 then
     print(('\n常量求值警告 (%d):'):format(#warnings))
     for i = 1, math.min(#warnings, 30) do print('  ' .. warnings[i]) end
 end
-

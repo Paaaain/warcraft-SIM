@@ -95,38 +95,40 @@ function R.install(ctx, api)
     end
 
     local function new_loc(x, y)
-        local fn = common('Location')
+        local fn = common 'Location'
         if fn then return fn(ctx, x, y) end
         return ctx.handle:create('location', { x = x + 0.0, y = y + 0.0, z = 0.0 })
     end
     local function rm_loc(loc)
         if loc == nil then return end
-        local fn = common('RemoveLocation')
+        local fn = common 'RemoveLocation'
         if fn then return fn(ctx, loc) end
         if ctx.handle:is_valid(loc) then ctx.handle:destroy(loc, 'RemoveLocation') end
     end
     local function new_rect(minx, miny, maxx, maxy)
-        local fn = common('Rect')
+        local fn = common 'Rect'
         if fn then return fn(ctx, minx, miny, maxx, maxy) end
         return ctx.handle:create('rect', {
-            minx = minx + 0.0, miny = miny + 0.0,
-            maxx = maxx + 0.0, maxy = maxy + 0.0,
+            minx = minx + 0.0,
+            miny = miny + 0.0,
+            maxx = maxx + 0.0,
+            maxy = maxy + 0.0,
         })
     end
     local function rm_rect(rect)
         if rect == nil then return end
-        local fn = common('RemoveRect')
+        local fn = common 'RemoveRect'
         if fn then return fn(ctx, rect) end
         if ctx.handle:is_valid(rect) then ctx.handle:destroy(rect, 'RemoveRect') end
     end
     local function rm_group(group)
         if group == nil then return end
-        local fn = common('DestroyGroup')
+        local fn = common 'DestroyGroup'
         if fn then return fn(ctx, group) end
         if ctx.handle:is_valid(group) then ctx.handle:destroy(group, 'DestroyGroup') end
     end
     local function new_group()
-        local fn = common('CreateGroup')
+        local fn = common 'CreateGroup'
         if fn then return fn(ctx) end
         return ctx.handle:create('group', { list = {}, set = {} })
     end
@@ -135,7 +137,7 @@ function R.install(ctx, api)
     local function group_units(group, where)
         local out = {}
         if group == nil then return out end
-        local fn = common('ForGroup')
+        local fn = common 'ForGroup'
         if fn then
             local saved = ctx.enum_unit
             fn(ctx, group, function()
@@ -153,7 +155,7 @@ function R.install(ctx, api)
     end
 
     local function group_add(group, unit, where)
-        local fn = common('GroupAddUnit')
+        local fn = common 'GroupAddUnit'
         if fn then return fn(ctx, group, unit) end
         local st = H.state(ctx, group, 'group', where)
         local id = ctx.handle:id_of(unit)
@@ -163,7 +165,7 @@ function R.install(ctx, api)
         end
     end
     local function group_remove(group, unit, where)
-        local fn = common('GroupRemoveUnit')
+        local fn = common 'GroupRemoveUnit'
         if fn then return fn(ctx, group, unit) end
         local st = H.state(ctx, group, 'group', where)
         local id = ctx.handle:id_of(unit)
@@ -177,7 +179,7 @@ function R.install(ctx, api)
         end
     end
     local function group_clear(group, where)
-        local fn = common('GroupClear')
+        local fn = common 'GroupClear'
         if fn then return fn(ctx, group) end
         local st = H.state(ctx, group, 'group', where)
         st.list, st.set = {}, {}
@@ -187,7 +189,7 @@ function R.install(ctx, api)
     local function force_players(force, where)
         local out = {}
         if force == nil then return out end
-        local fn = common('ForForce')
+        local fn = common 'ForForce'
         if fn then
             local saved = ctx.enum_player
             fn(ctx, force, function()
@@ -202,12 +204,12 @@ function R.install(ctx, api)
         return out
     end
     local function new_force()
-        local fn = common('CreateForce')
+        local fn = common 'CreateForce'
         if fn then return fn(ctx) end
         return ctx.handle:create('force', { list = {}, set = {} })
     end
     local function force_add(force, player, where)
-        local fn = common('ForceAddPlayer')
+        local fn = common 'ForceAddPlayer'
         if fn then return fn(ctx, force, player) end
         local st = H.state(ctx, force, 'force', where)
         local index = ctx:player_state(H.handle(ctx, player, 'player', where)).index
@@ -221,19 +223,19 @@ function R.install(ctx, api)
     -- 单位状态 / 位置的基础访问
     -----------------------------------------------------------------------
     local function unit_facing(unit, where)
-        local fn = common('GetUnitFacing')
+        local fn = common 'GetUnitFacing'
         if fn then return fn(ctx, unit) end
         return uunit(unit, where).facing or 0.0
     end
     local function unit_alive(unit, where)
-        local fn = common('IsUnitAliveBJ')
+        local fn = common 'IsUnitAliveBJ'
         if fn then return fn(ctx, unit) end
         local st = uunit(unit, where)
         return st.alive ~= false and (st.hp or 0.0) > 0.0
     end
 
     local function set_unit_pos(unit, x, y, where)
-        local fn = common('SetUnitPosition')
+        local fn = common 'SetUnitPosition'
         if fn then return fn(ctx, unit, x, y) end
         local st = uunit(unit, where)
         local ox, oy = st.x, st.y
@@ -241,20 +243,20 @@ function R.install(ctx, api)
         ctx:check_regions(unit, ox, oy, st.x, st.y)
     end
     local function set_unit_pos_loc(unit, loc, where)
-        local fn = common('SetUnitPositionLoc')
+        local fn = common 'SetUnitPositionLoc'
         if fn then return fn(ctx, unit, loc) end
         local ls = uloc(loc, where)
         set_unit_pos(unit, ls.x, ls.y, where)
     end
     local function set_unit_facing(unit, angle, where)
-        local fn = common('SetUnitFacing')
+        local fn = common 'SetUnitFacing'
         if fn then return fn(ctx, unit, angle) end
         uunit(unit, where).facing = angle + 0.0
     end
 
     local function unit_state_get(unit, which, where)
         if unit == nil then return 0.0 end
-        local fn = common('GetUnitState')
+        local fn = common 'GetUnitState'
         if fn then return fn(ctx, unit, which) end
         local st = uunit(unit, where)
         which = H.integer(which, where)
@@ -265,7 +267,7 @@ function R.install(ctx, api)
         return 0.0
     end
     local function unit_state_set(unit, which, value, where)
-        local fn = common('SetUnitState')
+        local fn = common 'SetUnitState'
         if fn then return fn(ctx, unit, which, value) end
         local st = uunit(unit, where)
         which = H.integer(which, where)
@@ -302,14 +304,14 @@ function R.install(ctx, api)
 
     -- 单位技能等级（真实魔兽里 buff 也用 GetUnitAbilityLevel 查询）
     local function ability_level(unit, abilcode, where)
-        local fn = common('GetUnitAbilityLevel')
+        local fn = common 'GetUnitAbilityLevel'
         if fn then return fn(ctx, unit, abilcode) end
         local st = uunit(unit, where)
         st.abilities = st.abilities or {}
         return st.abilities[abilcode] or 0
     end
     local function ability_level_set(unit, abilcode, level, where)
-        local fn = common('SetUnitAbilityLevel')
+        local fn = common 'SetUnitAbilityLevel'
         if fn then return fn(ctx, unit, abilcode, level) end
         local st = uunit(unit, where)
         st.abilities = st.abilities or {}
@@ -322,19 +324,19 @@ function R.install(ctx, api)
         return level
     end
     local function ability_level_inc(unit, abilcode, where)
-        local fn = common('IncUnitAbilityLevel')
+        local fn = common 'IncUnitAbilityLevel'
         if fn then return fn(ctx, unit, abilcode) end
         return ability_level_set(unit, abilcode, ability_level(unit, abilcode, where) + 1, where)
     end
     local function ability_level_dec(unit, abilcode, where)
-        local fn = common('DecUnitAbilityLevel')
+        local fn = common 'DecUnitAbilityLevel'
         if fn then return fn(ctx, unit, abilcode) end
         return ability_level_set(unit, abilcode, ability_level(unit, abilcode, where) - 1, where)
     end
 
     --- 创建单位：优先 common CreateUnitAtLoc，退化为 ctx:create_unit
     local function new_unit(owner, type_id, x, y, facing)
-        local fn = common('CreateUnitAtLoc')
+        local fn = common 'CreateUnitAtLoc'
         if fn then
             local loc = new_loc(x, y)
             local unit = fn(ctx, owner, type_id, loc, facing)
@@ -346,7 +348,7 @@ function R.install(ctx, api)
 
     --- 创建物品：优先 common CreateItem，退化为本地 item 句柄
     local function new_item(item_id, x, y, where)
-        local fn = common('CreateItem')
+        local fn = common 'CreateItem'
         if fn then return fn(ctx, item_id, x, y) end
         return ctx.handle:create('item', {
             type_id = item_id,
@@ -364,27 +366,27 @@ function R.install(ctx, api)
         })
     end
     local function item_x(item, where)
-        local fn = common('GetItemX')
+        local fn = common 'GetItemX'
         if fn then return fn(ctx, item) end
         return uitem(item, where).x or 0.0
     end
     local function item_y(item, where)
-        local fn = common('GetItemY')
+        local fn = common 'GetItemY'
         if fn then return fn(ctx, item) end
         return uitem(item, where).y or 0.0
     end
     local function item_type_id(item, where)
-        local fn = common('GetItemTypeId')
+        local fn = common 'GetItemTypeId'
         if fn then return fn(ctx, item) end
         return uitem(item, where).type_id or 0
     end
     local function item_owned(item, where)
-        local fn = common('IsItemOwned')
+        local fn = common 'IsItemOwned'
         if fn then return fn(ctx, item) end
         return uitem(item, where).owner ~= nil
     end
     local function unit_item_in_slot(unit, slot0, where)
-        local fn = common('UnitItemInSlot')
+        local fn = common 'UnitItemInSlot'
         if fn then return fn(ctx, unit, slot0) end
         local st = uunit(unit, where)
         st.items = st.items or {}
@@ -393,7 +395,7 @@ function R.install(ctx, api)
         return item
     end
     local function unit_add_item(unit, item, where)
-        local fn = common('UnitAddItem')
+        local fn = common 'UnitAddItem'
         if fn then return fn(ctx, unit, item) end
         local st = uunit(unit, where)
         st.items = st.items or {}
@@ -410,7 +412,7 @@ function R.install(ctx, api)
         return false
     end
     local function unit_remove_item(unit, item, where, slot0)
-        local fn = common('UnitRemoveItem')
+        local fn = common 'UnitRemoveItem'
         if fn then return fn(ctx, unit, item) end
         local st = uunit(unit, where)
         st.items = st.items or {}
@@ -435,11 +437,11 @@ function R.install(ctx, api)
     local function display_text(player, message, duration)
         message = tostring(message or '')
         if player ~= nil and duration and duration > 0 then
-            local timed = common('DisplayTimedTextToPlayer')
+            local timed = common 'DisplayTimedTextToPlayer'
             if timed then return timed(ctx, player, 0.0, 0.0, duration, message) end
         end
         if player ~= nil then
-            local plain = common('DisplayTextToPlayer')
+            local plain = common 'DisplayTextToPlayer'
             if plain then return plain(ctx, player, 0.0, 0.0, message) end
         end
         ctx:message('message', player, message)
@@ -457,7 +459,7 @@ function R.install(ctx, api)
 
     --- 取（必要时重建）常驻 bj_ 对象：真实 Blizzard.j 在 InitBlizzard 里创建这些
     local function last_created_group()
-        local group = bjget('bj_lastCreatedGroup')
+        local group = bjget 'bj_lastCreatedGroup'
         if group == nil or not ctx.handle:is_valid(group) then
             group = new_group()
             bjset('bj_lastCreatedGroup', group)
@@ -468,7 +470,10 @@ function R.install(ctx, api)
         local camera = ctx.game.camera
         if not camera then
             camera = {
-                x = 0.0, y = 0.0, z = 0.0, bounds = { -16384.0, -16384.0, 16384.0, 16384.0 },
+                x = 0.0,
+                y = 0.0,
+                z = 0.0,
+                bounds = { -16384.0, -16384.0, 16384.0, 16384.0 },
                 fields = {},
             }
             ctx.game.camera = camera
@@ -494,12 +499,12 @@ function R.install(ctx, api)
     -- 本模块在 install 时就模拟了这一步（早于脚本加载，句柄算作基线）。
     -----------------------------------------------------------------------
     local function init_blizzard_globals()
-        if bjget('bj_lastCreatedGroup') == nil then
+        if bjget 'bj_lastCreatedGroup' == nil then
             bjset('bj_lastCreatedGroup', new_group())
         end
-        if bjget('bj_FORCE_ALL_PLAYERS') == nil then
+        if bjget 'bj_FORCE_ALL_PLAYERS' == nil then
             local force = new_force()
-            local add = common('ForceAddPlayer')
+            local add = common 'ForceAddPlayer'
             local fst = H.state(ctx, force, 'force', 'InitBlizzard')
             for i = 0, 15 do
                 if add then
@@ -511,10 +516,10 @@ function R.install(ctx, api)
             end
             bjset('bj_FORCE_ALL_PLAYERS', force)
         end
-        if bjget('bj_mapInitialCameraBounds') == nil then
+        if bjget 'bj_mapInitialCameraBounds' == nil then
             bjset('bj_mapInitialCameraBounds', camera_bounds_rect())
         end
-        if bjget('bj_mapInitialPlayableArea') == nil then
+        if bjget 'bj_mapInitialPlayableArea' == nil then
             -- 本地没有地图边界数据，用初始镜头边界近似“可玩区域”
             local camera = camera_of_game()
             local b = camera.bounds
@@ -541,7 +546,7 @@ function R.install(ctx, api)
     code.PolledWait = function(_, duration)
         duration = H.real(duration, 'PolledWait')
         if duration <= 0.0 then return end
-        local sleep = common('TriggerSleepAction')
+        local sleep = common 'TriggerSleepAction'
         local started = ctx.sched.now
         local remaining = duration
         local guard = 0
@@ -672,13 +677,13 @@ function R.install(ctx, api)
     -- 三、点 / 距离 / 矩形
     -----------------------------------------------------------------------
     code.AngleBetweenPoints = function(_, loc_a, loc_b)
-        local fn = common('AngleBetweenPoints')
+        local fn = common 'AngleBetweenPoints'
         if fn then return fn(ctx, loc_a, loc_b) end
         local a, b = uloc(loc_a, 'AngleBetweenPoints'), uloc(loc_b, 'AngleBetweenPoints')
         return math.atan(b.y - a.y, b.x - a.x) * RAD2DEG
     end
     code.DistanceBetweenPoints = function(_, loc_a, loc_b)
-        local fn = common('DistanceBetweenPoints')
+        local fn = common 'DistanceBetweenPoints'
         if fn then return fn(ctx, loc_a, loc_b) end
         local a, b = uloc(loc_a, 'DistanceBetweenPoints'), uloc(loc_b, 'DistanceBetweenPoints')
         local dx, dy = b.x - a.x, b.y - a.y
@@ -695,7 +700,7 @@ function R.install(ctx, api)
         return new_loc(st.x + distance * math.cos(radians), st.y + distance * math.sin(radians))
     end
     code.GetRectCenter = function(_, rect)
-        local fn = common('GetRectCenter')
+        local fn = common 'GetRectCenter'
         if fn then return fn(ctx, rect) end
         local st = urect(rect, 'GetRectCenter')
         return new_loc((st.minx + st.maxx) / 2.0, (st.miny + st.maxy) / 2.0)
@@ -747,7 +752,7 @@ function R.install(ctx, api)
             ctx.rng:next_real_range(st.miny, st.maxy))
     end
     code.GetEntireMapRect = function()
-        local fn = common('GetWorldBounds')
+        local fn = common 'GetWorldBounds'
         if fn then return fn(ctx) end
         return new_rect(-16384.0, -16384.0, 16384.0, 16384.0)
     end
@@ -777,7 +782,7 @@ function R.install(ctx, api)
 
     -- 出生点：真实数据来自地图的 start location（本地没有地图数据，用 4x4 网格近似）
     local function player_start_index(player, where)
-        local fn = common('GetPlayerStartLocation')
+        local fn = common 'GetPlayerStartLocation'
         if fn then return fn(ctx, player) end
         local proxy = H.handle(ctx, player, 'player', where)
         local st = ctx:player_state(proxy)
@@ -789,26 +794,26 @@ function R.install(ctx, api)
     end
     code.GetPlayerStartLocationX = function(_, player)
         local index = player_start_index(player, 'GetPlayerStartLocationX')
-        local fn = common('GetStartLocationX')
+        local fn = common 'GetStartLocationX'
         if fn then return fn(ctx, index) end
         return (start_location_xy(index))
     end
     code.GetPlayerStartLocationY = function(_, player)
         local index = player_start_index(player, 'GetPlayerStartLocationY')
-        local fn = common('GetStartLocationY')
+        local fn = common 'GetStartLocationY'
         if fn then return fn(ctx, index) end
         local _, y = start_location_xy(index)
         return y
     end
     code.GetPlayerStartLocationLoc = function(_, player)
         local index = player_start_index(player, 'GetPlayerStartLocationLoc')
-        local fn = common('GetStartLocationLoc')
+        local fn = common 'GetStartLocationLoc'
         if fn then return fn(ctx, index) end
         local x, y = start_location_xy(index)
         return new_loc(x, y)
     end
     code.GetConvertedPlayerId = function(_, player)
-        local fn = common('GetPlayerId')
+        local fn = common 'GetPlayerId'
         if fn then return fn(ctx, player) + 1 end
         local st = ctx:player_state(H.handle(ctx, player, 'player', 'GetConvertedPlayerId'))
         return (st and st.index or 0) + 1
@@ -821,7 +826,7 @@ function R.install(ctx, api)
     -- 四、单位组包装
     -----------------------------------------------------------------------
     code.CountUnitsInGroup = function(_, group)
-        local fn = common('CountUnitsInGroup')
+        local fn = common 'CountUnitsInGroup'
         if fn then return fn(ctx, group) end
         return #group_units(group, 'CountUnitsInGroup')
     end
@@ -849,7 +854,7 @@ function R.install(ctx, api)
     end
     code.GetUnitsInRectMatching = function(_, rect, filter)
         local group = new_group()
-        local fn = common('GroupEnumUnitsInRect')
+        local fn = common 'GroupEnumUnitsInRect'
         if fn then
             fn(ctx, group, rect, filter)
         else
@@ -877,13 +882,13 @@ function R.install(ctx, api)
     end
     code.GetUnitsInRangeOfLocMatching = function(_, radius, which_location, filter)
         local group = new_group()
-        local fn = common('GroupEnumUnitsInRangeOfLoc')
+        local fn = common 'GroupEnumUnitsInRangeOfLoc'
         if fn then
             fn(ctx, group, which_location, radius, filter)
         else
             local ls = uloc(which_location, 'GetUnitsInRangeOfLocMatching')
             local r = H.real(radius, 'GetUnitsInRangeOfLocMatching')
-            for unit, rec in ctx.handle:iter_alive('unit') do
+            for unit, rec in ctx.handle:iter_alive 'unit' do
                 local st = rec.state
                 if st.alive ~= false then
                     local dx, dy = st.x - ls.x, st.y - ls.y
@@ -899,7 +904,7 @@ function R.install(ctx, api)
     end
     code.GetUnitsOfPlayerMatching = function(_, player, filter)
         local group = new_group()
-        local fn = common('GroupEnumUnitsOfPlayer')
+        local fn = common 'GroupEnumUnitsOfPlayer'
         if fn then
             fn(ctx, group, player, filter)
         else
@@ -912,7 +917,7 @@ function R.install(ctx, api)
         local group = new_group()
         local pid = ctx.handle:id_of(H.handle(ctx, player, 'player', 'GetUnitsOfPlayerAndTypeId'))
         local type_id = H.integer(unit_id, 'GetUnitsOfPlayerAndTypeId')
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local st = rec.state
             local owner = st.owner
             if st.type_id == type_id and owner and ctx.handle:id_of(owner) == pid
@@ -925,11 +930,11 @@ function R.install(ctx, api)
     code.GetUnitsOfTypeIdAll = function(_, unit_id)
         local group = new_group()
         local type_id = H.integer(unit_id, 'GetUnitsOfTypeIdAll')
-        local fn = common('GroupEnumUnitsOfType')
+        local fn = common 'GroupEnumUnitsOfType'
         if fn then
             fn(ctx, group, type_id, nil)
         else
-            for unit, rec in ctx.handle:iter_alive('unit') do
+            for unit, rec in ctx.handle:iter_alive 'unit' do
                 if rec.state.type_id == type_id and rec.state.alive ~= false then
                     group_add(group, unit, 'GetUnitsOfTypeIdAll')
                 end
@@ -939,8 +944,8 @@ function R.install(ctx, api)
     end
     code.GetUnitsSelectedAll = function(_, player)
         local group = new_group()
-        forward('SyncSelections')
-        local fn = common('GroupEnumUnitsSelected')
+        forward 'SyncSelections'
+        local fn = common 'GroupEnumUnitsSelected'
         if fn then fn(ctx, group, player, nil) end
         return group
     end
@@ -971,7 +976,7 @@ function R.install(ctx, api)
         return units[ctx.rng:next_int(1, #units)]
     end
     code.ForGroupBJ = function(_, group, callback)
-        local fn = common('ForGroup')
+        local fn = common 'ForGroup'
         if fn then return fn(ctx, group, callback) end
         local code_fn = H.code(ctx, callback, 'ForGroupBJ')
         if not code_fn then return end
@@ -1008,8 +1013,8 @@ function R.install(ctx, api)
         return count
     end
     code.SelectGroupBJ = function(_, group)
-        forward('ClearSelection')
-        local select = common('SelectUnit')
+        forward 'ClearSelection'
+        local select = common 'SelectUnit'
         if select then
             for _, unit in ipairs(group_units(group, 'SelectGroupBJ')) do
                 select(ctx, unit, true)
@@ -1017,7 +1022,7 @@ function R.install(ctx, api)
         end
     end
     code.SelectGroupForPlayerBJ = function(_, group, player)
-        local local_player = common('GetLocalPlayer')
+        local local_player = common 'GetLocalPlayer'
         local p = local_player and local_player(ctx) or ctx:player(0)
         if ctx.handle:id_of(p) ~= ctx.handle:id_of(H.handle(ctx, player, 'player', 'SelectGroupForPlayerBJ')) then
             return
@@ -1064,7 +1069,7 @@ function R.install(ctx, api)
         local time = H.real(duration, 'UnitApplyTimedLifeBJ')
         local buff = H.integer(buff_id, 'UnitApplyTimedLifeBJ')
         local unit = H.handle(ctx, which_unit, 'unit', 'UnitApplyTimedLifeBJ')
-        local fn = common('UnitApplyTimedLife')
+        local fn = common 'UnitApplyTimedLife'
         if fn then return fn(ctx, unit, buff, time) end
         if time > 0.0 then
             ctx.sched:delay(time, function()
@@ -1078,7 +1083,7 @@ function R.install(ctx, api)
     end
     code.UnitAddAbilityBJ = function(_, ability_id, which_unit)
         local abil = H.integer(ability_id, 'UnitAddAbilityBJ')
-        local fn = common('UnitAddAbility')
+        local fn = common 'UnitAddAbility'
         if fn then return fn(ctx, which_unit, abil) end
         local st = uunit(which_unit, 'UnitAddAbilityBJ')
         st.abilities = st.abilities or {}
@@ -1087,7 +1092,7 @@ function R.install(ctx, api)
     end
     code.UnitRemoveAbilityBJ = function(_, ability_id, which_unit)
         local abil = H.integer(ability_id, 'UnitRemoveAbilityBJ')
-        local fn = common('UnitRemoveAbility')
+        local fn = common 'UnitRemoveAbility'
         if fn then return fn(ctx, which_unit, abil) end
         local st = uunit(which_unit, 'UnitRemoveAbilityBJ')
         st.abilities = st.abilities or {}
@@ -1113,7 +1118,7 @@ function R.install(ctx, api)
     code.UnitMakeAbilityPermanentBJ = function(_, permanent, ability_id, which_unit)
         local abil = H.integer(ability_id, 'UnitMakeAbilityPermanentBJ')
         local flag = H.boolean(permanent, 'UnitMakeAbilityPermanentBJ')
-        local fn = common('UnitMakeAbilityPermanent')
+        local fn = common 'UnitMakeAbilityPermanent'
         if fn then return fn(ctx, which_unit, flag, abil) end
         local st = uunit(which_unit, 'UnitMakeAbilityPermanentBJ')
         st.permanent_abilities = st.permanent_abilities or {}
@@ -1126,7 +1131,7 @@ function R.install(ctx, api)
     end
     code.UnitRemoveBuffBJ = function(_, buffcode, which_unit)
         local abil = H.integer(buffcode, 'UnitRemoveBuffBJ')
-        local fn = common('UnitRemoveAbility')
+        local fn = common 'UnitRemoveAbility'
         if fn then return fn(ctx, which_unit, abil) end
         local st = uunit(which_unit, 'UnitRemoveBuffBJ')
         st.buffs = st.buffs or {}
@@ -1139,13 +1144,13 @@ function R.install(ctx, api)
     -- 本地 buff 表通常为空（没有引擎施法系统），所以清除操作是安全的空操作。
     code.UnitRemoveBuffsBJ = function(_, buff_type, which_unit)
         local t = H.integer(buff_type, 'UnitRemoveBuffsBJ')
-        local fn = common('UnitRemoveBuffs')
+        local fn = common 'UnitRemoveBuffs'
         if fn then
             if t == (B.bj_REMOVEBUFFS_POSITIVE or 0) then return fn(ctx, which_unit, true, false) end
             if t == (B.bj_REMOVEBUFFS_NEGATIVE or 1) then return fn(ctx, which_unit, false, true) end
             if t == (B.bj_REMOVEBUFFS_ALL or 2) then return fn(ctx, which_unit, true, true) end
             if t == (B.bj_REMOVEBUFFS_NONTLIFE or 3) then
-                local ex = common('UnitRemoveBuffsEx')
+                local ex = common 'UnitRemoveBuffsEx'
                 if ex then return ex(ctx, which_unit, true, false, false, false, true, false, false) end
             end
             return
@@ -1156,10 +1161,14 @@ function R.install(ctx, api)
         for _, buff in ipairs(st.buffs) do
             local positive = (buff.polarity == 'positive') or buff.positive == true
             local remove
-            if t == (B.bj_REMOVEBUFFS_POSITIVE or 0) then remove = positive
-            elseif t == (B.bj_REMOVEBUFFS_NEGATIVE or 1) then remove = not positive
-            elseif t == (B.bj_REMOVEBUFFS_ALL or 2) then remove = true
-            elseif t == (B.bj_REMOVEBUFFS_NONTLIFE or 3) then remove = buff.timed_life == false
+            if t == (B.bj_REMOVEBUFFS_POSITIVE or 0) then
+                remove = positive
+            elseif t == (B.bj_REMOVEBUFFS_NEGATIVE or 1) then
+                remove = not positive
+            elseif t == (B.bj_REMOVEBUFFS_ALL or 2) then
+                remove = true
+            elseif t == (B.bj_REMOVEBUFFS_NONTLIFE or 3) then
+                remove = buff.timed_life == false
             end
             if not remove then kept[#kept + 1] = buff end
         end
@@ -1181,7 +1190,7 @@ function R.install(ctx, api)
         local st = uunit(which_unit, 'SetUnitFacingToFaceLocTimed')
         local ts = uloc(target, 'SetUnitFacingToFaceLocTimed')
         local angle = math.atan(ts.y - st.y, ts.x - st.x) * RAD2DEG
-        local fn = common('SetUnitFacingTimed')
+        local fn = common 'SetUnitFacingTimed'
         if fn then return fn(ctx, which_unit, angle, duration) end
         set_unit_facing(which_unit, angle, 'SetUnitFacingToFaceLocTimed')
     end
@@ -1189,7 +1198,7 @@ function R.install(ctx, api)
         local ts = uunit(target_unit, 'SetUnitFacingToFaceUnitTimed')
         local st = uunit(which_unit, 'SetUnitFacingToFaceUnitTimed')
         local angle = math.atan(ts.y - st.y, ts.x - st.x) * RAD2DEG
-        local fn = common('SetUnitFacingTimed')
+        local fn = common 'SetUnitFacingTimed'
         if fn then return fn(ctx, which_unit, angle, duration) end
         set_unit_facing(which_unit, angle, 'SetUnitFacingToFaceUnitTimed')
     end
@@ -1227,19 +1236,19 @@ function R.install(ctx, api)
     end
 
     code.SetUnitFlyHeightBJ = function(_, which_unit, new_height, rate)
-        local fn = common('SetUnitFlyHeight')
+        local fn = common 'SetUnitFlyHeight'
         if fn then return fn(ctx, which_unit, new_height, rate) end
         local st = uunit(which_unit, 'SetUnitFlyHeightBJ')
         st.fly_height = H.real(new_height, 'SetUnitFlyHeightBJ')
     end
     code.PauseUnitBJ = function(_, pause, which_unit)
         local flag = H.boolean(pause, 'PauseUnitBJ')
-        local fn = common('PauseUnit')
+        local fn = common 'PauseUnit'
         if fn then return fn(ctx, which_unit, flag) end
         uunit(which_unit, 'PauseUnitBJ').paused = flag
     end
     code.IsUnitPausedBJ = function(_, which_unit)
-        local fn = common('IsUnitPaused')
+        local fn = common 'IsUnitPaused'
         if fn then return fn(ctx, which_unit) end
         return uunit(which_unit, 'IsUnitPausedBJ').paused == true
     end
@@ -1248,7 +1257,7 @@ function R.install(ctx, api)
         local g = code.PercentTo255(_, green)
         local b = code.PercentTo255(_, blue)
         local a = code.PercentTo255(_, 100.0 - H.real(transparency, 'SetUnitVertexColorBJ'))
-        local fn = common('SetUnitVertexColor')
+        local fn = common 'SetUnitVertexColor'
         if fn then return fn(ctx, which_unit, r, g, b, a) end
         uunit(which_unit, 'SetUnitVertexColorBJ').vertex_color = { r, g, b, a }
     end
@@ -1256,18 +1265,18 @@ function R.install(ctx, api)
         local sx = H.real(scale_x, 'SetUnitScalePercent') * 0.01
         local sy = H.real(scale_y, 'SetUnitScalePercent') * 0.01
         local sz = H.real(scale_z, 'SetUnitScalePercent') * 0.01
-        local fn = common('SetUnitScale')
+        local fn = common 'SetUnitScale'
         if fn then return fn(ctx, which_unit, sx, sy, sz) end
         uunit(which_unit, 'SetUnitScalePercent').scale = { sx, sy, sz }
     end
     code.SetUnitTimeScalePercent = function(_, which_unit, percent_scale)
         local value = H.real(percent_scale, 'SetUnitTimeScalePercent') * 0.01
-        local fn = common('SetUnitTimeScale')
+        local fn = common 'SetUnitTimeScale'
         if fn then return fn(ctx, which_unit, value) end
         uunit(which_unit, 'SetUnitTimeScalePercent').time_scale = value
     end
     code.SetUnitTurnSpeedBJ = function(_, which_unit, turn_speed)
-        local fn = common('SetUnitTurnSpeed')
+        local fn = common 'SetUnitTurnSpeed'
         if fn then return fn(ctx, which_unit, turn_speed) end
         uunit(which_unit, 'SetUnitTurnSpeedBJ').turn_speed = H.real(turn_speed, 'SetUnitTurnSpeedBJ')
     end
@@ -1275,34 +1284,34 @@ function R.install(ctx, api)
         local angle = H.real(prop_window, 'SetUnitPropWindowBJ')
         if angle <= 0.0 then angle = 1.0 elseif angle >= 360.0 then angle = 359.0 end
         local radians = angle * DEG2RAD
-        local fn = common('SetUnitPropWindow')
+        local fn = common 'SetUnitPropWindow'
         if fn then return fn(ctx, which_unit, radians) end
         uunit(which_unit, 'SetUnitPropWindowBJ').prop_window = radians
     end
     code.GetUnitPropWindowBJ = function(_, which_unit)
-        local fn = common('GetUnitPropWindow')
+        local fn = common 'GetUnitPropWindow'
         if fn then return fn(ctx, which_unit) * RAD2DEG end
         return (uunit(which_unit, 'GetUnitPropWindowBJ').prop_window or 0.0) * RAD2DEG
     end
     code.GetUnitDefaultPropWindowBJ = function(_, which_unit)
-        local fn = common('GetUnitDefaultPropWindow')
+        local fn = common 'GetUnitDefaultPropWindow'
         if fn then return fn(ctx, which_unit) end
         return uunit(which_unit, 'GetUnitDefaultPropWindowBJ').default_prop_window or 0.0
     end
     code.SetUnitAcquireRangeBJ = function(_, which_unit, acquire_range)
-        local fn = common('SetUnitAcquireRange')
+        local fn = common 'SetUnitAcquireRange'
         if fn then return fn(ctx, which_unit, acquire_range) end
         uunit(which_unit, 'SetUnitAcquireRangeBJ').acquisition_range =
             H.real(acquire_range, 'SetUnitAcquireRangeBJ')
     end
     code.SetUnitBlendTimeBJ = function(_, which_unit, blend_time)
-        local fn = common('SetUnitBlendTime')
+        local fn = common 'SetUnitBlendTime'
         if fn then return fn(ctx, which_unit, blend_time) end
         uunit(which_unit, 'SetUnitBlendTimeBJ').blend_time = H.real(blend_time, 'SetUnitBlendTimeBJ')
     end
 
     code.ShowUnitHide = function(_, which_unit)
-        local fn = common('ShowUnit')
+        local fn = common 'ShowUnit'
         if fn then return fn(ctx, which_unit, false) end
         uunit(which_unit, 'ShowUnitHide').hidden = true
     end
@@ -1310,12 +1319,12 @@ function R.install(ctx, api)
         local st = uunit(which_unit, 'ShowUnitShow')
         -- 真实实现：死亡的英雄不允许重新显示
         if st.hero and st.alive == false then return end
-        local fn = common('ShowUnit')
+        local fn = common 'ShowUnit'
         if fn then return fn(ctx, which_unit, true) end
         st.hidden = false
     end
     code.IsUnitHiddenBJ = function(_, which_unit)
-        local fn = common('IsUnitHidden')
+        local fn = common 'IsUnitHidden'
         if fn then return fn(ctx, which_unit) end
         return uunit(which_unit, 'IsUnitHiddenBJ').hidden == true
     end
@@ -1327,63 +1336,63 @@ function R.install(ctx, api)
         return not unit_alive(which_unit, 'IsUnitDeadBJ')
     end
     code.IsUnitIllusionBJ = function(_, which_unit)
-        local fn = common('IsUnitIllusion')
+        local fn = common 'IsUnitIllusion'
         if fn then return fn(ctx, which_unit) end
         return uunit(which_unit, 'IsUnitIllusionBJ').illusion == true
     end
     code.IsUnitLoadedBJ = function(_, which_unit)
-        local fn = common('IsUnitLoaded')
+        local fn = common 'IsUnitLoaded'
         if fn then return fn(ctx, which_unit) end
         return uunit(which_unit, 'IsUnitLoadedBJ').loaded == true
     end
     code.IsUnitInTransportBJ = function(_, which_unit, which_transport)
-        local fn = common('IsUnitInTransport')
+        local fn = common 'IsUnitInTransport'
         if fn then return fn(ctx, which_unit, which_transport) end
         local st = uunit(which_unit, 'IsUnitInTransportBJ')
         return st.transport == which_transport and which_transport ~= nil
     end
     code.ResetUnitAnimation = function(_, which_unit)
-        local fn = common('SetUnitAnimation')
+        local fn = common 'SetUnitAnimation'
         if fn then return fn(ctx, which_unit, 'stand') end
         uunit(which_unit, 'ResetUnitAnimation').animation = 'stand'
     end
     code.QueueUnitAnimationBJ = function(_, which_unit, which_animation)
         local anim = H.string(which_animation, 'QueueUnitAnimationBJ')
-        local fn = common('QueueUnitAnimation')
+        local fn = common 'QueueUnitAnimation'
         if fn then return fn(ctx, which_unit, anim) end
         uunit(which_unit, 'QueueUnitAnimationBJ').animation = anim
     end
     code.AddUnitAnimationPropertiesBJ = function(_, add, anim_properties, which_unit)
-        local fn = common('AddUnitAnimationProperties')
+        local fn = common 'AddUnitAnimationProperties'
         if fn then return fn(ctx, which_unit, anim_properties, add) end
         uunit(which_unit, 'AddUnitAnimationPropertiesBJ').anim_properties = H.string(anim_properties,
             'AddUnitAnimationPropertiesBJ')
     end
     code.SetUnitExplodedBJ = function(_, which_unit, exploded)
         local flag = H.boolean(exploded, 'SetUnitExplodedBJ')
-        local fn = common('SetUnitExploded')
+        local fn = common 'SetUnitExploded'
         if fn then return fn(ctx, which_unit, flag) end
         uunit(which_unit, 'SetUnitExplodedBJ').exploded = flag
     end
     code.ExplodeUnitBJ = function(_, which_unit)
         code.SetUnitExplodedBJ(_, which_unit, true)
-        local fn = common('KillUnit')
+        local fn = common 'KillUnit'
         if fn then return fn(ctx, which_unit) end
         local st = uunit(which_unit, 'ExplodeUnitBJ')
         if st.alive ~= false then ctx:fire_unit_death(which_unit, nil, nil) end
     end
     code.UnitSetUsesAltIconBJ = function(_, flag, which_unit)
-        local fn = common('UnitSetUsesAltIcon')
+        local fn = common 'UnitSetUsesAltIcon'
         if fn then return fn(ctx, which_unit, flag) end
         uunit(which_unit, 'UnitSetUsesAltIconBJ').uses_alt_icon = H.boolean(flag, 'UnitSetUsesAltIconBJ')
     end
     code.UnitSuspendDecayBJ = function(_, suspend, which_unit)
-        local fn = common('UnitSuspendDecay')
+        local fn = common 'UnitSuspendDecay'
         if fn then return fn(ctx, which_unit, suspend) end
         uunit(which_unit, 'UnitSuspendDecayBJ').suspend_decay = H.boolean(suspend, 'UnitSuspendDecayBJ')
     end
     code.UnitDamageTargetBJ = function(_, which_unit, target, amount, which_attack, which_damage)
-        local fn = common('UnitDamageTarget')
+        local fn = common 'UnitDamageTarget'
         if fn then
             return fn(ctx, which_unit, target, amount, true, false, which_attack, which_damage,
                 (C.WEAPON_TYPE_WHOKNOWS or 0))
@@ -1397,7 +1406,7 @@ function R.install(ctx, api)
     end
     code.UnitDamagePointLoc = function(_, which_unit, delay, radius, loc, amount, which_attack, which_damage)
         local ls = uloc(loc, 'UnitDamagePointLoc')
-        local fn = common('UnitDamagePoint')
+        local fn = common 'UnitDamagePoint'
         if fn then
             return fn(ctx, which_unit, delay, radius, ls.x, ls.y, amount, true, false,
                 which_attack, which_damage, (C.WEAPON_TYPE_WHOKNOWS or 0))
@@ -1406,7 +1415,7 @@ function R.install(ctx, api)
         local r = H.real(radius, 'UnitDamagePointLoc')
         local dmg = H.real(amount, 'UnitDamagePointLoc')
         uunit(which_unit, 'UnitDamagePointLoc')
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local st = rec.state
             if st.alive ~= false then
                 local dx, dy = st.x - ls.x, st.y - ls.y
@@ -1443,7 +1452,7 @@ function R.install(ctx, api)
     end
     code.UnitRemoveItemFromSlotSwapped = function(_, item_slot, which_hero)
         local slot0 = H.integer(item_slot, 'UnitRemoveItemFromSlotSwapped') - 1
-        local fn = common('UnitRemoveItemFromSlot')
+        local fn = common 'UnitRemoveItemFromSlot'
         local item
         if fn then
             item = fn(ctx, which_hero, slot0)
@@ -1488,14 +1497,14 @@ function R.install(ctx, api)
         return count
     end
     code.UnitInventorySizeBJ = function(_, which_unit)
-        local fn = common('UnitInventorySize')
+        local fn = common 'UnitInventorySize'
         if fn then return fn(ctx, which_unit) end
         uunit(which_unit, 'UnitInventorySizeBJ')
         return BJ_MAX_INVENTORY
     end
     code.UnitDropItemPointLoc = function(_, which_unit, which_item, loc)
         local ls = uloc(loc, 'UnitDropItemPointLoc')
-        local fn = common('UnitDropItemPoint')
+        local fn = common 'UnitDropItemPoint'
         if fn then return fn(ctx, which_unit, which_item, ls.x, ls.y) end
         unit_remove_item(which_unit, which_item, 'UnitDropItemPointLoc')
         local st = uitem(which_item, 'UnitDropItemPointLoc')
@@ -1504,7 +1513,7 @@ function R.install(ctx, api)
     end
     code.UnitDropItemSlotBJ = function(_, which_unit, which_item, slot)
         local slot0 = H.integer(slot, 'UnitDropItemSlotBJ') - 1
-        local fn = common('UnitDropItemSlot')
+        local fn = common 'UnitDropItemSlot'
         if fn then return fn(ctx, which_unit, which_item, slot0) end
         local st = uunit(which_unit, 'UnitDropItemSlotBJ')
         unit_remove_item(which_unit, which_item, 'UnitDropItemSlotBJ')
@@ -1514,7 +1523,7 @@ function R.install(ctx, api)
     end
     code.SetItemPositionLoc = function(_, which_item, loc)
         local ls = uloc(loc, 'SetItemPositionLoc')
-        local fn = common('SetItemPosition')
+        local fn = common 'SetItemPosition'
         if fn then return fn(ctx, which_item, ls.x, ls.y) end
         local st = uitem(which_item, 'SetItemPositionLoc')
         st.x, st.y, st.owner = ls.x, ls.y, nil
@@ -1523,13 +1532,13 @@ function R.install(ctx, api)
     -- 两者都不可用时按“使用失败”返回 false（避免脚本以为物品生效）。
     code.UnitUseItemPointLoc = function(_, which_unit, which_item, loc)
         local ls = uloc(loc, 'UnitUseItemPointLoc')
-        local fn = common('UnitUseItemPoint')
+        local fn = common 'UnitUseItemPoint'
         if fn then return fn(ctx, which_unit, which_item, ls.x, ls.y) end
         uitem(which_item, 'UnitUseItemPointLoc')
         return false
     end
     code.UnitUseItemDestructable = function(_, which_unit, which_item, target)
-        local fn = common('UnitUseItemTarget')
+        local fn = common 'UnitUseItemTarget'
         if fn then return fn(ctx, which_unit, which_item, target) end
         uitem(which_item, 'UnitUseItemDestructable')
         return false
@@ -1539,7 +1548,7 @@ function R.install(ctx, api)
     end
     -- GetItemLifeBJ / SetItemLifeBJ 真实调 Get/SetWidgetLife，参数可以是 item 或 destructable
     code.GetItemLifeBJ = function(_, which_widget)
-        local fn = common('GetWidgetLife')
+        local fn = common 'GetWidgetLife'
         if fn then return fn(ctx, which_widget) end
         H.any_handle(ctx, which_widget, 'GetItemLifeBJ')
         local rec = ctx.handle:rec_of(which_widget)
@@ -1547,7 +1556,7 @@ function R.install(ctx, api)
     end
     code.SetItemLifeBJ = function(_, which_widget, life)
         local value = H.real(life, 'SetItemLifeBJ')
-        local fn = common('SetWidgetLife')
+        local fn = common 'SetWidgetLife'
         if fn then return fn(ctx, which_widget, value) end
         H.any_handle(ctx, which_widget, 'SetItemLifeBJ')
         local rec = ctx.handle:rec_of(which_widget)
@@ -1557,44 +1566,44 @@ function R.install(ctx, api)
     end
     code.SetItemVisibleBJ = function(_, show, which_item)
         local flag = H.boolean(show, 'SetItemVisibleBJ')
-        local fn = common('SetItemVisible')
+        local fn = common 'SetItemVisible'
         if fn then return fn(ctx, which_item, flag) end
         uitem(which_item, 'SetItemVisibleBJ').visible = flag
     end
     code.IsItemHiddenBJ = function(_, which_item)
-        local fn = common('IsItemVisible')
+        local fn = common 'IsItemVisible'
         if fn then return not fn(ctx, which_item) end
         return uitem(which_item, 'IsItemHiddenBJ').visible == false
     end
     code.SetItemInvulnerableBJ = function(_, which_item, flag)
         local value = H.boolean(flag, 'SetItemInvulnerableBJ')
-        local fn = common('SetItemInvulnerable')
+        local fn = common 'SetItemInvulnerable'
         if fn then return fn(ctx, which_item, value) end
         uitem(which_item, 'SetItemInvulnerableBJ').invulnerable = value
     end
     code.SetItemDroppableBJ = function(_, which_item, flag)
         local value = H.boolean(flag, 'SetItemDroppableBJ')
-        local fn = common('SetItemDroppable')
+        local fn = common 'SetItemDroppable'
         if fn then return fn(ctx, which_item, value) end
         uitem(which_item, 'SetItemDroppableBJ').droppable = value
     end
     code.SetItemDropOnDeathBJ = function(_, which_item, flag)
         local value = H.boolean(flag, 'SetItemDropOnDeathBJ')
-        local fn = common('SetItemDropOnDeath')
+        local fn = common 'SetItemDropOnDeath'
         if fn then return fn(ctx, which_item, value) end
         uitem(which_item, 'SetItemDropOnDeathBJ').drop_on_death = value
     end
     code.SetItemPlayerBJ = function(_, which_item, which_player, change_color)
-        local fn = common('SetItemPlayer')
+        local fn = common 'SetItemPlayer'
         if fn then return fn(ctx, which_item, which_player, change_color) end
         local st = uitem(which_item, 'SetItemPlayerBJ')
         st.owner = H.handle(ctx, which_player, 'player', 'SetItemPlayerBJ')
     end
     code.GetLastCreatedItem = function()
-        return get_last_created('bj_lastCreatedItem')
+        return get_last_created 'bj_lastCreatedItem'
     end
     code.GetLastRemovedItem = function()
-        return get_last_created('bj_lastRemovedItem')
+        return get_last_created 'bj_lastRemovedItem'
     end
 
     -----------------------------------------------------------------------
@@ -1609,10 +1618,10 @@ function R.install(ctx, api)
         return force
     end
     code.GetPlayersAll = function()
-        local force = bjget('bj_FORCE_ALL_PLAYERS')
+        local force = bjget 'bj_FORCE_ALL_PLAYERS'
         if force == nil or not ctx.handle:is_valid(force) then
             init_blizzard_globals()
-            force = bjget('bj_FORCE_ALL_PLAYERS')
+            force = bjget 'bj_FORCE_ALL_PLAYERS'
         end
         return force
     end
@@ -1636,14 +1645,17 @@ function R.install(ctx, api)
         force_add(which_force, which_player, 'ForceAddPlayerSimple')
     end
     code.ForceRemovePlayerSimple = function(_, which_player, which_force)
-        local fn = common('ForceRemovePlayer')
+        local fn = common 'ForceRemovePlayer'
         if fn then return fn(ctx, which_force, which_player) end
         local st = H.state(ctx, which_force, 'force', 'ForceRemovePlayerSimple')
         local index = player_index(which_player, 'ForceRemovePlayerSimple')
         if not st.set[index] then return end
         st.set[index] = nil
         for i, value in ipairs(st.list) do
-            if value == index then table.remove(st.list, i) return end
+            if value == index then
+                table.remove(st.list, i)
+                return
+            end
         end
     end
     code.CountPlayersInForceBJ = function(_, force)
@@ -1654,7 +1666,7 @@ function R.install(ctx, api)
         local a = H.handle(ctx, player_a, 'player', 'PlayersAreCoAllied')
         local b = H.handle(ctx, player_b, 'player', 'PlayersAreCoAllied')
         if ctx.handle:id_of(a) == ctx.handle:id_of(b) then return true end
-        local get = common('GetPlayerAlliance')
+        local get = common 'GetPlayerAlliance'
         if not get then return false end
         return get(ctx, a, b, ALLIANCE_PASSIVE) and get(ctx, b, a, ALLIANCE_PASSIVE)
     end
@@ -1662,14 +1674,14 @@ function R.install(ctx, api)
         local src = H.handle(ctx, source_player, 'player', 'SetPlayerAllianceBJ')
         local other = H.handle(ctx, other_player, 'player', 'SetPlayerAllianceBJ')
         if ctx.handle:id_of(src) == ctx.handle:id_of(other) then return end
-        local fn = common('SetPlayerAlliance')
+        local fn = common 'SetPlayerAlliance'
         if fn then
             return fn(ctx, src, other, H.integer(which_alliance_setting, 'SetPlayerAllianceBJ'),
                 H.boolean(value, 'SetPlayerAllianceBJ'))
         end
     end
     local function set_alliance_flag(source_player, other_player, which, value)
-        local fn = common('SetPlayerAlliance')
+        local fn = common 'SetPlayerAlliance'
         if fn then return fn(ctx, source_player, other_player, which, value) end
     end
     code.SetPlayerAllianceStateAllyBJ = function(_, source_player, other_player, flag)
@@ -1750,7 +1762,7 @@ function R.install(ctx, api)
         end
     end
     code.IsPlayerSlotState = function(_, which_player, which_state)
-        local fn = common('GetPlayerSlotState')
+        local fn = common 'GetPlayerSlotState'
         if fn then
             return fn(ctx, which_player) == H.integer(which_state, 'IsPlayerSlotState')
         end
@@ -1778,7 +1790,7 @@ function R.install(ctx, api)
         [PS_LUMBER_GATHERED] = 'lumber_gathered',
     }
     local function get_player_state(which_player, which_state, where)
-        local fn = common('GetPlayerState')
+        local fn = common 'GetPlayerState'
         if fn then return fn(ctx, which_player, which_state) end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', where))
         local field = PLAYER_STATE_FIELDS[which_state]
@@ -1787,11 +1799,14 @@ function R.install(ctx, api)
         return st.player_states[which_state] or 0
     end
     local function set_player_state(which_player, which_state, value, where)
-        local fn = common('SetPlayerState')
+        local fn = common 'SetPlayerState'
         if fn then return fn(ctx, which_player, which_state, value) end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', where))
         local field = PLAYER_STATE_FIELDS[which_state]
-        if field then st[field] = value return end
+        if field then
+            st[field] = value
+            return
+        end
         st.player_states = st.player_states or {}
         st.player_states[which_state] = value
     end
@@ -1832,55 +1847,55 @@ function R.install(ctx, api)
     end
     code.SetPlayerHandicapBJ = function(_, which_player, handicap_percent)
         local value = H.real(handicap_percent, 'SetPlayerHandicapBJ') * 0.01
-        local fn = common('SetPlayerHandicap')
+        local fn = common 'SetPlayerHandicap'
         if fn then return fn(ctx, which_player, value) end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', 'SetPlayerHandicapBJ'))
         st.handicap = value
     end
     code.GetPlayerHandicapBJ = function(_, which_player)
-        local fn = common('GetPlayerHandicap')
+        local fn = common 'GetPlayerHandicap'
         if fn then return fn(ctx, which_player) * 100.0 end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', 'GetPlayerHandicapBJ'))
         return (st and st.handicap or 1.0) * 100.0
     end
     code.SetPlayerHandicapXPBJ = function(_, which_player, handicap_percent)
         local value = H.real(handicap_percent, 'SetPlayerHandicapXPBJ') * 0.01
-        local fn = common('SetPlayerHandicapXP')
+        local fn = common 'SetPlayerHandicapXP'
         if fn then return fn(ctx, which_player, value) end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', 'SetPlayerHandicapXPBJ'))
         st.handicap_xp = value
     end
     code.GetPlayerHandicapXPBJ = function(_, which_player)
-        local fn = common('GetPlayerHandicapXP')
+        local fn = common 'GetPlayerHandicapXP'
         if fn then return fn(ctx, which_player) * 100.0 end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', 'GetPlayerHandicapXPBJ'))
         return (st and st.handicap_xp or 1.0) * 100.0
     end
     -- changeExisting 需要改已有单位颜色；本地单位为简单代理，忽略该细节
     code.SetPlayerColorBJ = function(_, which_player, color, change_existing)
-        local fn = common('SetPlayerColor')
+        local fn = common 'SetPlayerColor'
         if fn then fn(ctx, which_player, color) end
     end
     code.GetPlayerTechCountSimple = function(_, techid, which_player)
-        local fn = common('GetPlayerTechCount')
+        local fn = common 'GetPlayerTechCount'
         if fn then return fn(ctx, which_player, techid, true) end
         return 0
     end
     code.GetPlayerTechMaxAllowedSwap = function(_, techid, which_player)
-        local fn = common('GetPlayerTechMaxAllowed')
+        local fn = common 'GetPlayerTechMaxAllowed'
         if fn then return fn(ctx, which_player, techid) end
         return 0
     end
     code.SetPlayerTechMaxAllowedSwap = function(_, techid, maximum, which_player)
-        local fn = common('SetPlayerTechMaxAllowed')
+        local fn = common 'SetPlayerTechMaxAllowed'
         if fn then return fn(ctx, which_player, techid, maximum) end
     end
     code.SetPlayerTechResearchedSwap = function(_, techid, levels, which_player)
-        local fn = common('SetPlayerTechResearched')
+        local fn = common 'SetPlayerTechResearched'
         if fn then return fn(ctx, which_player, techid, levels) end
     end
     code.SetPlayerAbilityAvailableBJ = function(_, avail, abilid, which_player)
-        local fn = common('SetPlayerAbilityAvailable')
+        local fn = common 'SetPlayerAbilityAvailable'
         if fn then return fn(ctx, which_player, abilid, avail) end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', 'SetPlayerAbilityAvailableBJ'))
         st.ability_available = st.ability_available or {}
@@ -1889,18 +1904,18 @@ function R.install(ctx, api)
     end
     code.SetPlayerUnitAvailableBJ = function(_, unit_id, allowed, which_player)
         local maximum = H.boolean(allowed, 'SetPlayerUnitAvailableBJ') and -1 or 0
-        local fn = common('SetPlayerTechMaxAllowed')
+        local fn = common 'SetPlayerTechMaxAllowed'
         if fn then return fn(ctx, which_player, H.integer(unit_id, 'SetPlayerUnitAvailableBJ'), maximum) end
     end
     code.SetPlayerOnScoreScreenBJ = function(_, flag, which_player)
-        local fn = common('SetPlayerOnScoreScreen')
+        local fn = common 'SetPlayerOnScoreScreen'
         if fn then return fn(ctx, which_player, flag) end
         local st = ctx:player_state(H.handle(ctx, which_player, 'player', 'SetPlayerOnScoreScreenBJ'))
         st.on_score_screen = H.boolean(flag, 'SetPlayerOnScoreScreenBJ')
     end
     code.UnitShareVisionBJ = function(_, share, which_unit, which_player)
         local flag = H.boolean(share, 'UnitShareVisionBJ')
-        local fn = common('UnitShareVision')
+        local fn = common 'UnitShareVision'
         if fn then return fn(ctx, which_unit, which_player, flag) end
         local st = uunit(which_unit, 'UnitShareVisionBJ')
         st.shared_vision = st.shared_vision or {}
@@ -1932,13 +1947,20 @@ function R.install(ctx, api)
         local discovered = kind == (B.bj_QUESTTYPE_REQ_DISCOVERED or 0)
             or kind == (B.bj_QUESTTYPE_OPT_DISCOVERED or 2)
         local quest
-        local create = common('CreateQuest')
+        local create = common 'CreateQuest'
         if create then
             quest = create(ctx)
         else
             quest = ctx.handle:create('quest', {
-                title = '', description = '', icon_path = '', required = false,
-                discovered = false, completed = false, failed = false, enabled = true, items = {},
+                title = '',
+                description = '',
+                icon_path = '',
+                required = false,
+                discovered = false,
+                completed = false,
+                failed = false,
+                enabled = true,
+                items = {},
             })
         end
         quest_store(quest, 'QuestSetTitle', 'title', quest_title, 'CreateQuestBJ')
@@ -1951,7 +1973,7 @@ function R.install(ctx, api)
     end
     code.CreateQuestItemBJ = function(_, which_quest, description)
         local text = H.string(description, 'CreateQuestItemBJ')
-        local create = common('QuestCreateItem')
+        local create = common 'QuestCreateItem'
         local quest_item
         if create then
             quest_item = create(ctx, which_quest)
@@ -2009,7 +2031,7 @@ function R.install(ctx, api)
         ctx:message('quest', nil, 'FlashQuestDialogButton')
     end
     code.DestroyQuestBJ = function(_, which_quest)
-        local fn = common('DestroyQuest')
+        local fn = common 'DestroyQuest'
         if fn then return fn(ctx, which_quest) end
         local st = H.state(ctx, which_quest, 'quest', 'DestroyQuestBJ')
         for _, quest_item in ipairs(st.items or {}) do
@@ -2021,14 +2043,14 @@ function R.install(ctx, api)
     end
     code.CreateDefeatConditionBJ = function(_, description)
         local text = H.string(description, 'CreateDefeatConditionBJ')
-        local create = common('CreateDefeatCondition')
+        local create = common 'CreateDefeatCondition'
         local condition
         if create then
             condition = create(ctx)
         else
             condition = ctx.handle:create('defeatcondition', { description = '' })
         end
-        local fn = common('DefeatConditionSetDescription')
+        local fn = common 'DefeatConditionSetDescription'
         if fn then
             fn(ctx, condition, text)
         else
@@ -2038,49 +2060,49 @@ function R.install(ctx, api)
     end
     code.DefeatConditionSetDescriptionBJ = function(_, which_condition, description)
         local text = H.string(description, 'DefeatConditionSetDescriptionBJ')
-        local fn = common('DefeatConditionSetDescription')
+        local fn = common 'DefeatConditionSetDescription'
         if fn then return fn(ctx, which_condition, text) end
         H.state(ctx, which_condition, 'defeatcondition', 'DefeatConditionSetDescriptionBJ').description = text
     end
     code.DestroyDefeatConditionBJ = function(_, which_condition)
-        local fn = common('DestroyDefeatCondition')
+        local fn = common 'DestroyDefeatCondition'
         if fn then return fn(ctx, which_condition) end
         H.state(ctx, which_condition, 'defeatcondition', 'DestroyDefeatConditionBJ')
         ctx.handle:destroy(which_condition, 'DestroyDefeatConditionBJ')
     end
     code.GetLastCreatedQuestBJ = function()
-        return get_last_created('bj_lastCreatedQuest')
+        return get_last_created 'bj_lastCreatedQuest'
     end
     code.GetLastCreatedQuestItemBJ = function()
-        return get_last_created('bj_lastCreatedQuestItem')
+        return get_last_created 'bj_lastCreatedQuestItem'
     end
     code.GetLastCreatedDefeatConditionBJ = function()
-        return get_last_created('bj_lastCreatedDefeatCondition')
+        return get_last_created 'bj_lastCreatedDefeatCondition'
     end
 
     -----------------------------------------------------------------------
     -- 九、触发器 / 计时器包装
     -----------------------------------------------------------------------
     code.TriggerRegisterTimerEventPeriodic = function(_, trig, timeout)
-        local fn = common('TriggerRegisterTimerEvent')
+        local fn = common 'TriggerRegisterTimerEvent'
         if fn then return fn(ctx, trig, H.real(timeout, 'TriggerRegisterTimerEventPeriodic'), true) end
     end
     code.TriggerRegisterTimerEventSingle = function(_, trig, timeout)
-        local fn = common('TriggerRegisterTimerEvent')
+        local fn = common 'TriggerRegisterTimerEvent'
         if fn then return fn(ctx, trig, H.real(timeout, 'TriggerRegisterTimerEventSingle'), false) end
     end
     code.TriggerRegisterTimerExpireEventBJ = function(_, trig, timer)
-        local fn = common('TriggerRegisterTimerExpireEvent')
+        local fn = common 'TriggerRegisterTimerExpireEvent'
         if fn then return fn(ctx, trig, timer) end
     end
     code.TriggerRegisterPlayerUnitEventSimple = function(_, trig, which_player, which_event)
-        local fn = common('TriggerRegisterPlayerUnitEvent')
+        local fn = common 'TriggerRegisterPlayerUnitEvent'
         if fn then
             return fn(ctx, trig, which_player, H.integer(which_event, 'TriggerRegisterPlayerUnitEventSimple'), nil)
         end
     end
     code.TriggerRegisterAnyUnitEventBJ = function(_, trig, which_event)
-        local fn = common('TriggerRegisterPlayerUnitEvent')
+        local fn = common 'TriggerRegisterPlayerUnitEvent'
         if not fn then return end
         H.state(ctx, trig, 'trigger', 'TriggerRegisterAnyUnitEventBJ')
         local event = H.integer(which_event, 'TriggerRegisterAnyUnitEventBJ')
@@ -2089,97 +2111,97 @@ function R.install(ctx, api)
         end
     end
     code.TriggerRegisterPlayerSelectionEventBJ = function(_, trig, which_player, selected)
-        local fn = common('TriggerRegisterPlayerUnitEvent')
+        local fn = common 'TriggerRegisterPlayerUnitEvent'
         if not fn then return end
         local event = H.boolean(selected, 'TriggerRegisterPlayerSelectionEventBJ')
             and EVENT_PLAYER_UNIT_SELECTED or EVENT_PLAYER_UNIT_DESELECTED
         return fn(ctx, trig, which_player, event, nil)
     end
     code.TriggerRegisterPlayerEventVictory = function(_, trig, which_player)
-        local fn = common('TriggerRegisterPlayerEvent')
+        local fn = common 'TriggerRegisterPlayerEvent'
         if fn then return fn(ctx, trig, which_player, EVENT_PLAYER_VICTORY) end
     end
     code.TriggerRegisterPlayerEventDefeat = function(_, trig, which_player)
-        local fn = common('TriggerRegisterPlayerEvent')
+        local fn = common 'TriggerRegisterPlayerEvent'
         if fn then return fn(ctx, trig, which_player, EVENT_PLAYER_DEFEAT) end
     end
     code.TriggerRegisterPlayerEventLeave = function(_, trig, which_player)
-        local fn = common('TriggerRegisterPlayerEvent')
+        local fn = common 'TriggerRegisterPlayerEvent'
         if fn then return fn(ctx, trig, which_player, EVENT_PLAYER_LEAVE) end
     end
     code.TriggerRegisterPlayerEventEndCinematic = function(_, trig, which_player)
-        local fn = common('TriggerRegisterPlayerEvent')
+        local fn = common 'TriggerRegisterPlayerEvent'
         if fn then return fn(ctx, trig, which_player, EVENT_PLAYER_END_CINEMATIC) end
     end
     code.TriggerRegisterPlayerEventAllianceChanged = function(_, trig, which_player)
-        local fn = common('TriggerRegisterPlayerEvent')
+        local fn = common 'TriggerRegisterPlayerEvent'
         if fn then return fn(ctx, trig, which_player, EVENT_PLAYER_ALLIANCE_CHANGED) end
     end
     code.TriggerRegisterEnterRegionSimple = function(_, trig, which_region)
-        local fn = common('TriggerRegisterEnterRegion')
+        local fn = common 'TriggerRegisterEnterRegion'
         if fn then return fn(ctx, trig, which_region, nil) end
         H.state(ctx, which_region, 'region', 'TriggerRegisterEnterRegionSimple')
     end
     code.TriggerRegisterLeaveRegionSimple = function(_, trig, which_region)
-        local fn = common('TriggerRegisterLeaveRegion')
+        local fn = common 'TriggerRegisterLeaveRegion'
         if fn then return fn(ctx, trig, which_region, nil) end
         H.state(ctx, which_region, 'region', 'TriggerRegisterLeaveRegionSimple')
     end
     -- 矩形版本会临时创建 region（真实 Blizzard.j 同样创建且不回收，属于其已知泄漏）
     code.TriggerRegisterEnterRectSimple = function(_, trig, rect)
         H.state(ctx, rect, 'rect', 'TriggerRegisterEnterRectSimple')
-        local create = common('CreateRegion')
+        local create = common 'CreateRegion'
         local region = create and create(ctx) or ctx.handle:create('region', { rects = {}, cells = {} })
         forward('RegionAddRect', region, rect)
-        local fn = common('TriggerRegisterEnterRegion')
+        local fn = common 'TriggerRegisterEnterRegion'
         if fn then return fn(ctx, trig, region, nil) end
     end
     code.TriggerRegisterLeaveRectSimple = function(_, trig, rect)
         H.state(ctx, rect, 'rect', 'TriggerRegisterLeaveRectSimple')
-        local create = common('CreateRegion')
+        local create = common 'CreateRegion'
         local region = create and create(ctx) or ctx.handle:create('region', { rects = {}, cells = {} })
         forward('RegionAddRect', region, rect)
-        local fn = common('TriggerRegisterLeaveRegion')
+        local fn = common 'TriggerRegisterLeaveRegion'
         if fn then return fn(ctx, trig, region, nil) end
     end
     code.TriggerRegisterUnitLifeEvent = function(_, trig, which_unit, opcode, limitval)
-        local fn = common('TriggerRegisterUnitStateEvent')
+        local fn = common 'TriggerRegisterUnitStateEvent'
         if fn then
             return fn(ctx, trig, which_unit, UNIT_STATE_LIFE, H.integer(opcode, 'TriggerRegisterUnitLifeEvent'),
                 H.real(limitval, 'TriggerRegisterUnitLifeEvent'))
         end
     end
     code.TriggerRegisterUnitManaEvent = function(_, trig, which_unit, opcode, limitval)
-        local fn = common('TriggerRegisterUnitStateEvent')
+        local fn = common 'TriggerRegisterUnitStateEvent'
         if fn then
             return fn(ctx, trig, which_unit, UNIT_STATE_MANA, H.integer(opcode, 'TriggerRegisterUnitManaEvent'),
                 H.real(limitval, 'TriggerRegisterUnitManaEvent'))
         end
     end
     code.TriggerRegisterGameSavedEventBJ = function(_, trig)
-        local fn = common('TriggerRegisterGameEvent')
+        local fn = common 'TriggerRegisterGameEvent'
         if fn then return fn(ctx, trig, EVENT_GAME_SAVE) end
     end
     code.TriggerRegisterGameLoadedEventBJ = function(_, trig)
-        local fn = common('TriggerRegisterGameEvent')
+        local fn = common 'TriggerRegisterGameEvent'
         if fn then return fn(ctx, trig, EVENT_GAME_LOADED) end
     end
     code.ConditionalTriggerExecute = function(_, trig)
-        local evaluate = common('TriggerEvaluate')
+        local evaluate = common 'TriggerEvaluate'
         if evaluate and evaluate(ctx, trig) then
             forward('TriggerExecute', trig)
         end
     end
     code.TriggerExecuteBJ = function(_, trig, check_conditions)
         if H.boolean(check_conditions, 'TriggerExecuteBJ') then
-            local evaluate = common('TriggerEvaluate')
+            local evaluate = common 'TriggerEvaluate'
             if evaluate and not evaluate(ctx, trig) then return false end
         end
         forward('TriggerExecute', trig)
         return true
     end
     code.CreateTimerBJ = function(_, periodic, timeout)
-        local timer = forward('CreateTimer')
+        local timer = forward 'CreateTimer'
         if not timer then
             timer = ctx.handle:create('timer', {
                 timeout = 0.0, periodic = false, running = false, paused = false, generation = 0,
@@ -2196,7 +2218,7 @@ function R.install(ctx, api)
         return timer
     end
     code.DestroyTimerBJ = function(_, which_timer)
-        local fn = common('DestroyTimer')
+        local fn = common 'DestroyTimer'
         if fn then return fn(ctx, which_timer) end
         if ctx.handle:is_valid(which_timer) then ctx.handle:destroy(which_timer, 'DestroyTimerBJ') end
     end
@@ -2208,7 +2230,7 @@ function R.install(ctx, api)
         end
     end
     code.GetLastCreatedTimerBJ = function()
-        return get_last_created('bj_lastStartedTimer')
+        return get_last_created 'bj_lastStartedTimer'
     end
 
     -----------------------------------------------------------------------
@@ -2216,7 +2238,7 @@ function R.install(ctx, api)
     -----------------------------------------------------------------------
     code.AddSpecialEffectLocBJ = function(_, where, model_name)
         local model = H.string(model_name, 'AddSpecialEffectLocBJ')
-        local fn = common('AddSpecialEffectLoc')
+        local fn = common 'AddSpecialEffectLoc'
         local effect
         if fn then
             effect = fn(ctx, model, where)
@@ -2232,7 +2254,7 @@ function R.install(ctx, api)
         local attach = H.string(attach_point_name, 'AddSpecialEffectTargetUnitBJ')
         local model = H.string(model_name, 'AddSpecialEffectTargetUnitBJ')
         H.any_handle(ctx, target_widget, 'AddSpecialEffectTargetUnitBJ')
-        local fn = common('AddSpecialEffectTarget')
+        local fn = common 'AddSpecialEffectTarget'
         local effect
         if fn then
             effect = fn(ctx, model, target_widget, attach)
@@ -2245,33 +2267,42 @@ function R.install(ctx, api)
     end
     code.DestroyEffectBJ = function(_, which_effect)
         if which_effect == nil then return end
-        local fn = common('DestroyEffect')
+        local fn = common 'DestroyEffect'
         if fn then return fn(ctx, which_effect) end
         if ctx.handle:is_valid(which_effect) then
             ctx.handle:destroy(which_effect, 'DestroyEffectBJ')
         end
     end
     code.GetLastCreatedEffectBJ = function()
-        return get_last_created('bj_lastCreatedEffect')
+        return get_last_created 'bj_lastCreatedEffect'
     end
 
     code.AddLightningLoc = function(_, code_name, where_1, where_2)
         local name = H.string(code_name, 'AddLightningLoc')
         local a, b = uloc(where_1, 'AddLightningLoc'), uloc(where_2, 'AddLightningLoc')
-        local fn = common('AddLightningEx')
+        local fn = common 'AddLightningEx'
         local bolt
         if fn then
             bolt = fn(ctx, name, true, a.x, a.y, a.z or 0.0, b.x, b.y, b.z or 0.0)
         else
             bolt = ctx.handle:create('lightning', {
-                code = name, x1 = a.x, y1 = a.y, z1 = a.z or 0.0,
-                x2 = b.x, y2 = b.y, z2 = b.z or 0.0, r = 1.0, g = 1.0, b = 1.0, a = 1.0,
+                code = name,
+                x1 = a.x,
+                y1 = a.y,
+                z1 = a.z or 0.0,
+                x2 = b.x,
+                y2 = b.y,
+                z2 = b.z or 0.0,
+                r = 1.0,
+                g = 1.0,
+                b = 1.0,
+                a = 1.0,
             })
         end
         return set_last_created('bj_lastCreatedLightning', bolt)
     end
     code.DestroyLightningBJ = function(_, which_bolt)
-        local fn = common('DestroyLightning')
+        local fn = common 'DestroyLightning'
         if fn then return fn(ctx, which_bolt) end
         if which_bolt ~= nil and ctx.handle:is_valid(which_bolt) then
             ctx.handle:destroy(which_bolt, 'DestroyLightningBJ')
@@ -2279,7 +2310,7 @@ function R.install(ctx, api)
         return true
     end
     code.GetLastCreatedLightningBJ = function()
-        return get_last_created('bj_lastCreatedLightning')
+        return get_last_created 'bj_lastCreatedLightning'
     end
 
     code.CreateDestructableLoc = function(_, object_id, loc, facing, scale, variation)
@@ -2288,15 +2319,24 @@ function R.install(ctx, api)
         local face = H.real(facing, 'CreateDestructableLoc', 0.0)
         local sc = H.real(scale, 'CreateDestructableLoc', 1.0)
         local var = H.integer(variation, 'CreateDestructableLoc', 0)
-        local fn = common('CreateDestructable')
+        local fn = common 'CreateDestructable'
         local dest
         if fn then
             dest = fn(ctx, objectid, ls.x, ls.y, face, sc, var)
         else
             dest = ctx.handle:create('destructable', {
-                type_id = objectid, x = ls.x, y = ls.y, facing = face, scale = sc,
-                variation = var, hp = 100.0, max_hp = 100.0, alive = true, invulnerable = false,
-                visible = true, animation = 'stand',
+                type_id = objectid,
+                x = ls.x,
+                y = ls.y,
+                facing = face,
+                scale = sc,
+                variation = var,
+                hp = 100.0,
+                max_hp = 100.0,
+                alive = true,
+                invulnerable = false,
+                visible = true,
+                animation = 'stand',
             })
         end
         return set_last_created('bj_lastCreatedDestructable', dest)
@@ -2307,15 +2347,24 @@ function R.install(ctx, api)
         local face = H.real(facing, 'CreateDeadDestructableLocBJ', 0.0)
         local sc = H.real(scale, 'CreateDeadDestructableLocBJ', 1.0)
         local var = H.integer(variation, 'CreateDeadDestructableLocBJ', 0)
-        local fn = common('CreateDeadDestructable')
+        local fn = common 'CreateDeadDestructable'
         local dest
         if fn then
             dest = fn(ctx, objectid, ls.x, ls.y, face, sc, var)
         else
             dest = ctx.handle:create('destructable', {
-                type_id = objectid, x = ls.x, y = ls.y, facing = face, scale = sc,
-                variation = var, hp = 0.0, max_hp = 100.0, alive = false, invulnerable = false,
-                visible = true, animation = 'stand',
+                type_id = objectid,
+                x = ls.x,
+                y = ls.y,
+                facing = face,
+                scale = sc,
+                variation = var,
+                hp = 0.0,
+                max_hp = 100.0,
+                alive = false,
+                invulnerable = false,
+                visible = true,
+                animation = 'stand',
             })
         end
         return set_last_created('bj_lastCreatedDestructable', dest)
@@ -2323,14 +2372,14 @@ function R.install(ctx, api)
     code.GetDestructableLoc = function(_, which_destructable)
         local rec = ctx.handle:rec_of(H.any_handle(ctx, which_destructable, 'GetDestructableLoc'))
         local st = rec.state
-        local get_x = common('GetDestructableX')
-        local get_y = common('GetDestructableY')
+        local get_x = common 'GetDestructableX'
+        local get_y = common 'GetDestructableY'
         local x = get_x and get_x(ctx, which_destructable) or st.x
         local y = get_y and get_y(ctx, which_destructable) or st.y
         return new_loc(x, y)
     end
     code.IsDestructableAliveBJ = function(_, which_destructable)
-        local fn = common('GetDestructableLife')
+        local fn = common 'GetDestructableLife'
         if fn then return fn(ctx, which_destructable) > 0.0 end
         local rec = ctx.handle:rec_of(H.any_handle(ctx, which_destructable, 'IsDestructableAliveBJ'))
         local st = rec.state
@@ -2340,13 +2389,13 @@ function R.install(ctx, api)
         return not code.IsDestructableAliveBJ(_, which_destructable)
     end
     code.SetDestructableAnimationBJ = function(_, which_destructable, which_animation)
-        local fn = common('SetDestructableAnimation')
+        local fn = common 'SetDestructableAnimation'
         if fn then return fn(ctx, which_destructable, which_animation) end
         local rec = ctx.handle:rec_of(H.any_handle(ctx, which_destructable, 'SetDestructableAnimationBJ'))
         rec.state.animation = H.string(which_animation, 'SetDestructableAnimationBJ')
     end
     code.GetLastCreatedDestructable = function()
-        return get_last_created('bj_lastCreatedDestructable')
+        return get_last_created 'bj_lastCreatedDestructable'
     end
 
     -----------------------------------------------------------------------
@@ -2359,13 +2408,23 @@ function R.install(ctx, api)
     code.CreateTextTagLocBJ = function(_, s, loc, z_offset, size, red, green, blue, transparency)
         local text = H.string(s, 'CreateTextTagLocBJ')
         local ls = uloc(loc, 'CreateTextTagLocBJ')
-        local tag = forward('CreateTextTag')
+        local tag = forward 'CreateTextTag'
         if not tag then
             tag = ctx.handle:create('texttag', {
-                text = '', height = 0.0, x = ls.x, y = ls.y, z_offset = 0.0,
-                color = { 255, 255, 255, 255 }, velocity = { 0.0, 0.0 },
-                lifespan = 0.0, fadepoint = 0.0, age = 0.0,
-                permanent = false, suspended = false, visible = true, unit = nil,
+                text = '',
+                height = 0.0,
+                x = ls.x,
+                y = ls.y,
+                z_offset = 0.0,
+                color = { 255, 255, 255, 255 },
+                velocity = { 0.0, 0.0 },
+                lifespan = 0.0,
+                fadepoint = 0.0,
+                age = 0.0,
+                permanent = false,
+                suspended = false,
+                visible = true,
+                unit = nil,
             })
         end
         bjset('bj_lastCreatedTextTag', tag)
@@ -2377,13 +2436,23 @@ function R.install(ctx, api)
     code.CreateTextTagUnitBJ = function(_, s, which_unit, z_offset, size, red, green, blue, transparency)
         local text = H.string(s, 'CreateTextTagUnitBJ')
         local st = uunit(which_unit, 'CreateTextTagUnitBJ')
-        local tag = forward('CreateTextTag')
+        local tag = forward 'CreateTextTag'
         if not tag then
             tag = ctx.handle:create('texttag', {
-                text = '', height = 0.0, x = st.x, y = st.y, z_offset = 0.0,
-                color = { 255, 255, 255, 255 }, velocity = { 0.0, 0.0 },
-                lifespan = 0.0, fadepoint = 0.0, age = 0.0,
-                permanent = false, suspended = false, visible = true, unit = which_unit,
+                text = '',
+                height = 0.0,
+                x = st.x,
+                y = st.y,
+                z_offset = 0.0,
+                color = { 255, 255, 255, 255 },
+                velocity = { 0.0, 0.0 },
+                lifespan = 0.0,
+                fadepoint = 0.0,
+                age = 0.0,
+                permanent = false,
+                suspended = false,
+                visible = true,
+                unit = which_unit,
             })
         end
         bjset('bj_lastCreatedTextTag', tag)
@@ -2395,7 +2464,7 @@ function R.install(ctx, api)
     code.SetTextTagTextBJ = function(_, tag, s, size)
         local text = H.string(s, 'SetTextTagTextBJ')
         local height = code.TextTagSize2Height(_, size)
-        local fn = common('SetTextTagText')
+        local fn = common 'SetTextTagText'
         if fn then return fn(ctx, tag, text, height) end
         local st = texttag_state(tag, 'SetTextTagTextBJ')
         st.text, st.height = text, height
@@ -2403,7 +2472,7 @@ function R.install(ctx, api)
     code.SetTextTagPosBJ = function(_, tag, loc, z_offset)
         local ls = uloc(loc, 'SetTextTagPosBJ')
         local offset = H.real(z_offset, 'SetTextTagPosBJ')
-        local fn = common('SetTextTagPos')
+        local fn = common 'SetTextTagPos'
         if fn then return fn(ctx, tag, ls.x, ls.y, offset) end
         local st = texttag_state(tag, 'SetTextTagPosBJ')
         st.x, st.y, st.z_offset = ls.x, ls.y, offset
@@ -2411,7 +2480,7 @@ function R.install(ctx, api)
     code.SetTextTagPosUnitBJ = function(_, tag, which_unit, z_offset)
         local unit_state = uunit(which_unit, 'SetTextTagPosUnitBJ')
         local offset = H.real(z_offset, 'SetTextTagPosUnitBJ')
-        local fn = common('SetTextTagPosUnit')
+        local fn = common 'SetTextTagPosUnit'
         if fn then return fn(ctx, tag, which_unit, offset) end
         local st = texttag_state(tag, 'SetTextTagPosUnitBJ')
         st.unit = which_unit
@@ -2422,7 +2491,7 @@ function R.install(ctx, api)
         local g = code.PercentTo255(_, green)
         local b = code.PercentTo255(_, blue)
         local a = code.PercentTo255(_, 100.0 - H.real(transparency, 'SetTextTagColorBJ'))
-        local fn = common('SetTextTagColor')
+        local fn = common 'SetTextTagColor'
         if fn then return fn(ctx, tag, r, g, b, a) end
         texttag_state(tag, 'SetTextTagColorBJ').color = { r, g, b, a }
     end
@@ -2431,42 +2500,42 @@ function R.install(ctx, api)
         local radians = H.real(angle, 'SetTextTagVelocityBJ') * DEG2RAD
         local xvel = velocity * math.cos(radians)
         local yvel = velocity * math.sin(radians)
-        local fn = common('SetTextTagVelocity')
+        local fn = common 'SetTextTagVelocity'
         if fn then return fn(ctx, tag, xvel, yvel) end
         texttag_state(tag, 'SetTextTagVelocityBJ').velocity = { xvel, yvel }
     end
     code.SetTextTagLifespanBJ = function(_, tag, lifespan)
         local value = H.real(lifespan, 'SetTextTagLifespanBJ')
-        local fn = common('SetTextTagLifespan')
+        local fn = common 'SetTextTagLifespan'
         if fn then return fn(ctx, tag, value) end
         texttag_state(tag, 'SetTextTagLifespanBJ').lifespan = value
     end
     code.SetTextTagFadepointBJ = function(_, tag, fadepoint)
         local value = H.real(fadepoint, 'SetTextTagFadepointBJ')
-        local fn = common('SetTextTagFadepoint')
+        local fn = common 'SetTextTagFadepoint'
         if fn then return fn(ctx, tag, value) end
         texttag_state(tag, 'SetTextTagFadepointBJ').fadepoint = value
     end
     code.SetTextTagPermanentBJ = function(_, tag, flag)
         local value = H.boolean(flag, 'SetTextTagPermanentBJ')
-        local fn = common('SetTextTagPermanent')
+        local fn = common 'SetTextTagPermanent'
         if fn then return fn(ctx, tag, value) end
         texttag_state(tag, 'SetTextTagPermanentBJ').permanent = value
     end
     code.SetTextTagSuspendedBJ = function(_, tag, flag)
         local value = H.boolean(flag, 'SetTextTagSuspendedBJ')
-        local fn = common('SetTextTagSuspended')
+        local fn = common 'SetTextTagSuspended'
         if fn then return fn(ctx, tag, value) end
         texttag_state(tag, 'SetTextTagSuspendedBJ').suspended = value
     end
     code.DestroyTextTagBJ = function(_, tag)
         if tag == nil then return end
-        local fn = common('DestroyTextTag')
+        local fn = common 'DestroyTextTag'
         if fn then return fn(ctx, tag) end
         if ctx.handle:is_valid(tag) then ctx.handle:destroy(tag, 'DestroyTextTagBJ') end
     end
     code.GetLastCreatedTextTag = function()
-        return get_last_created('bj_lastCreatedTextTag')
+        return get_last_created 'bj_lastCreatedTextTag'
     end
 
     -----------------------------------------------------------------------
@@ -2476,23 +2545,23 @@ function R.install(ctx, api)
         init_blizzard_globals()
     end
     code.GetTimeOfDay = function()
-        local fn = common('GetTimeOfDay')
+        local fn = common 'GetTimeOfDay'
         if fn then return fn(ctx) end
         return ctx.game.time_of_day
     end
     code.SetTimeOfDay = function(_, what_time)
-        local fn = common('SetTimeOfDay')
+        local fn = common 'SetTimeOfDay'
         if fn then return fn(ctx, what_time) end
         ctx.game.time_of_day = H.real(what_time, 'SetTimeOfDay') % 24.0
     end
     code.GetHandleIdBJ = function(_, handle)
-        local fn = common('GetHandleId')
+        local fn = common 'GetHandleId'
         if fn then return fn(ctx, handle) end
         local rec = ctx.handle:rec_of(handle)
         return rec and rec.id or 0
     end
     code.StringHashBJ = function(_, s)
-        local fn = common('StringHash')
+        local fn = common 'StringHash'
         if fn then return fn(ctx, s) end
         local text = H.string(s, 'StringHashBJ')
         local hash = 0
@@ -2523,12 +2592,12 @@ function R.install(ctx, api)
         return packed
     end
     code.String2UnitIdBJ = function(_, unit_id_string)
-        local fn = common('UnitId')
+        local fn = common 'UnitId'
         if fn then return fn(ctx, unit_id_string) end
         return fourcc_of(H.string(unit_id_string, 'String2UnitIdBJ'))
     end
     code.UnitId2StringBJ = function(_, unit_id)
-        local fn = common('UnitId2String')
+        local fn = common 'UnitId2String'
         if fn then
             local text = fn(ctx, unit_id)
             return text or ''
@@ -2536,7 +2605,7 @@ function R.install(ctx, api)
         return fourcc_text(H.integer(unit_id, 'UnitId2StringBJ'))
     end
     code.String2OrderIdBJ = function(_, order_id_string)
-        local fn = common('OrderId')
+        local fn = common 'OrderId'
         if fn then
             local order = fn(ctx, order_id_string)
             if order ~= nil and order ~= 0 then return order end
@@ -2547,12 +2616,12 @@ function R.install(ctx, api)
         return fourcc_of(text)
     end
     code.OrderId2StringBJ = function(_, order_id)
-        local fn = common('OrderId2String')
+        local fn = common 'OrderId2String'
         if fn then
             local text = fn(ctx, order_id)
             if text ~= nil and text ~= '' then return text end
         end
-        local unit_fn = common('UnitId2String')
+        local unit_fn = common 'UnitId2String'
         if unit_fn then
             local text = unit_fn(ctx, order_id)
             if text ~= nil and text ~= '' then return text end
@@ -2566,7 +2635,7 @@ function R.install(ctx, api)
         local text = H.string(source, 'SubStringBJ')
         local first = H.integer(start, 'SubStringBJ')
         local last = H.integer(stop, 'SubStringBJ', #text)
-        local fn = common('SubString')
+        local fn = common 'SubString'
         if fn then return fn(ctx, text, first - 1, last) end
         if first < 1 then first = 1 end
         return text:sub(first, last)
@@ -2576,10 +2645,10 @@ function R.install(ctx, api)
     end
     -- 循环索引：真实 Blizzard.j 直接读写全局 bj_forLoopAIndex / bj_forLoopBIndex
     code.GetForLoopIndexA = function()
-        return H.integer(bjget('bj_forLoopAIndex'), 'GetForLoopIndexA', 0)
+        return H.integer(bjget 'bj_forLoopAIndex', 'GetForLoopIndexA', 0)
     end
     code.GetForLoopIndexB = function()
-        return H.integer(bjget('bj_forLoopBIndex'), 'GetForLoopIndexB', 0)
+        return H.integer(bjget 'bj_forLoopBIndex', 'GetForLoopIndexB', 0)
     end
     code.SetForLoopIndexA = function(_, new_index)
         bjset('bj_forLoopAIndex', H.integer(new_index, 'SetForLoopIndexA'))
@@ -2588,34 +2657,34 @@ function R.install(ctx, api)
         bjset('bj_forLoopBIndex', H.integer(new_index, 'SetForLoopIndexB'))
     end
     code.GetIssuedOrderIdBJ = function()
-        local fn = common('GetIssuedOrderId')
+        local fn = common 'GetIssuedOrderId'
         if fn then return fn(ctx) end
         return event_data().order_id or 0
     end
     code.GetAttackedUnitBJ = function()
-        local fn = common('GetTriggerUnit')
+        local fn = common 'GetTriggerUnit'
         if fn then return fn(ctx) end
         local ev = ctx.current_event
         return ev and ev.unit or nil
     end
     code.GetKillingUnitBJ = function()
-        local fn = common('GetKillingUnit')
+        local fn = common 'GetKillingUnit'
         if fn then return fn(ctx) end
         return event_data().killing_unit
     end
     code.GetDyingDestructable = function()
-        local fn = common('GetTriggerWidget')
+        local fn = common 'GetTriggerWidget'
         if fn then return fn(ctx) end
         local ev = ctx.current_event
         return ev and ev.widget or nil
     end
     code.GetLoadedUnitBJ = function()
-        local fn = common('GetLoadedUnit')
+        local fn = common 'GetLoadedUnit'
         if fn then return fn(ctx) end
         return event_data().loaded_unit
     end
     code.GetTransportUnitBJ = function()
-        local fn = common('GetTransportUnit')
+        local fn = common 'GetTransportUnit'
         if fn then return fn(ctx) end
         return event_data().transport_unit
     end
@@ -2629,13 +2698,13 @@ function R.install(ctx, api)
         st.orders[#st.orders + 1] = { order = order, time = ctx.sched.now, extra = extra }
     end
     code.IssueImmediateOrderBJ = function(_, which_unit, order)
-        local fn = common('IssueImmediateOrder')
+        local fn = common 'IssueImmediateOrder'
         if fn then return fn(ctx, which_unit, order) end
         record_order(which_unit, H.string(order, 'IssueImmediateOrderBJ'), nil, 'IssueImmediateOrderBJ')
         return true
     end
     code.IssuePointOrderLocBJ = function(_, which_unit, order, which_location)
-        local fn = common('IssuePointOrderLoc')
+        local fn = common 'IssuePointOrderLoc'
         if fn then return fn(ctx, which_unit, order, which_location) end
         local ls = uloc(which_location, 'IssuePointOrderLocBJ')
         record_order(which_unit, H.string(order, 'IssuePointOrderLocBJ'), { x = ls.x, y = ls.y },
@@ -2643,21 +2712,21 @@ function R.install(ctx, api)
         return true
     end
     code.IssueTargetOrderBJ = function(_, which_unit, order, target_widget)
-        local fn = common('IssueTargetOrder')
+        local fn = common 'IssueTargetOrder'
         if fn then return fn(ctx, which_unit, order, target_widget) end
         record_order(which_unit, H.string(order, 'IssueTargetOrderBJ'), { target = target_widget },
             'IssueTargetOrderBJ')
         return true
     end
     code.IssueTargetDestructableOrder = function(_, which_unit, order, target_widget)
-        local fn = common('IssueTargetOrder')
+        local fn = common 'IssueTargetOrder'
         if fn then return fn(ctx, which_unit, order, target_widget) end
         record_order(which_unit, H.string(order, 'IssueTargetDestructableOrder'),
             { target = target_widget }, 'IssueTargetDestructableOrder')
         return true
     end
     code.IssueTargetItemOrder = function(_, which_unit, order, target_widget)
-        local fn = common('IssueTargetOrder')
+        local fn = common 'IssueTargetOrder'
         if fn then return fn(ctx, which_unit, order, target_widget) end
         record_order(which_unit, H.string(order, 'IssueTargetItemOrder'), { target = target_widget },
             'IssueTargetItemOrder')
@@ -2666,7 +2735,7 @@ function R.install(ctx, api)
     code.IssueBuildOrderByIdLocBJ = function(_, which_peon, unit_id, loc)
         local ls = uloc(loc, 'IssueBuildOrderByIdLocBJ')
         local type_id = H.integer(unit_id, 'IssueBuildOrderByIdLocBJ')
-        local fn = common('IssueBuildOrderById')
+        local fn = common 'IssueBuildOrderById'
         if fn then return fn(ctx, which_peon, type_id, ls.x, ls.y) end
         record_order(which_peon, 'build', { unit_id = type_id, x = ls.x, y = ls.y },
             'IssueBuildOrderByIdLocBJ')
@@ -2674,14 +2743,14 @@ function R.install(ctx, api)
     end
     code.IssueTrainOrderByIdBJ = function(_, which_unit, unit_id)
         local id = H.integer(unit_id, 'IssueTrainOrderByIdBJ')
-        local fn = common('IssueImmediateOrderById')
+        local fn = common 'IssueImmediateOrderById'
         if fn then return fn(ctx, which_unit, id) end
         record_order(which_unit, 'train', { unit_id = id }, 'IssueTrainOrderByIdBJ')
         return true
     end
     code.IssueUpgradeOrderByIdBJ = function(_, which_unit, tech_id)
         local id = H.integer(tech_id, 'IssueUpgradeOrderByIdBJ')
-        local fn = common('IssueImmediateOrderById')
+        local fn = common 'IssueImmediateOrderById'
         if fn then return fn(ctx, which_unit, id) end
         record_order(which_unit, 'upgrade', { tech_id = id }, 'IssueUpgradeOrderByIdBJ')
         return true
@@ -2691,7 +2760,7 @@ function R.install(ctx, api)
         local ls = uloc(loc, 'IssueHauntOrderAtLocBJ')
         uunit(which_peon, 'IssueHauntOrderAtLocBJ')
         local nearest, best = nil, 256.0 * 256.0
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local st = rec.state
             local dx, dy = st.x - ls.x, st.y - ls.y
             local distance = dx * dx + dy * dy
@@ -2700,8 +2769,8 @@ function R.install(ctx, api)
             end
         end
         if nearest == nil then return false end
-        local fn = common('IssueTargetOrderById')
-        if fn then return fn(ctx, which_peon, fourcc_of('ugol'), nearest) end
+        local fn = common 'IssueTargetOrderById'
+        if fn then return fn(ctx, which_peon, fourcc_of 'ugol', nearest) end
         record_order(which_peon, 'ugol', { target = nearest }, 'IssueHauntOrderAtLocBJ')
         return true
     end
@@ -2711,13 +2780,13 @@ function R.install(ctx, api)
         for _, unit in ipairs(units) do
             local fn
             if kind == 'immediate' then
-                fn = common('IssueImmediateOrder')
+                fn = common 'IssueImmediateOrder'
                 if fn then fn(ctx, unit, order) else applied = true end
             elseif kind == 'point' then
-                fn = common('IssuePointOrderLoc')
+                fn = common 'IssuePointOrderLoc'
                 if fn then fn(ctx, unit, order, target) else applied = true end
             else
-                fn = common('IssueTargetOrder')
+                fn = common 'IssueTargetOrder'
                 if fn then fn(ctx, unit, order, target) else applied = true end
             end
             if fn then applied = true end
@@ -2741,7 +2810,7 @@ function R.install(ctx, api)
         local units = group_units(which_group, 'GroupTrainOrderByIdBJ')
         local applied = false
         for _, unit in ipairs(units) do
-            local fn = common('IssueImmediateOrderById')
+            local fn = common 'IssueImmediateOrderById'
             if fn then
                 fn(ctx, unit, id)
                 applied = true
@@ -2757,7 +2826,7 @@ function R.install(ctx, api)
     -- 十四、游戏缓存 / 哈希表包装（GUI 存档系统常用）
     -----------------------------------------------------------------------
     code.InitGameCacheBJ = function(_, campaign_file)
-        local fn = common('InitGameCache')
+        local fn = common 'InitGameCache'
         local cache
         if fn then
             cache = fn(ctx, campaign_file)
@@ -2769,42 +2838,42 @@ function R.install(ctx, api)
         return set_last_created('bj_lastCreatedGameCache', cache)
     end
     code.GetLastCreatedGameCacheBJ = function()
-        return get_last_created('bj_lastCreatedGameCache')
+        return get_last_created 'bj_lastCreatedGameCache'
     end
     code.FlushGameCacheBJ = function(_, cache)
-        local fn = common('FlushGameCache')
+        local fn = common 'FlushGameCache'
         if fn then return fn(ctx, cache) end
         H.state(ctx, cache, 'gamecache', 'FlushGameCacheBJ').entries = {}
     end
     code.StoreIntegerBJ = function(_, value, key, mission_key, cache)
-        local fn = common('StoreInteger')
+        local fn = common 'StoreInteger'
         if fn then return fn(ctx, cache, mission_key, key, H.integer(value, 'StoreIntegerBJ')) end
         H.state(ctx, cache, 'gamecache', 'StoreIntegerBJ').entries[
-            H.string(mission_key, 'StoreIntegerBJ') .. '\0' .. H.string(key, 'StoreIntegerBJ')] = {
+        H.string(mission_key, 'StoreIntegerBJ') .. '\0' .. H.string(key, 'StoreIntegerBJ')] = {
             kind = 'integer', value = H.integer(value, 'StoreIntegerBJ'),
         }
     end
     code.StoreRealBJ = function(_, value, key, mission_key, cache)
-        local fn = common('StoreReal')
+        local fn = common 'StoreReal'
         if fn then return fn(ctx, cache, mission_key, key, H.real(value, 'StoreRealBJ')) end
         H.state(ctx, cache, 'gamecache', 'StoreRealBJ').entries[
-            H.string(mission_key, 'StoreRealBJ') .. '\0' .. H.string(key, 'StoreRealBJ')] = {
+        H.string(mission_key, 'StoreRealBJ') .. '\0' .. H.string(key, 'StoreRealBJ')] = {
             kind = 'real', value = H.real(value, 'StoreRealBJ'),
         }
     end
     code.StoreBooleanBJ = function(_, value, key, mission_key, cache)
-        local fn = common('StoreBoolean')
+        local fn = common 'StoreBoolean'
         if fn then return fn(ctx, cache, mission_key, key, H.boolean(value, 'StoreBooleanBJ')) end
         H.state(ctx, cache, 'gamecache', 'StoreBooleanBJ').entries[
-            H.string(mission_key, 'StoreBooleanBJ') .. '\0' .. H.string(key, 'StoreBooleanBJ')] = {
+        H.string(mission_key, 'StoreBooleanBJ') .. '\0' .. H.string(key, 'StoreBooleanBJ')] = {
             kind = 'boolean', value = H.boolean(value, 'StoreBooleanBJ'),
         }
     end
     code.StoreStringBJ = function(_, value, key, mission_key, cache)
-        local fn = common('StoreString')
+        local fn = common 'StoreString'
         if fn then return fn(ctx, cache, mission_key, key, H.string(value, 'StoreStringBJ')) end
         H.state(ctx, cache, 'gamecache', 'StoreStringBJ').entries[
-            H.string(mission_key, 'StoreStringBJ') .. '\0' .. H.string(key, 'StoreStringBJ')] = {
+        H.string(mission_key, 'StoreStringBJ') .. '\0' .. H.string(key, 'StoreStringBJ')] = {
             kind = 'string', value = H.string(value, 'StoreStringBJ'),
         }
     end
@@ -2840,11 +2909,11 @@ function R.install(ctx, api)
         if fn then return fn(ctx, cache, mission_key, key) end
         local st = H.state(ctx, cache, 'gamecache', 'HaveStoredValue')
         return (st.entries or {})[H.string(mission_key, 'HaveStoredValue') .. '\0'
-            .. H.string(key, 'HaveStoredValue')] ~= nil
+        .. H.string(key, 'HaveStoredValue')] ~= nil
     end
     -- FlushStoredMission 在 common_data 里没有单独实现，这里按缓存条目格式直接清理
     code.FlushStoredMissionBJ = function(_, mission_key, cache)
-        local fn = common('FlushStoredMission')
+        local fn = common 'FlushStoredMission'
         if fn then return fn(ctx, cache, mission_key) end
         local st = H.state(ctx, cache, 'gamecache', 'FlushStoredMissionBJ')
         local prefix = H.string(mission_key, 'FlushStoredMissionBJ') .. '\0'
@@ -2853,13 +2922,13 @@ function R.install(ctx, api)
         end
     end
     code.SaveGameCacheBJ = function(_, cache)
-        local fn = common('SaveGameCache')
+        local fn = common 'SaveGameCache'
         if fn then return fn(ctx, cache) end
         return false
     end
 
     code.InitHashtableBJ = function()
-        local fn = common('InitHashtable')
+        local fn = common 'InitHashtable'
         local table_handle
         if fn then
             table_handle = fn(ctx)
@@ -2869,44 +2938,44 @@ function R.install(ctx, api)
         return set_last_created('bj_lastCreatedHashtable', table_handle)
     end
     code.GetLastCreatedHashtableBJ = function()
-        return get_last_created('bj_lastCreatedHashtable')
+        return get_last_created 'bj_lastCreatedHashtable'
     end
     code.SaveIntegerBJ = function(_, value, key, mission_key, table_handle)
-        local fn = common('SaveInteger')
+        local fn = common 'SaveInteger'
         if fn then return fn(ctx, table_handle, mission_key, key, H.integer(value, 'SaveIntegerBJ')) end
     end
     code.SaveRealBJ = function(_, value, key, mission_key, table_handle)
-        local fn = common('SaveReal')
+        local fn = common 'SaveReal'
         if fn then return fn(ctx, table_handle, mission_key, key, H.real(value, 'SaveRealBJ')) end
     end
     code.SaveBooleanBJ = function(_, value, key, mission_key, table_handle)
-        local fn = common('SaveBoolean')
+        local fn = common 'SaveBoolean'
         if fn then return fn(ctx, table_handle, mission_key, key, H.boolean(value, 'SaveBooleanBJ')) end
     end
     -- 注意：common.j 里哈希表字符串的 native 名是 SaveStr / LoadStr（不是 SaveString），
     -- 这里两个名字都试一下（不同版本/平台的数据库命名不一致）。
     code.SaveStringBJ = function(_, value, key, mission_key, table_handle)
         local text = H.string(value, 'SaveStringBJ')
-        local fn = common('SaveStr') or common('SaveString')
+        local fn = common 'SaveStr' or common 'SaveString'
         if fn then return fn(ctx, table_handle, mission_key, key, text) end
     end
     code.LoadIntegerBJ = function(_, key, mission_key, table_handle)
-        local fn = common('LoadInteger')
+        local fn = common 'LoadInteger'
         if fn then return fn(ctx, table_handle, mission_key, key) end
         return 0
     end
     code.LoadRealBJ = function(_, key, mission_key, table_handle)
-        local fn = common('LoadReal')
+        local fn = common 'LoadReal'
         if fn then return fn(ctx, table_handle, mission_key, key) end
         return 0.0
     end
     code.LoadBooleanBJ = function(_, key, mission_key, table_handle)
-        local fn = common('LoadBoolean')
+        local fn = common 'LoadBoolean'
         if fn then return fn(ctx, table_handle, mission_key, key) end
         return false
     end
     code.LoadStringBJ = function(_, key, mission_key, table_handle)
-        local fn = common('LoadStr') or common('LoadString')
+        local fn = common 'LoadStr' or common 'LoadString'
         if fn then return fn(ctx, table_handle, mission_key, key) end
         return ''
     end
@@ -2925,15 +2994,15 @@ function R.install(ctx, api)
         return false
     end
     code.FlushChildHashtableBJ = function(_, mission_key, table_handle)
-        local fn = common('FlushChildHashtable')
+        local fn = common 'FlushChildHashtable'
         if fn then return fn(ctx, table_handle, mission_key) end
     end
     code.FlushParentHashtableBJ = function(_, table_handle)
-        local fn = common('FlushParentHashtable')
+        local fn = common 'FlushParentHashtable'
         if fn then return fn(ctx, table_handle) end
     end
     code.GetLastCreatedUnit = function()
-        return get_last_created('bj_lastCreatedUnit')
+        return get_last_created 'bj_lastCreatedUnit'
     end
     -- GetLastCreatedGroup：真实实现把 bj_lastCreatedGroup 复制一份返回（新组由脚本销毁）
     code.GetLastCreatedGroup = function()
@@ -2954,27 +3023,27 @@ function R.install(ctx, api)
         return st.waygate
     end
     code.WaygateActivateBJ = function(_, activate, waygate)
-        local fn = common('WaygateActivate')
+        local fn = common 'WaygateActivate'
         if fn then return fn(ctx, waygate, H.boolean(activate, 'WaygateActivateBJ')) end
         waygate_state(waygate, 'WaygateActivateBJ').active = H.boolean(activate, 'WaygateActivateBJ')
     end
     code.WaygateIsActiveBJ = function(_, waygate)
-        local fn = common('WaygateIsActive')
+        local fn = common 'WaygateIsActive'
         if fn then return fn(ctx, waygate) end
         return waygate_state(waygate, 'WaygateIsActiveBJ').active == true
     end
     code.WaygateSetDestinationLocBJ = function(_, waygate, loc)
         local ls = uloc(loc, 'WaygateSetDestinationLocBJ')
-        local fn = common('WaygateSetDestination')
+        local fn = common 'WaygateSetDestination'
         if fn then return fn(ctx, waygate, ls.x, ls.y) end
         local st = waygate_state(waygate, 'WaygateSetDestinationLocBJ')
         st.x, st.y = ls.x, ls.y
     end
     code.WaygateGetDestinationLocBJ = function(_, waygate)
-        local fn = common('WaygateGetDestinationX')
+        local fn = common 'WaygateGetDestinationX'
         if fn then
             local x = fn(ctx, waygate)
-            local get_y = common('WaygateGetDestinationY')
+            local get_y = common 'WaygateGetDestinationY'
             local y = get_y and get_y(ctx, waygate) or 0.0
             return new_loc(x, y)
         end

@@ -1,8 +1,8 @@
 -- tools/lint.lua — 检查项目内所有 .lua 文件的语法（不运行）
 -- 用法: bin\lua53.exe tools\lint.lua
-local ROOT = (arg and arg[0] or ''):gsub('\\', '/'):match('^(.*)/tools/[^/]+$') or '.'
+local ROOT     = (arg and arg[0] or ''):gsub('\\', '/'):match '^(.*)/tools/[^/]+$' or '.'
 
-local dirs = { 'src', 'tests', 'examples', 'tools' }
+local dirs     = { 'src', 'tests', 'examples', 'tools' }
 local listFile = ROOT .. '/tests/tmp/_lint_list.txt'
 
 local function collect(dir)

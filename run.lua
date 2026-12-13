@@ -4,7 +4,7 @@
 --
 -- 项目根目录由本文件位置推导，因此可以从任意工作目录运行。
 local function dirname(p)
-    local d = tostring(p):gsub('\\', '/'):match('^(.*)/[^/]*$')
+    local d = tostring(p):gsub('\\', '/'):match '^(.*)/[^/]*$'
     return d or '.'
 end
 

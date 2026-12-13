@@ -527,8 +527,8 @@ function R.install(ctx, api)
             shown = false,
             minimized = false,
             title_color = color_state(255, 255, 255, 255, 'CreateMultiboard'),
-            items = {},         -- items[row][col]
-            item_handles = {},  -- 已取出、尚未 Release 的 multiboarditem
+            items = {},        -- items[row][col]
+            item_handles = {}, -- 已取出、尚未 Release 的 multiboarditem
         }
     end
 
@@ -715,9 +715,11 @@ function R.install(ctx, api)
     common.MultiboardSetItemsValueColor = function(_, lb, red, green, blue, alpha)
         local st = H.state(ctx, lb, 'multiboard', 'MultiboardSetItemsValueColor')
         local color = color_state(red, green, blue, alpha, 'MultiboardSetItemsValueColor')
-        for_each_board_cell(st, function(cell) cell.value_color = {
-            r = color.r, g = color.g, b = color.b, a = color.a,
-        } end)
+        for_each_board_cell(st, function(cell)
+            cell.value_color = {
+                r = color.r, g = color.g, b = color.b, a = color.a,
+            }
+        end)
     end
     common.MultiboardClear = function(_, lb)
         local st = H.state(ctx, lb, 'multiboard', 'MultiboardClear')
@@ -761,7 +763,9 @@ function R.install(ctx, api)
         local st = {
             text = '',
             height = 0.0,
-            x = 0.0, y = 0.0, z = 0.0,
+            x = 0.0,
+            y = 0.0,
+            z = 0.0,
             color = color_state(255, 255, 255, 255, 'CreateTextTag'),
             velocity_x = 0.0,
             velocity_y = 0.0,
@@ -856,7 +860,9 @@ function R.install(ctx, api)
     local function new_effect(model, x, y, z, target, attach, effect_type, is_spell)
         return {
             model = model,
-            x = x + 0.0, y = y + 0.0, z = z + 0.0,
+            x = x + 0.0,
+            y = y + 0.0,
+            z = z + 0.0,
             target = target,
             attach = attach,
             effect_type = effect_type,
@@ -926,7 +932,7 @@ function R.install(ctx, api)
     -- 图像类型 1..4 决定绘制层级，本地只保存 imageType。
     -------------------------------------------------------------------
     common.CreateImage = function(_, file, size_x, size_y, size_z, pos_x, pos_y, pos_z,
-        origin_x, origin_y, origin_z, image_type)
+                                  origin_x, origin_y, origin_z, image_type)
         return ctx.handle:create('image', {
             file = H.string(file, 'CreateImage'),
             size_x = H.real(size_x, 'CreateImage'),
@@ -1040,8 +1046,8 @@ function R.install(ctx, api)
     end
 
     common.CreateSound = function(_, file_name, looping, is_3d, stop_when_out_of_range,
-        fade_in_rate, fade_out_rate, eax_setting)
-        return new_sound({
+                                  fade_in_rate, fade_out_rate, eax_setting)
+        return new_sound {
             file = H.string(file_name, 'CreateSound'),
             label = '',
             looping = H.boolean(looping, 'CreateSound'),
@@ -1050,11 +1056,11 @@ function R.install(ctx, api)
             fade_in_rate = H.integer(fade_in_rate, 'CreateSound'),
             fade_out_rate = H.integer(fade_out_rate, 'CreateSound'),
             eax = H.string(eax_setting, 'CreateSound'),
-        })
+        }
     end
     common.CreateSoundFilenameWithLabel = function(_, file_name, looping, is_3d, stop_when_out_of_range,
-        fade_in_rate, fade_out_rate, slk_entry_name)
-        return new_sound({
+                                                   fade_in_rate, fade_out_rate, slk_entry_name)
+        return new_sound {
             file = H.string(file_name, 'CreateSoundFilenameWithLabel'),
             label = H.string(slk_entry_name, 'CreateSoundFilenameWithLabel'),
             looping = H.boolean(looping, 'CreateSoundFilenameWithLabel'),
@@ -1063,11 +1069,11 @@ function R.install(ctx, api)
             fade_in_rate = H.integer(fade_in_rate, 'CreateSoundFilenameWithLabel'),
             fade_out_rate = H.integer(fade_out_rate, 'CreateSoundFilenameWithLabel'),
             eax = '',
-        })
+        }
     end
     common.CreateSoundFromLabel = function(_, sound_label, looping, is_3d, stop_when_out_of_range,
-        fade_in_rate, fade_out_rate)
-        return new_sound({
+                                           fade_in_rate, fade_out_rate)
+        return new_sound {
             file = '',
             label = H.string(sound_label, 'CreateSoundFromLabel'),
             looping = H.boolean(looping, 'CreateSoundFromLabel'),
@@ -1076,10 +1082,10 @@ function R.install(ctx, api)
             fade_in_rate = H.integer(fade_in_rate, 'CreateSoundFromLabel'),
             fade_out_rate = H.integer(fade_out_rate, 'CreateSoundFromLabel'),
             eax = '',
-        })
+        }
     end
     common.CreateMIDISound = function(_, sound_label, fade_in_rate, fade_out_rate)
-        return new_sound({
+        return new_sound {
             file = '',
             label = H.string(sound_label, 'CreateMIDISound'),
             midi = true,
@@ -1089,7 +1095,7 @@ function R.install(ctx, api)
             fade_in_rate = H.integer(fade_in_rate, 'CreateMIDISound'),
             fade_out_rate = H.integer(fade_out_rate, 'CreateMIDISound'),
             eax = '',
-        })
+        }
     end
     common.StartSound = function(_, sound)
         local st = H.state(ctx, sound, 'sound', 'StartSound')
@@ -1331,7 +1337,7 @@ function R.install(ctx, api)
     -- 地面纹理（ubersplat）
     -------------------------------------------------------------------
     common.CreateUbersplat = function(_, x, y, name, red, green, blue, alpha,
-        force_paused, no_birth_time)
+                                      force_paused, no_birth_time)
         return ctx.handle:create('ubersplat', {
             x = H.real(x, 'CreateUbersplat'),
             y = H.real(y, 'CreateUbersplat'),
@@ -1381,8 +1387,12 @@ function R.install(ctx, api)
         return ctx.handle:create('lightning', {
             code = H.string(code_name, 'AddLightning'),
             check_visibility = H.boolean(check_visibility, 'AddLightning'),
-            x1 = H.real(x1, 'AddLightning'), y1 = H.real(y1, 'AddLightning'), z1 = 0.0,
-            x2 = H.real(x2, 'AddLightning'), y2 = H.real(y2, 'AddLightning'), z2 = 0.0,
+            x1 = H.real(x1, 'AddLightning'),
+            y1 = H.real(y1, 'AddLightning'),
+            z1 = 0.0,
+            x2 = H.real(x2, 'AddLightning'),
+            y2 = H.real(y2, 'AddLightning'),
+            z2 = 0.0,
             color = lightning_color(1.0, 1.0, 1.0, 1.0),
         })
     end
@@ -1390,9 +1400,11 @@ function R.install(ctx, api)
         return ctx.handle:create('lightning', {
             code = H.string(code_name, 'AddLightningEx'),
             check_visibility = H.boolean(check_visibility, 'AddLightningEx'),
-            x1 = H.real(x1, 'AddLightningEx'), y1 = H.real(y1, 'AddLightningEx'),
+            x1 = H.real(x1, 'AddLightningEx'),
+            y1 = H.real(y1, 'AddLightningEx'),
             z1 = H.real(z1, 'AddLightningEx'),
-            x2 = H.real(x2, 'AddLightningEx'), y2 = H.real(y2, 'AddLightningEx'),
+            x2 = H.real(x2, 'AddLightningEx'),
+            y2 = H.real(y2, 'AddLightningEx'),
             z2 = H.real(z2, 'AddLightningEx'),
             color = lightning_color(1.0, 1.0, 1.0, 1.0),
         })
@@ -1451,8 +1463,10 @@ function R.install(ctx, api)
         return ctx.handle:create('weathereffect', {
             rect = where,
             bounds = {
-                minx = rect_state.minx, miny = rect_state.miny,
-                maxx = rect_state.maxx, maxy = rect_state.maxy,
+                minx = rect_state.minx,
+                miny = rect_state.miny,
+                maxx = rect_state.maxx,
+                maxy = rect_state.maxy,
             },
             effect_id = H.integer(effect_id, 'AddWeatherEffect'),
             enabled = false,
@@ -1482,19 +1496,21 @@ function R.install(ctx, api)
         return ctx.handle:create('fogmodifier', fields)
     end
     common.CreateFogModifierRect = function(_, for_which_player, which_state, where,
-        use_shared_vision, after_units)
+                                            use_shared_vision, after_units)
         local rect_state = H.state(ctx, where, 'rect', 'CreateFogModifierRect')
         return new_fog_modifier(for_which_player, which_state, 'rect', {
             bounds = {
-                minx = rect_state.minx, miny = rect_state.miny,
-                maxx = rect_state.maxx, maxy = rect_state.maxy,
+                minx = rect_state.minx,
+                miny = rect_state.miny,
+                maxx = rect_state.maxx,
+                maxy = rect_state.maxy,
             },
             use_shared_vision = H.boolean(use_shared_vision, 'CreateFogModifierRect'),
             after_units = H.boolean(after_units, 'CreateFogModifierRect'),
         }, 'CreateFogModifierRect')
     end
     common.CreateFogModifierRadius = function(_, for_which_player, which_state, centerx,
-        center_y, radius, use_shared_vision, after_units)
+                                              center_y, radius, use_shared_vision, after_units)
         return new_fog_modifier(for_which_player, which_state, 'radius', {
             x = H.real(centerx, 'CreateFogModifierRadius'),
             y = H.real(center_y, 'CreateFogModifierRadius'),
@@ -1504,10 +1520,11 @@ function R.install(ctx, api)
         }, 'CreateFogModifierRadius')
     end
     common.CreateFogModifierRadiusLoc = function(_, for_which_player, which_state, center,
-        radius, use_shared_vision, after_units)
+                                                 radius, use_shared_vision, after_units)
         local loc = H.state(ctx, center, 'location', 'CreateFogModifierRadiusLoc')
         return new_fog_modifier(for_which_player, which_state, 'radiusloc', {
-            x = loc.x, y = loc.y,
+            x = loc.x,
+            y = loc.y,
             radius = H.real(radius, 'CreateFogModifierRadiusLoc'),
             use_shared_vision = H.boolean(use_shared_vision, 'CreateFogModifierRadiusLoc'),
             after_units = H.boolean(after_units, 'CreateFogModifierRadiusLoc'),

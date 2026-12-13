@@ -64,6 +64,7 @@ run.cmd "E:\Warcraft III\Projects\Lua-Frame\source\client\main.lua" --time 1 --s
 ```
 
 虚拟机会：
+
 - 用 `import` 解析 `.模块` / `..模块` 相对导入；
 - 提供 `jass.*` / `japi` / `ffi` / `libxl` / `jass.storm` / `jass.lni` / `lpeglabel` 等宿主模块的本地实现或安全桩；
 - 捕获框架初始化过程中的错误，并列出还缺哪些 native（`--stubs`）。
@@ -84,52 +85,52 @@ run.cmd <脚本.lua> [选项] [-- 脚本参数...]
 
 ### 运行控制
 
-| 选项 | 说明 |
-| --- | --- |
-| `--time N` | 加载后推进 N 虚拟秒（默认 0，只跑初始化） |
-| `--warmup N` | 先推进 N 秒再建立泄漏基线（忽略初始化噪音） |
-| `--sample N` | 每 N 虚拟秒采样一次瞬时句柄数，观察是否持续增长 |
-| `--call NAME` | 加载后调用全局函数 `NAME`（如 `main`） |
-| `--check` | 只做语法检查，不执行 |
+| 选项          | 说明                                            |
+| ------------- | ----------------------------------------------- |
+| `--time N`    | 加载后推进 N 虚拟秒（默认 0，只跑初始化）       |
+| `--warmup N`  | 先推进 N 秒再建立泄漏基线（忽略初始化噪音）     |
+| `--sample N`  | 每 N 虚拟秒采样一次瞬时句柄数，观察是否持续增长 |
+| `--call NAME` | 加载后调用全局函数 `NAME`（如 `main`）          |
+| `--check`     | 只做语法检查，不执行                            |
 
 ### 泄漏检查
 
-| 选项 | 说明 |
-| --- | --- |
-| `--leak` / `--no-leak` | 开关句柄检查（默认开） |
-| `--strict` / `--no-strict` | 有泄漏时是否返回退出码 1（默认开） |
-| `--ignore a,b,c` | 忽略这些句柄类型（如 `unit,item`） |
-| `--count-synthetic` | 把“未实现 native 自动生成的占位对象”也计入泄漏退出码 |
-| `--no-trace` | 不记录句柄创建位置（更快，但报告没有位置） |
-| `--json FILE` / `--md FILE` | 导出 JSON / Markdown 报告 |
+| 选项                        | 说明                                                 |
+| --------------------------- | ---------------------------------------------------- |
+| `--leak` / `--no-leak`      | 开关句柄检查（默认开）                               |
+| `--strict` / `--no-strict`  | 有泄漏时是否返回退出码 1（默认开）                   |
+| `--ignore a,b,c`            | 忽略这些句柄类型（如 `unit,item`）                   |
+| `--count-synthetic`         | 把“未实现 native 自动生成的占位对象”也计入泄漏退出码 |
+| `--no-trace`                | 不记录句柄创建位置（更快，但报告没有位置）           |
+| `--json FILE` / `--md FILE` | 导出 JSON / Markdown 报告                            |
 
 ### 错误诊断
 
-| 选项 | 说明 |
-| --- | --- |
-| `--max-errors N` | 最多记录 N 种错误（默认 20） |
-| `--report-limit N` | 报告每类明细最多显示 N 条（默认 30） |
-| `--stubs [N]` | 列出未实现的 native（默认前 30 个） |
-| `--warn-stubs` | 首次调用未实现 native 时立即警告 |
-| `--cpu-limit N` | 单次推进最多消耗 N 秒 CPU（默认 30，死循环保护） |
-| `--event-limit N` | 单次推进最多处理 N 个事件（默认 500000） |
-| `--verbose` | 打印 `print` / 日志 / `DisplayTextToPlayer` 输出 |
-| `--quiet` | 只返回退出码，不打印报告 |
+| 选项               | 说明                                             |
+| ------------------ | ------------------------------------------------ |
+| `--max-errors N`   | 最多记录 N 种错误（默认 20）                     |
+| `--report-limit N` | 报告每类明细最多显示 N 条（默认 30）             |
+| `--stubs [N]`      | 列出未实现的 native（默认前 30 个）              |
+| `--warn-stubs`     | 首次调用未实现 native 时立即警告                 |
+| `--cpu-limit N`    | 单次推进最多消耗 N 秒 CPU（默认 30，死循环保护） |
+| `--event-limit N`  | 单次推进最多处理 N 个事件（默认 500000）         |
+| `--verbose`        | 打印 `print` / 日志 / `DisplayTextToPlayer` 输出 |
+| `--quiet`          | 只返回退出码，不打印报告                         |
 
 ### 环境
 
-| 选项 | 说明 |
-| --- | --- |
-| `--path DIR` | 追加模块搜索目录（可重复） |
-| `--data DIR` | 数据目录（`jass.storm.load/save`、日志） |
-| `--fixtures DIR` | 只读数据目录（storm.load 找不到时回退） |
-| `--data-path DIR` | storm.load 额外搜索目录（可重复） |
-| `--players N` | 在线玩家数（默认 4，其余槽位为电脑/空） |
-| `--seed N` | 随机种子（默认当前时间） |
-| `--name NAME` | `MAPNAME`（默认 SimMap） |
-| `--war-version V` | `WARVERSION`（默认 1.27a） |
-| `--day-length N` | 游戏内一天对应的现实秒数（默认 480） |
-| `--compat [5.1]` | 兼容模式：补充 `unpack` / `bit` / `loadstring` / `setfenv` 等 5.1 接口 |
+| 选项              | 说明                                                                   |
+| ----------------- | ---------------------------------------------------------------------- |
+| `--path DIR`      | 追加模块搜索目录（可重复）                                             |
+| `--data DIR`      | 数据目录（`jass.storm.load/save`、日志）                               |
+| `--fixtures DIR`  | 只读数据目录（storm.load 找不到时回退）                                |
+| `--data-path DIR` | storm.load 额外搜索目录（可重复）                                      |
+| `--players N`     | 在线玩家数（默认 4，其余槽位为电脑/空）                                |
+| `--seed N`        | 随机种子（默认当前时间）                                               |
+| `--name NAME`     | `MAPNAME`（默认 SimMap）                                               |
+| `--war-version V` | `WARVERSION`（默认 1.27a）                                             |
+| `--day-length N`  | 游戏内一天对应的现实秒数（默认 480）                                   |
+| `--compat [5.1]`  | 兼容模式：补充 `unpack` / `bit` / `loadstring` / `setfenv` 等 5.1 接口 |
 
 退出码：`0` 正常；`1` 有错误或（默认 strict 下）有泄漏；`2` 用法/环境错误。
 
@@ -154,11 +155,11 @@ run.cmd <脚本.lua> [选项] [-- 脚本参数...]
 
 判定规则（`src/sim/leak.lua`）：
 
-| 分类 | 类型 | 判定 |
-| --- | --- | --- |
-| **transient 瞬时句柄** | `location` `group` `force` `rect` `region` `boolexpr` `conditionfunc` `filterfunc` `trigger` `timer` `timerdialog` `dialog` `button` `quest` `questitem` `defeatcondition` `effect` `texttag` `sound` `lightning` `image` `ubersplat` `weathereffect` `trackable` `fogmodifier` `leaderboard` `multiboard` `multiboarditem` `terraindeformation` `camerasetup` `unitpool` `itempool` `frame` … | 结束时仍存活 = 泄漏 |
-| **persistent 世界对象** | `unit` `item` `destructable` `player` `ability` `buff` `hashtable` `gamecache` | 存活正常，只提示“世界对象增加” |
-| **owned 由所属对象管理** | `event` `triggeraction` `triggercondition` | 随 trigger 释放，不算泄漏 |
+| 分类                     | 类型                                                                                                                                                                                                                                                                                                                                                                                           | 判定                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| **transient 瞬时句柄**   | `location` `group` `force` `rect` `region` `boolexpr` `conditionfunc` `filterfunc` `trigger` `timer` `timerdialog` `dialog` `button` `quest` `questitem` `defeatcondition` `effect` `texttag` `sound` `lightning` `image` `ubersplat` `weathereffect` `trackable` `fogmodifier` `leaderboard` `multiboard` `multiboarditem` `terraindeformation` `camerasetup` `unitpool` `itempool` `frame` … | 结束时仍存活 = 泄漏            |
+| **persistent 世界对象**  | `unit` `item` `destructable` `player` `ability` `buff` `hashtable` `gamecache`                                                                                                                                                                                                                                                                                                                 | 存活正常，只提示“世界对象增加” |
+| **owned 由所属对象管理** | `event` `triggeraction` `triggercondition`                                                                                                                                                                                                                                                                                                                                                     | 随 trigger 释放，不算泄漏      |
 
 报告里的关键信息：
 
@@ -296,19 +297,19 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 
 `require 'sim'` 会拿到当前虚拟环境的助手：
 
-| 接口 | 说明 |
-| --- | --- |
-| `sim.tick(seconds)` / `sim.advance` | 推进虚拟时间 |
-| `sim.now()` | 当前虚拟时间 |
-| `sim.leakcheck(fn)` | 执行 `fn` 并返回泄漏报告（`leak_count` / `leaks` / `heap_before`…） |
-| `sim.assert_no_leak(report, opts)` | 有泄漏时抛错（`opts.include_pre` 连初始化阶段的一起算） |
-| `sim.snapshot()` | 句柄快照（可自己做前后对比） |
-| `sim.player(i)` | 玩家句柄 |
-| `sim.register_unit_type(id, {hp=..., hero=true, name=...})` | 告诉模拟器单位类型元信息 |
-| `sim.messages()` / `sim.logs()` / `sim.output()` | 捕获的消息/日志/print |
-| `sim.stubs(sortByCount)` | 未实现 native 列表 |
-| `sim.errors()` | 错误列表 |
-| `sim.fire_event(family, id, data)` | 手动触发事件（测试触发器用） |
+| 接口                                                        | 说明                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| `sim.tick(seconds)` / `sim.advance`                         | 推进虚拟时间                                                        |
+| `sim.now()`                                                 | 当前虚拟时间                                                        |
+| `sim.leakcheck(fn)`                                         | 执行 `fn` 并返回泄漏报告（`leak_count` / `leaks` / `heap_before`…） |
+| `sim.assert_no_leak(report, opts)`                          | 有泄漏时抛错（`opts.include_pre` 连初始化阶段的一起算）             |
+| `sim.snapshot()`                                            | 句柄快照（可自己做前后对比）                                        |
+| `sim.player(i)`                                             | 玩家句柄                                                            |
+| `sim.register_unit_type(id, {hp=..., hero=true, name=...})` | 告诉模拟器单位类型元信息                                            |
+| `sim.messages()` / `sim.logs()` / `sim.output()`            | 捕获的消息/日志/print                                               |
+| `sim.stubs(sortByCount)`                                    | 未实现 native 列表                                                  |
+| `sim.errors()`                                              | 错误列表                                                            |
+| `sim.fire_event(family, id, data)`                          | 手动触发事件（测试触发器用）                                        |
 
 ---
 

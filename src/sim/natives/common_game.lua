@@ -142,7 +142,7 @@ function R.install(ctx, api)
     -- 玩家单位/建筑数量
     local function count_units(owner, predicate)
         local n = 0
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local s = rec.state
             if s.owner and ctx.handle:id_of(s.owner) == ctx.handle:id_of(owner) and (not predicate or predicate(s)) then
                 n = n + 1
@@ -167,7 +167,7 @@ function R.install(ctx, api)
     -- 玩家资源 / 状态
     local PS = {}
     for name, value in pairs(C) do
-        local ps_name = tostring(name):match('^PLAYER_STATE_(.+)$')
+        local ps_name = tostring(name):match '^PLAYER_STATE_(.+)$'
         if ps_name and type(value) == 'number' then PS[ps_name] = value end
     end
     local function state_slot(st, state_id)
@@ -269,7 +269,10 @@ function R.install(ctx, api)
         if not st.set[pid] then return end
         st.set[pid] = nil
         for i, index in ipairs(st.list) do
-            if index == pid then table.remove(st.list, i) return end
+            if index == pid then
+                table.remove(st.list, i)
+                return
+            end
         end
     end
     common.ForceClear = function(_, force)
@@ -425,7 +428,7 @@ function R.install(ctx, api)
         st.selected = H.boolean(flag, 'SelectUnit')
     end
     common.GetSelectedUnit = function()
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             if rec.state.selected then return unit end
         end
         return nil
@@ -440,7 +443,9 @@ function R.install(ctx, api)
     -------------------------------------------------------------------
     local function camera()
         ctx.game.camera = ctx.game.camera or {
-            x = 0.0, y = 0.0, z = 0.0,
+            x = 0.0,
+            y = 0.0,
+            z = 0.0,
             distance = 1650.0,
             far_z = 5000.0,
             aoa = 304.0,
@@ -454,7 +459,7 @@ function R.install(ctx, api)
     end
     local CF = {}
     for name, value in pairs(C) do
-        local cf = tostring(name):match('^CAMERA_FIELD_(.+)$')
+        local cf = tostring(name):match '^CAMERA_FIELD_(.+)$'
         if cf and type(value) == 'number' then CF[cf] = value end
     end
     common.GetCameraField = function(_, field)
@@ -581,4 +586,3 @@ function R.install(ctx, api)
 end
 
 return R
-

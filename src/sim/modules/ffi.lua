@@ -21,14 +21,23 @@ local function utf8_decode(s)
     while i <= n do
         local b = s:byte(i)
         local cp, extra
-        if b < 0x80 then cp, extra = b, 0
-        elseif b >= 0xC2 and b <= 0xDF then cp, extra = b & 0x1F, 1
-        elseif b >= 0xE0 and b <= 0xEF then cp, extra = b & 0x0F, 2
-        elseif b >= 0xF0 and b <= 0xF4 then cp, extra = b & 0x07, 3
-        else cp, extra = 0xFFFD, 0 end
+        if b < 0x80 then
+            cp, extra = b, 0
+        elseif b >= 0xC2 and b <= 0xDF then
+            cp, extra = b & 0x1F, 1
+        elseif b >= 0xE0 and b <= 0xEF then
+            cp, extra = b & 0x0F, 2
+        elseif b >= 0xF0 and b <= 0xF4 then
+            cp, extra = b & 0x07, 3
+        else
+            cp, extra = 0xFFFD, 0
+        end
         for k = 1, extra do
             local c = s:byte(i + k)
-            if not c or c < 0x80 or c > 0xBF then cp = 0xFFFD break end
+            if not c or c < 0x80 or c > 0xBF then
+                cp = 0xFFFD
+                break
+            end
             cp = (cp << 6) | (c & 0x3F)
         end
         out[#out + 1] = cp
@@ -79,7 +88,7 @@ local function new_buffer(elem, size)
 end
 
 local function parse_ctype(ct)
-    local elem, dim = tostring(ct):match('^([%w_]+)%s*%[(%?*)%d*%]$')
+    local elem, dim = tostring(ct):match '^([%w_]+)%s*%[(%?*)%d*%]$'
     if not elem then
         return tostring(ct), nil
     end
@@ -140,7 +149,9 @@ local function write_wide(dst, codepoints, limit)
             local v = cp - 0x10000
             local hi = 0xD800 + (v >> 10)
             local lo = 0xDC00 + (v & 0x3FF)
-            if dst then dst.data[count + 1] = hi; dst.data[count + 2] = lo end
+            if dst then
+                dst.data[count + 1] = hi; dst.data[count + 2] = lo
+            end
             count = count + 2
         else
             if dst then dst.data[count + 1] = cp end

@@ -38,7 +38,9 @@ local function make_log(ctx)
         end
     end
     function log.set_level(level) log.level = level end
+
     function log.close() end
+
     return log
 end
 
@@ -77,6 +79,7 @@ local function make_storm(ctx)
         ctx:log('warn', '[storm] 找不到文件: ' .. rel)
         return nil
     end
+
     function storm.save(path, data)
         local rel = norm(path)
         local root = ctx.cfg.data_dir or '.'
@@ -91,6 +94,7 @@ local function make_storm(ctx)
         end
         return ok
     end
+
     function storm.exists(path)
         local rel = norm(path)
         for _, root in ipairs(roots) do
@@ -98,6 +102,7 @@ local function make_storm(ctx)
         end
         return false
     end
+
     return storm
 end
 
@@ -110,23 +115,23 @@ local function parse_lni(text)
     local cur = root
     local function nested(path)
         local t = root
-        for part in path:gmatch('[^%.]+') do
+        for part in path:gmatch '[^%.]+' do
             if type(t[part]) ~= 'table' then t[part] = {} end
             t = t[part]
         end
         return t
     end
-    for raw in tostring(text):gmatch('[^\r\n]+') do
+    for raw in tostring(text):gmatch '[^\r\n]+' do
         local line = raw:gsub('%s+%-%-.*$', '')
-        if not line:match('^%s*$') and not line:match('^%s*[#;]') then
-            local section = line:match('^%s*%[([^%]]+)%]%s*$')
+        if not line:match '^%s*$' and not line:match '^%s*[#;]' then
+            local section = line:match '^%s*%[([^%]]+)%]%s*$'
             if section then
                 cur = nested(section)
             else
-                local key, value = line:match('^%s*([%w_%.%-]+)%s*=%s*(.-)%s*$')
+                local key, value = line:match '^%s*([%w_%.%-]+)%s*=%s*(.-)%s*$'
                 if key then
                     local v = value
-                    local quoted = v:match('^"(.*)"$') or v:match("^'(.*)'$")
+                    local quoted = v:match '^"(.*)"$' or v:match "^'(.*)'$"
                     if quoted then
                         v = quoted
                     elseif v == 'true' then
@@ -137,9 +142,9 @@ local function parse_lni(text)
                         v = tonumber(v)
                     end
                     -- 嵌套 key a.b.c
-                    if key:find('%.') then
+                    if key:find '%.' then
                         local parts = {}
-                        for p in key:gmatch('[^%.]+') do parts[#parts + 1] = p end
+                        for p in key:gmatch '[^%.]+' do parts[#parts + 1] = p end
                         local t = cur
                         for i = 1, #parts - 1 do
                             if type(t[parts[i]]) ~= 'table' then t[parts[i]] = {} end
@@ -230,6 +235,7 @@ local function make_debug(ctx, api)
     function debuglib.handlemax()
         return ctx.handle.next_id - 1
     end
+
     function debuglib.handlecount()
         local n = 0
         for _, rec in pairs(ctx.handle.recs) do
@@ -237,32 +243,42 @@ local function make_debug(ctx, api)
         end
         return n
     end
+
     function debuglib.h2i(handle)
         return ctx.handle:id_of(handle)
     end
+
     function debuglib.i2h(handle)
         local rec = ctx.handle.recs[handle]
         return rec and ctx.handle:wrap(rec) or nil
     end
+
     function debuglib.handledef(handle)
         local rec = ctx.handle:rec_of(handle)
         if not rec then return nil end
         return { type = '+' .. rec.type:sub(1, 3), reference = rec.id }
     end
+
     function debuglib.functiondef(code)
         return {}
     end
+
     function debuglib.globaldef(name)
         return 'unknown'
     end
+
     function debuglib.currentpos()
         local site = U.callsite(2, ctx.simRoot)
-        local file, line = site:match('^(.*):(%d+)$')
+        local file, line = site:match '^(.*):(%d+)$'
         return file or site, tonumber(line) or 0
     end
+
     function debuglib.handle_ref(handle) end
+
     function debuglib.handle_unref(handle) end
+
     function debuglib.gchash(tbl, hash) end
+
     return debuglib
 end
 
@@ -275,9 +291,11 @@ local function make_console(ctx)
         ctx:emit(tostring_args(...), 'console')
         return true
     end
+
     function console.read(callback)
         if type(callback) == 'function' then callback(nil) end
     end
+
     return console
 end
 
@@ -293,10 +311,10 @@ local function load_keyboard_constants()
     local data = U.readfile(U.joinpath(ctx_root(), 'data/meta/jass/message.lua'))
     if not data then return keys end
     local cur = nil
-    for line in data:gmatch('[^\r\n]+') do
-        local cls = line:match('^%-%-%-@class%s+([%w_%.]+)')
+    for line in data:gmatch '[^\r\n]+' do
+        local cls = line:match '^%-%-%-@class%s+([%w_%.]+)'
         if cls then cur = cls end
-        local name, value = line:match('^%-%-%-@field%s+([%w_%.]+)%s+[%w_]+%s+@%s*(%d+)')
+        local name, value = line:match '^%-%-%-@field%s+([%w_%.]+)%s+[%w_]+%s+@%s*(%d+)'
         if name and cur == 'message.keyboard' then
             keys[name] = tonumber(value)
         end
@@ -310,21 +328,33 @@ local function make_message(ctx)
     message.hook = {}
     message.orderhook = {}
     function message.mouse() return 0.0, 0.0 end
+
     function message.screen_to_world(x, y) return 0.0, 0.0 end
+
     function message.world_to_screen(x, y, z) return 0.0, 0.0 end
+
     function message.button(x, y) return 0, 0, 0 end
+
     function message.common_selector() return 0, 0, 0 end
+
     function message.selection() return nil end
+
     function message.load_window_infos() return {} end
+
     function message.unit_overhead(handle) return 0.0 end
+
     function message.order_immediate(order, state, flags) end
+
     function message.order_point(order, state, x, y, flags) end
+
     function message.order_target(order, state, x, y, widget, flags) end
+
     function message.origin_load(path)
         local storm = ctx.api and ctx.api.modules['jass.storm']
         if storm then return storm.load(path) end
         return nil
     end
+
     return message
 end
 
@@ -335,19 +365,21 @@ local function make_selector(ctx)
     local selector = {}
     function selector.hero()
         local out = {}
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             if rec.state.hero then out[#out + 1] = unit end
         end
         return out
     end
+
     function selector.unit_in_range(x, y, radius) -- 平台扩展，宽松支持
         local out = {}
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local dx, dy = rec.state.x - (x or 0), rec.state.y - (y or 0)
             if dx * dx + dy * dy <= (radius or 0) * (radius or 0) then out[#out + 1] = unit end
         end
         return out
     end
+
     return selector
 end
 
@@ -419,12 +451,14 @@ local function make_bignum(ctx)
     function bigmt:powmod(exponent, modulus)
         return self
     end
+
     local bignum = {}
     function bignum.hex(binary)
         local out = {}
         for i = #binary, 1, -1 do out[#out + 1] = string.format('%02X', binary:byte(i)) end
         return table.concat(out)
     end
+
     function bignum.bin(hex)
         hex = tostring(hex):gsub('%s', '')
         if #hex % 2 ~= 0 then hex = '0' .. hex end
@@ -434,9 +468,11 @@ local function make_bignum(ctx)
         for i = #bytes, 1, -1 do out[#out + 1] = bytes[i] end
         return table.concat(out)
     end
+
     function bignum.new(binary)
         return setmetatable({ bytes = binary or '' }, bigmt)
     end
+
     bignum.sha1 = function(data) return sha1(data or '') end
     return bignum
 end
@@ -473,6 +509,7 @@ end
 local function make_network(ctx)
     local network = {}
     function network.set_yasio_update_callback(callback) return false end
+
     return network
 end
 
@@ -492,12 +529,15 @@ local function make_libxl(ctx)
     function libxl:load()
         return {}
     end
+
     function libxl:open(path)
         return self
     end
+
     function libxl:sheet(name)
         return {}
     end
+
     return libxl
 end
 
@@ -515,15 +555,25 @@ local function make_yasio(ctx)
     end
     local service_mt = {}
     function service_mt:start(callback) return true end
+
     function service_mt:stop() end
+
     function service_mt:set_option(...) end
+
     function service_mt:dispatch(max_count) return 0 end
+
     function service_mt:open(index, kind) return nil end
+
     function service_mt:is_open(transport) return false end
+
     function service_mt:close(transport) end
+
     function service_mt:write(transport, data) return 0 end
+
     function service_mt:write_to(transport, data, ip, port) return 0 end
+
     function service_mt:native_ptr() return 0 end
+
     local service = { new = function(endpoints) return setmetatable({}, { __index = service_mt }) end }
     yasio.new = service.new
     yasio.endpoint = make_endpoint
@@ -533,16 +583,27 @@ local function make_yasio(ctx)
         return setmetatable({ buf = {}, capacity = capacity or 0 }, { __index = stream_mt })
     end
     function stream_mt:write_i8(v) self.buf[#self.buf + 1] = string.char(v & 0xFF) end
+
     function stream_mt:write_u8(v) self:write_i8(v) end
+
     function stream_mt:write_i16(v) self.buf[#self.buf + 1] = string.pack('<i2', v) end
+
     function stream_mt:write_u16(v) self.buf[#self.buf + 1] = string.pack('<I2', v) end
+
     function stream_mt:write_i32(v) self.buf[#self.buf + 1] = string.pack('<i4', v) end
+
     function stream_mt:write_u32(v) self.buf[#self.buf + 1] = string.pack('<I4', v) end
+
     function stream_mt:write_i64(v) self.buf[#self.buf + 1] = string.pack('<i8', v) end
+
     function stream_mt:write_u64(v) self.buf[#self.buf + 1] = string.pack('<i8', v) end
+
     function stream_mt:write_bool(v) self:write_i8(v and 1 or 0) end
+
     function stream_mt:write_ix(v) self:write_i32(v) end
+
     function stream_mt:data() return table.concat(self.buf) end
+
     yasio.obstream = { new = new_stream }
     yasio.ibstream = { new = new_stream }
     return yasio
@@ -571,7 +632,7 @@ function M.install(ctx, api)
     out['snapshot'] = make_snapshot(ctx)
     out['libxl'] = make_libxl(ctx)
     out['yasio'] = make_yasio(ctx)
-    out['lpeglabel'] = require('sim.modules.lpeglabel').new(ctx, api)
+    out['lpeglabel'] = require 'sim.modules.lpeglabel'.new(ctx, api)
     local ffi_factory = require 'sim.modules.ffi'
     out['ffi'] = ffi_factory.new(ctx, api)
     return out
@@ -581,6 +642,3 @@ M.parse_lni = parse_lni
 M.tostring_args = tostring_args
 
 return M
-
-
-

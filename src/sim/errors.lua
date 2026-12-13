@@ -23,9 +23,9 @@ Errors.describe = describe
 function Errors.new(ctx)
     return setmetatable({
         ctx = ctx,
-        list = {},          -- 去重后的错误记录（按第一次出现排序）
+        list = {}, -- 去重后的错误记录（按第一次出现排序）
         dedupe = {},
-        total = 0,          -- 包含重复次数
+        total = 0, -- 包含重复次数
         unique = 0,
         max = (ctx.cfg and ctx.cfg.max_errors) or 20,
         truncated = false,
@@ -34,11 +34,11 @@ end
 
 --- 解析错误消息里的 source:line
 function Errors.split_location(msg)
-    local location, text = msg:match('^([^%s:][^:]*%.lua:%d+):%s*(.*)$')
+    local location, text = msg:match '^([^%s:][^:]*%.lua:%d+):%s*(.*)$'
     if location then return location, text end
-    location, text = msg:match('^(%[string "[^"]*"%]:%d+):%s*(.*)$')
+    location, text = msg:match '^(%[string "[^"]*"%]:%d+):%s*(.*)$'
     if location then return location, text end
-    location, text = msg:match('^([^:]+:%d+):%s*(.*)$')
+    location, text = msg:match '^([^:]+:%d+):%s*(.*)$'
     if location then return location, text end
     return nil, msg
 end
@@ -46,8 +46,8 @@ end
 --- 从 traceback 里提取第一段用户脚本帧
 function Errors.first_frame(traceback)
     if not traceback then return nil end
-    for line in traceback:gmatch('[^\n]+') do
-        local file, lineno = line:match('([^%s:]-%.lua):(%d+):')
+    for line in traceback:gmatch '[^\n]+' do
+        local file, lineno = line:match '([^%s:]-%.lua):(%d+):'
         if file then
             local lower = file:gsub('\\', '/'):lower()
             if not lower:find('src/sim/', 1, true) and not lower:find('src/natives/', 1, true)
@@ -63,9 +63,9 @@ end
 function Errors.clean_traceback(traceback, simRoot)
     local frames = {}
     local root = simRoot and simRoot:gsub('\\', '/'):lower() or ''
-    for line in (traceback or ''):gmatch('[^\n]+') do
+    for line in (traceback or ''):gmatch '[^\n]+' do
         local trimmed = U.trim(line)
-        if trimmed ~= '' and not trimmed:find('^%[C%]') and not trimmed:find('^stack traceback:') then
+        if trimmed ~= '' and not trimmed:find '^%[C%]' and not trimmed:find '^stack traceback:' then
             local norm = trimmed:gsub('\\', '/')
             local internal = false
             if root ~= '' then
@@ -93,7 +93,7 @@ function Errors:capture(kind, message, opts)
     local msg = describe(message)
     -- 有的调用方把 debug.traceback 的结果拼进了错误消息里，这里拆出 traceback
     if not opts.traceback then
-        local head, tb = msg:match('^(.-)\n(stack traceback:.*)$')
+        local head, tb = msg:match '^(.-)\n(stack traceback:.*)$'
         if head then
             msg = head
             opts.traceback = tb
@@ -194,7 +194,7 @@ function Errors:format(rec, show_trace)
     end
     if rec.first_site then lines[#lines + 1] = '  首次: ' .. rec.first_site end
     if show_trace and rec.traceback then
-        for line in rec.traceback:gmatch('[^\n]+') do
+        for line in rec.traceback:gmatch '[^\n]+' do
             lines[#lines + 1] = '  ' .. line
         end
     end
@@ -202,4 +202,3 @@ function Errors:format(rec, show_trace)
 end
 
 return Errors
-

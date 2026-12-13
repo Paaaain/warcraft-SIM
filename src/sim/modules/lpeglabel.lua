@@ -40,7 +40,7 @@ function M.new(ctx, api)
     local tbl_concat = table.concat
     local math_huge = math.huge
 
-    local FAIL_LABEL = 'fail'          -- 普通失败时返回的标签（lpeglabel 约定）
+    local FAIL_LABEL = 'fail' -- 普通失败时返回的标签（lpeglabel 约定）
 
     --[[ ===================================================================
          一、模式节点
@@ -52,7 +52,7 @@ function M.new(ctx, api)
          标签失败返回 nil 并把 st.throw_label / st.throw_pos 置位后整体上抛。
     =================================================================== ]]
 
-    local PAT = {}                                 -- 模式方法表
+    local PAT = {} -- 模式方法表
     local PAT_MT = { __index = PAT, __name = 'lpeg.pattern' }
 
     --- 创建一个模式节点
@@ -65,16 +65,16 @@ function M.new(ctx, api)
     end
 
     -- 空模式 / 恒失败模式（单例，可安全共享；语法绑定遍历时跳过无子节点者）
-    local EMPTY = node('empty')
-    local FAILN = node('failnode')
+    local EMPTY = node 'empty'
+    local FAILN = node 'failnode'
 
     -- 前向声明（这些函数之间互相引用）
-    local m                 -- 匹配分派：m(node, st, pos, caps_ctx)
-    local to_pattern        -- 任意值 -> 模式节点
-    local fixed_length      -- 模式固定长度（lpeg.B 用），无法确定时返回 nil
-    local do_match          -- 顶层匹配实现
-    local new_grammar       -- P{table} 语法
-    local match_acc         -- 累加捕获（%），序列/重复匹配器会调用
+    local m            -- 匹配分派：m(node, st, pos, caps_ctx)
+    local to_pattern   -- 任意值 -> 模式节点
+    local fixed_length -- 模式固定长度（lpeg.B 用），无法确定时返回 nil
+    local do_match     -- 顶层匹配实现
+    local new_grammar  -- P{table} 语法
+    local match_acc    -- 累加捕获（%），序列/重复匹配器会调用
 
     --[[ ===================================================================
          二、捕获与辅助工具
@@ -272,14 +272,14 @@ function M.new(ctx, api)
         local tv = type(v)
         if tv == 'table' then
             if getmetatable(v) == PAT_MT then return v end
-            return new_grammar(v)               -- 表 -> 语法
+            return new_grammar(v) -- 表 -> 语法
         elseif tv == 'string' then
             if #v == 0 then return EMPTY end
-            return node('lit', { s = v })       -- 字符串 -> 字面量
+            return node('lit', { s = v }) -- 字符串 -> 字面量
         elseif tv == 'number' then
             return number_node(v)
         elseif tv == 'boolean' then
-            return v and EMPTY or FAILN         -- 布尔 -> 恒成功 / 恒失败
+            return v and EMPTY or FAILN -- 布尔 -> 恒成功 / 恒失败
         elseif tv == 'function' then
             -- 函数 -> 空串上的 match-time 捕获（LPeg.P(function) 语义）
             return node('cap_cmt', { body = EMPTY, func = v })
@@ -290,12 +290,16 @@ function M.new(ctx, api)
     --- 计算模式固定长度（只用于 lpeg.B；无法确定返回 nil）
     function fixed_length(n)
         local k = n.kind
-        if k == 'lit' then return #n.s
+        if k == 'lit' then
+            return #n.s
         elseif k == 'empty' or k == 'cap_cp' or k == 'cap_carg' or k == 'cap_cc' then
             return 0
-        elseif k == 'anyn' then return n.n
-        elseif k == 'set' or k == 'range' then return 1
-        elseif k == 'and_pred' or k == 'not_pred' or k == 'behind' then return 0
+        elseif k == 'anyn' then
+            return n.n
+        elseif k == 'set' or k == 'range' then
+            return 1
+        elseif k == 'and_pred' or k == 'not_pred' or k == 'behind' then
+            return 0
         elseif k == 'seq' then
             local total = 0
             local items = n.items
@@ -506,7 +510,7 @@ function M.new(ctx, api)
             if p2 then return p2, caps end
             -- 标签失败不被有序选择捕获，直接上抛（lpeglabel 语义）
             if st.throw_label ~= nil then return nil end
-            st.glen = saved_glen               -- 回滚失败分支里的命名分组
+            st.glen = saved_glen -- 回滚失败分支里的命名分组
         end
         return nil
     end
@@ -537,13 +541,13 @@ function M.new(ctx, api)
 
     MATCH.rep = function(node_, st, pos, caps_ctx)
         local out
-        local acc_ctx = caps_ctx                -- % 累加捕获可用的外层捕获上下文
+        local acc_ctx = caps_ctx -- % 累加捕获可用的外层捕获上下文
         local count = 0
         local minrep, maxrep = node_.minrep, node_.maxrep
         -- 必选部分：p^n（n>=0）的 n 次
         while count < minrep do
             local p2, caps = m(node_.body, st, pos, out or acc_ctx)
-            if not p2 then return nil end        -- 普通失败/标签失败都整体失败
+            if not p2 then return nil end -- 普通失败/标签失败都整体失败
             out = append_caps(out, caps)
             pos = p2
             count = count + 1
@@ -553,7 +557,7 @@ function M.new(ctx, api)
             local saved_glen = st.glen
             local p2, caps = m(node_.body, st, pos, out or acc_ctx)
             if not p2 then
-                st.glen = saved_glen             -- 回滚本轮失败产生的命名分组
+                st.glen = saved_glen -- 回滚本轮失败产生的命名分组
                 if st.throw_label ~= nil then return nil end
                 break
             end
@@ -620,12 +624,12 @@ function M.new(ctx, api)
             for i = 1, #caps do
                 local c = caps[i]
                 if c.key ~= nil then
-                    rawset(t, c.key, c.values[1])       -- 命名分组：取第一个值
+                    rawset(t, c.key, c.values[1]) -- 命名分组：取第一个值
                 else
                     local cv, cn = c.values, c.n
                     for j = 1, cn do
                         idx = idx + 1
-                        rawset(t, idx, cv[j])           -- 匿名捕获：按顺序追加
+                        rawset(t, idx, cv[j]) -- 匿名捕获：按顺序追加
                     end
                 end
             end
@@ -722,7 +726,7 @@ function M.new(ctx, api)
         local first = rets[1]
         local newpos
         if first == true then
-            newpos = p2                            -- true：成功但不消耗
+            newpos = p2 -- true：成功但不消耗
         elseif type(first) == 'number' and first % 1 == 0 then
             newpos = first // 1
             if newpos < p2 or newpos > st.len + 1 then
@@ -730,7 +734,7 @@ function M.new(ctx, api)
                     :format(newpos, p2, st.len + 1), 0)
             end
         else
-            return fail_at(st, p2)                 -- false/nil：匹配失败
+            return fail_at(st, p2) -- false/nil：匹配失败
         end
         local out
         if rets.n > 1 then
@@ -756,9 +760,8 @@ function M.new(ctx, api)
             else
                 rets = tbl_pack(target(tbl_unpack(vals, 1, n)))
             end
-            if rets.n == 0 then return p2 end       -- 函数无返回值：不产生捕获
+            if rets.n == 0 then return p2 end -- 函数无返回值：不产生捕获
             return p2, { newcap(pos, p2, rets, rets.n) }
-
         elseif mode == 'string' then
             local vals, n = gather(caps)
             local parts = {}
@@ -769,7 +772,7 @@ function M.new(ctx, api)
                 if c == '%' then
                     local d = str_sub(tpl, i + 1, i + 1)
                     if d == '' then
-                        parts[#parts + 1] = '%'        -- 末尾单独一个 %：按字面处理
+                        parts[#parts + 1] = '%' -- 末尾单独一个 %：按字面处理
                         i = i + 1
                     elseif d == '%' then
                         parts[#parts + 1] = '%'
@@ -795,10 +798,9 @@ function M.new(ctx, api)
                 end
             end
             return p2, { newcap(pos, p2, { tbl_concat(parts) }, 1) }
-
         elseif mode == 'number' then
             local k = target
-            if k == 0 then return p2 end            -- / 0：丢弃所有捕获
+            if k == 0 then return p2 end -- / 0：丢弃所有捕获
             local vals, n = gather(caps)
             if n == 0 then
                 -- 没有捕获值时，“第 1 个捕获”就是整段匹配子串（LPeg numcap 规则）
@@ -808,17 +810,16 @@ function M.new(ctx, api)
                 error(('lpeg：编号捕获引用了不存在的捕获 %d'):format(k), 0)
             end
             return p2, { newcap(pos, p2, { vals[k] }, 1) }
-
         elseif mode == 'table' then
             local vals, n = gather(caps)
             local key
             if n > 0 then
                 key = vals[1]
             else
-                key = str_sub(st.s, pos, p2 - 1)    -- 无捕获时用整段匹配做 key
+                key = str_sub(st.s, pos, p2 - 1) -- 无捕获时用整段匹配做 key
             end
             local v = target[key]
-            if v == nil then return p2 end          -- 表里没有该键：不产出值
+            if v == nil then return p2 end -- 表里没有该键：不产出值
             return p2, { newcap(pos, p2, { v }, 1) }
         end
 
@@ -899,10 +900,10 @@ function M.new(ctx, api)
             len = len,
             args = args,
             nargs = args.n,
-            fail = start,          -- 最远普通失败位置
-            throw_label = nil,     -- T(label) 抛出的标签
-            throw_pos = nil,       -- 标签抛出位置
-            groups = {},           -- 已完成的命名分组（Cb 用）
+            fail = start,      -- 最远普通失败位置
+            throw_label = nil, -- T(label) 抛出的标签
+            throw_pos = nil,   -- 标签抛出位置
+            groups = {},       -- 已完成的命名分组（Cb 用）
             glen = 0,
         }
 
@@ -950,7 +951,7 @@ function M.new(ctx, api)
             local lo, hi = str_byte(range, 1, 2)
             ranges[#ranges + 1] = { lo, hi }
         end
-        if #ranges == 0 then return FAILN end      -- lpeg.R() 恒失败
+        if #ranges == 0 then return FAILN end -- lpeg.R() 恒失败
         return node('range', { ranges = ranges })
     end
 
@@ -958,7 +959,7 @@ function M.new(ctx, api)
         if type(s) ~= 'string' then
             error('lpeg.S：参数必须是字符串', 2)
         end
-        if #s == 0 then return FAILN end           -- lpeg.S("") 恒失败
+        if #s == 0 then return FAILN end -- lpeg.S("") 恒失败
         local set = {}
         for i = 1, #s do
             set[str_byte(s, i)] = true
@@ -981,10 +982,12 @@ function M.new(ctx, api)
     end
 
     function lpeg.C(p) return cap_c(p) end
+
     function lpeg.Cs(p) return cap_cs(p) end
+
     function lpeg.Ct(p) return cap_ct(p) end
 
-    function lpeg.Cp() return node('cap_cp') end
+    function lpeg.Cp() return node 'cap_cp' end
 
     function lpeg.Carg(n)
         if type(n) ~= 'number' or n % 1 ~= 0 or n < 1 then
@@ -1000,7 +1003,7 @@ function M.new(ctx, api)
 
     function lpeg.Cc(...)
         local n = select('#', ...)
-        if n == 0 then return EMPTY end          -- 与 LPeg 一致：无值时等同空模式
+        if n == 0 then return EMPTY end -- 与 LPeg 一致：无值时等同空模式
         local vals = tbl_pack(...)
         return node('cap_cc', { values = vals, n = n })
     end
@@ -1052,19 +1055,19 @@ function M.new(ctx, api)
     end
 
     function lpeg.locale(t)
-        t = t or {}
+        t             = t or {}
         local R, S, P = lpeg.R, lpeg.S, lpeg.P
-        t.alnum  = R('09', 'AZ', 'az')
-        t.alpha  = R('AZ', 'az')
-        t.cntrl  = R('\0\31') + P('\127')
-        t.digit  = R('09')
-        t.graph  = R('!\126')
-        t.lower  = R('az')
-        t.print  = R(' \126')
-        t.punct  = R('!/') + R(':@') + R('[`') + R('{~')
-        t.space  = S(' \t\n\v\f\r')
-        t.upper  = R('AZ')
-        t.xdigit = R('09', 'AF', 'af')
+        t.alnum       = R('09', 'AZ', 'az')
+        t.alpha       = R('AZ', 'az')
+        t.cntrl       = R '\0\31' + P '\127'
+        t.digit       = R '09'
+        t.graph       = R '!\126'
+        t.lower       = R 'az'
+        t.print       = R ' \126'
+        t.punct       = R '!/' + R ':@' + R '[`' + R '{~'
+        t.space       = S ' \t\n\v\f\r'
+        t.upper       = R 'AZ'
+        t.xdigit      = R('09', 'AF', 'af')
         return t
     end
 

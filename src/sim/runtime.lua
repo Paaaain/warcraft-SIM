@@ -9,41 +9,41 @@ local Runtime = {}
 Runtime.__index = Runtime
 
 local DEFAULT_CFG = {
-    time = 0,
-    warmup = 0,
-    sample = 0,
-    leak = true,
-    strict = true,
-    trace = true,
-    verbose = false,
-    quiet = false,
-    show_print = false,
-    warn_stubs = false,
-    call = nil,
-    seed = nil,
-    data_dir = '',
-    fixtures = '',
-    data_paths = {},
-    path = '',
-    paths = {},
-    players = 4,
-    map_name = 'SimMap',
-    war_version = '1.27a',
-    map_version = '',
-    build_date = '',
-    local_mode = true,
-    local_mode_set = false,
-    log_path = '',
-    max_errors = 20,
-    event_limit = 500000,
-    cpu_limit = 30,
-    day_length = 480,
-    report_limit = 30,
-    stubs = 0,
-    ignore = {},
-    json = nil,
-    md = nil,
-    compat = nil,
+    time            = 0,
+    warmup          = 0,
+    sample          = 0,
+    leak            = true,
+    strict          = true,
+    trace           = true,
+    verbose         = false,
+    quiet           = false,
+    show_print      = false,
+    warn_stubs      = false,
+    call            = nil,
+    seed            = nil,
+    data_dir        = '',
+    fixtures        = '',
+    data_paths      = {},
+    path            = '',
+    paths           = {},
+    players         = 4,
+    map_name        = 'SimMap',
+    war_version     = '1.27a',
+    map_version     = '',
+    build_date      = '',
+    local_mode      = true,
+    local_mode_set  = false,
+    log_path        = '',
+    max_errors      = 20,
+    event_limit     = 500000,
+    cpu_limit       = 30,
+    day_length      = 480,
+    report_limit    = 30,
+    stubs           = 0,
+    ignore          = {},
+    json            = nil,
+    md              = nil,
+    compat          = nil,
     count_synthetic = false,
 }
 
@@ -118,7 +118,7 @@ function Runtime:boot()
     ctx.api = api
 
     -- 先注册 native 实现，再安装全局环境（模块实例会引用 api）
-    require('sim.natives').install(ctx, api)
+    require 'sim.natives'.install(ctx, api)
 
     Globals.install(ctx, api)
 
@@ -154,19 +154,24 @@ function Runtime:make_helper()
         ctx.sched:advance(seconds or 0)
         return ctx.sched.now
     end
+
     helper.advance = helper.tick
     helper.run = helper.tick
 
     function helper.now() return ctx.sched.now end
+
     function helper.time() return ctx.sched.now end
 
     function helper.leakcheck(fn, opts)
         return ctx.leak:watch(fn, opts)
     end
+
     function helper.assert_no_leak(report, opts)
         return ctx.leak:assert_no_leak(report, opts)
     end
+
     function helper.snapshot() return ctx.leak:snapshot() end
+
     function helper.diff(before, after)
         local snap = ctx.leak:snapshot()
         local b = before or snap
@@ -181,34 +186,49 @@ function Runtime:make_helper()
         end
         return out
     end
+
     function helper.player(index) return ctx:player(index) end
+
     function helper.messages() return ctx.messages end
+
     function helper.logs() return ctx.logs end
+
     function helper.output() return ctx.output end
+
     function helper.errors() return ctx.errors.list end
+
     function helper.stubs(sortByCount, limit)
         return ctx.api:stub_list(limit or 30, sortByCount)
     end
+
     function helper.synthetic(sortByCalls, limit)
         return ctx.api:synthetic_list(limit or 30, sortByCalls)
     end
+
     --- 覆盖某个返回类型的“自动占位对象”工厂（如自定义 unit 的默认属性）
     function helper.register_object_type(type_name, factory_fn)
         local ObjectTypes = require 'sim.object_types'
         ObjectTypes.register(type_name, factory_fn)
     end
+
     function helper.register(module, name, fn)
         ctx.api:impl(module, name, fn)
     end
+
     function helper.register_unit_type(type_id, meta)
         return ctx:register_unit_type(type_id, meta)
     end
+
     function helper.fire_event(family, event_id, data)
         return ctx:fire_event(family, event_id, data)
     end
+
     function helper.current_event() return ctx.current_event end
+
     function helper.now_str() return U.fmt_time(ctx.sched.now) end
+
     function helper.fail(msg) error(msg, 2) end
+
     return helper
 end
 
@@ -246,7 +266,7 @@ function Runtime:load_script(script_path)
     if not chunk then
         local f = io.open(script_path, 'rb')
         if f then
-            local src = f:read('a')
+            local src = f:read 'a'
             f:close()
             chunk, err = load(src, '@' .. script_path:gsub('\\', '/'), 't')
         end
@@ -312,8 +332,8 @@ function Runtime:run(script_path)
             ctx.leak:start_sampling(cfg.sample)
         end
         ctx.sched:advance(cfg.time or 0)
-        collectgarbage('collect')
-        collectgarbage('collect')
+        collectgarbage 'collect'
+        collectgarbage 'collect'
         self.final = ctx.leak:snapshot()
     else
         self.baseline = self.init_snapshot or ctx.leak:snapshot()
@@ -370,4 +390,3 @@ function Runtime:run_source(source, chunkname)
 end
 
 return Runtime
-

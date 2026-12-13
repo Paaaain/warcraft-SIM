@@ -60,7 +60,7 @@ CLI.USAGE = [[
 
 local function split_list(s)
     local out = {}
-    for part in tostring(s):gmatch('[^,;%s]+') do
+    for part in tostring(s):gmatch '[^,;%s]+' do
         if part ~= '' then out[#out + 1] = part end
     end
     return out
@@ -180,7 +180,7 @@ function CLI.parse(argv)
             opts.day_length = parse_number(next_arg(), '--day-length', errs)
         elseif a == '--compat' then
             local v = argv[i + 1]
-            if v and not v:match('^%-%-') then
+            if v and not v:match '^%-%-' then
                 opts.compat = v
                 i = i + 1
             else

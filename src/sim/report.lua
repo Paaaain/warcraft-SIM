@@ -1,7 +1,7 @@
 -- sim/report.lua — 控制台 / JSON / Markdown 报告
-local U = require 'sim.util'
-local Json = require 'sim.json'
-local Leak = require 'sim.leak'
+local U      = require 'sim.util'
+local Json   = require 'sim.json'
+local Leak   = require 'sim.leak'
 
 local Report = {}
 
@@ -81,8 +81,8 @@ function Report.console(rt, load_ok)
     local function add(s) lines[#lines + 1] = tostring(s) end
 
     local wall = os.clock() - rt.started_clock
-    add('')
-    add('===== 魔兽虚拟 Sim 运行报告 =====')
+    add ''
+    add '===== 魔兽虚拟 Sim 运行报告 ====='
     add(('脚本: %s'):format(rt.script_path or '?'))
     add(('状态: %s'):format(load_ok and '已加载' or '加载失败'))
     add(('虚拟时间: %.2fs（warmup %.2fs + 运行 %.2fs）  实际耗时 %.2fs'):format(
@@ -100,9 +100,9 @@ function Report.console(rt, load_ok)
     -- 错误
     -------------------------------------------------------------------
     local errors = ctx.errors.list
-    add('')
+    add ''
     if #errors == 0 then
-        add('错误: 无')
+        add '错误: 无'
     else
         add(('错误 (%d 种, %d 次):'):format(#errors, ctx.errors.total))
         local shown = 0
@@ -112,12 +112,12 @@ function Report.console(rt, load_ok)
                 break
             end
             add(ctx.errors:format(rec, cfg.verbose or shown < 3))
-            if shown < #errors - 1 then add('') end
+            if shown < #errors - 1 then add '' end
             shown = shown + 1
         end
     end
     if ctx.aborted then
-        add('')
+        add ''
         add('运行中止: ' .. tostring(ctx.abort_reason))
     end
 
@@ -126,7 +126,7 @@ function Report.console(rt, load_ok)
     -------------------------------------------------------------------
     local stub_list, stub_total = ctx.api:stub_list(cfg.stubs and cfg.stubs > 0 and cfg.stubs or 12, true)
     if stub_total > 0 then
-        add('')
+        add ''
         add(('未实现的 native（%d 种，调用 %d 次）：'):format(stub_total, ctx.api.stub_calls))
         for i, rec in ipairs(stub_list) do
             add(('  %-34s %5d 次  首次: %s'):format(rec.module .. '.' .. rec.name, rec.count, rec.site or '?'))
@@ -144,7 +144,7 @@ function Report.console(rt, load_ok)
     -------------------------------------------------------------------
     local synth_list, synth_total = ctx.api:synthetic_list(cfg.report_limit or 30, true)
     if synth_total > 0 then
-        add('')
+        add ''
         add(('自动占位对象（%d 种，%d 个；由未实现 native 生成，默认不计入泄漏%s）：'):format(
             synth_total, report.synthetic_count or 0,
             cfg.count_synthetic and '，--count-synthetic 已把它们计入退出码' or ''))
@@ -157,19 +157,19 @@ function Report.console(rt, load_ok)
                 break
             end
         end
-        add('  提示: 这些对象只用于让脚本继续执行；补齐对应 native 后它们会消失（--stubs 查看清单）')
+        add '  提示: 这些对象只用于让脚本继续执行；补齐对应 native 后它们会消失（--stubs 查看清单）'
     end
 
     -------------------------------------------------------------------
     -- 句柄 / 泄漏
     -------------------------------------------------------------------
     if cfg.leak then
-        add('')
+        add ''
         add(('句柄检查（窗口 %.2fs）:'):format(report.window))
         for _, line in ipairs(handle_table(report, cfg)) do add(line) end
 
         if report.leak_count > 0 then
-            add('')
+            add ''
             add(('未销毁句柄明细 (%d):'):format(report.leak_count))
             local shown = 0
             for _, rec in ipairs(report.leaks) do
@@ -186,7 +186,7 @@ function Report.console(rt, load_ok)
         end
 
         if report.world_count > 0 then
-            add('')
+            add ''
             add(('世界对象新增 (%d, 默认不计为泄漏):'):format(report.world_count))
             local parts = {}
             for _, t in ipairs(sorted_types(report.world_by_type)) do
@@ -208,14 +208,14 @@ function Report.console(rt, load_ok)
         local usage = report.usage or {}
         local usage_lines = {}
         for kind, count in pairs(report.usage_counts or {}) do
-            if type(kind) == 'string' and not kind:find('^uad:') then
+            if type(kind) == 'string' and not kind:find '^uad:' then
                 usage_lines[#usage_lines + 1] = { kind = kind, count = count }
             end
         end
         table.sort(usage_lines, function(a, b) return a.kind < b.kind end)
         if #usage_lines > 0 then
-            add('')
-            add('句柄使用问题:')
+            add ''
+            add '句柄使用问题:'
             for _, item in ipairs(usage_lines) do
                 add(('  %s: %d 次'):format(item.kind, item.count))
                 for i, rec in ipairs(usage[item.kind] or {}) do
@@ -228,7 +228,7 @@ function Report.console(rt, load_ok)
 
         -- Lua 侧已回收且 baseline 前就存在的句柄：已经无法再 Destroy，属于确定的泄漏
         if #report.preexisting > 0 then
-            add('')
+            add ''
             add(('初始化阶段泄漏（Lua 侧已回收、无法再销毁，已计入结论）(%d):'):format(#report.preexisting))
             local shown = 0
             for _, rec in ipairs(report.preexisting) do
@@ -246,8 +246,8 @@ function Report.console(rt, load_ok)
     -- 采样趋势
     -------------------------------------------------------------------
     if cfg.leak and #report.samples > 0 then
-        add('')
-        add('句柄采样（瞬时句柄总数）:')
+        add ''
+        add '句柄采样（瞬时句柄总数）:'
         for i, sample in ipairs(report.samples) do
             if i > 20 then
                 add(('  ... 其余 %d 个采样点省略'):format(#report.samples - 20))
@@ -272,7 +272,7 @@ function Report.console(rt, load_ok)
     -- Lua 堆
     -------------------------------------------------------------------
     if cfg.leak and report.heap_before and report.heap_after then
-        add('')
+        add ''
         add(('Lua 堆: %.1f KB -> %.1f KB (%+.1f KB)'):format(
             report.heap_before, report.heap_after, report.heap_after - report.heap_before))
     end
@@ -296,7 +296,7 @@ function Report.console(rt, load_ok)
                 if a.type ~= b.type then return a.type < b.type end
                 return a.id < b.id
             end)
-            add('')
+            add ''
             add(('脚本加载阶段创建且仍未销毁的句柄 (%d, 可能是常驻对象，也可能是初始化泄漏):'):format(#init_leaks))
             local shown = 0
             local count_by_type = {}
@@ -322,7 +322,7 @@ function Report.console(rt, load_ok)
     -------------------------------------------------------------------
     -- 结论
     -------------------------------------------------------------------
-    add('')
+    add ''
     local init_gc = report.init_gc_count or 0
     local synth_fail = cfg.count_synthetic and (report.synthetic_count or 0) > 0
     local leaked = report.leak_count > 0 or init_gc > 0 or synth_fail
@@ -336,7 +336,7 @@ function Report.console(rt, load_ok)
         add(('结论: 未发现句柄泄漏（另有 %d 个自动占位对象，默认不计入；--count-synthetic 可计入）'):format(
             report.synthetic_count))
     elseif cfg.leak then
-        add('结论: 未发现句柄泄漏')
+        add '结论: 未发现句柄泄漏'
     end
     if synth_fail then
         add(('结论: %d 个自动占位对象被计入泄漏（--count-synthetic）'):format(report.synthetic_count))
@@ -345,7 +345,7 @@ function Report.console(rt, load_ok)
         add(('结论: 发现 %d 种错误（共 %d 次）'):format(#errors, ctx.errors.total))
     end
     if not leaked and not got_error and load_ok then
-        if not cfg.leak then add('结论: 运行正常（未做泄漏检查）') else add('结论: 运行正常') end
+        if not cfg.leak then add '结论: 运行正常（未做泄漏检查）' else add '结论: 运行正常' end
     end
 
     local exit_code = 0
@@ -355,10 +355,10 @@ function Report.console(rt, load_ok)
         exit_code = 1
     end
     if exit_code == 0 then
-        add('')
-        add('退出码: 0')
+        add ''
+        add '退出码: 0'
     else
-        add('')
+        add ''
         add('退出码: ' .. exit_code .. '（错误或泄漏导致；--no-strict 可忽略泄漏）')
     end
 
@@ -384,8 +384,11 @@ function Report.to_table(rt, load_ok, exit_code)
     local leaks = {}
     for _, rec in ipairs(report.leaks) do
         leaks[#leaks + 1] = {
-            type = rec.type, id = rec.id, site = rec.site,
-            created = rec.created, collected = rec.collected,
+            type = rec.type,
+            id = rec.id,
+            site = rec.site,
+            created = rec.created,
+            collected = rec.collected,
         }
     end
     local world = {}
@@ -422,7 +425,7 @@ function Report.to_table(rt, load_ok, exit_code)
     end
     local usage = {}
     for kind, list in pairs(report.usage or {}) do
-        if report.usage_counts[kind] and not tostring(kind):find('^uad:') then
+        if report.usage_counts[kind] and not tostring(kind):find '^uad:' then
             usage[kind] = { count = report.usage_counts[kind], records = list }
         end
     end
@@ -489,25 +492,25 @@ function Report.markdown(rt, load_ok, exit_code)
     local report = rt.report
     local lines = {}
     local function add(s) lines[#lines + 1] = tostring(s) end
-    add('# 魔兽虚拟 Sim 运行报告')
-    add('')
-    add('| 项目 | 值 |')
-    add('| --- | --- |')
+    add '# 魔兽虚拟 Sim 运行报告'
+    add ''
+    add '| 项目 | 值 |'
+    add '| --- | --- |'
     add('| 脚本 | `' .. md_escape(rt.script_path) .. '` |')
     add('| 状态 | ' .. (load_ok and '已加载' or '加载失败') .. ' |')
     add('| 虚拟时间 | ' .. string.format('%.2fs', ctx.sched.now) .. ' |')
     add('| 事件 / 线程 | ' .. ctx.sched.processed .. ' / ' .. ctx.sched.threads .. ' |')
     add('| native 调用 | ' .. ctx.api.calls .. '（实现 ' .. ctx.api.impl_calls .. '） |')
     add('| 退出码 | ' .. exit_code .. ' |')
-    add('')
+    add ''
 
-    add('## 错误')
-    add('')
+    add '## 错误'
+    add ''
     if #ctx.errors.list == 0 then
-        add('无')
+        add '无'
     else
-        add('| 类型 | 次数 | 位置 | 说明 |')
-        add('| --- | --- | --- | --- |')
+        add '| 类型 | 次数 | 位置 | 说明 |'
+        add '| --- | --- | --- | --- |'
         for _, rec in ipairs(ctx.errors.list) do
             add(string.format('| %s | %d | %s | %s |',
                 md_escape(rec.kind), rec.count,
@@ -515,12 +518,12 @@ function Report.markdown(rt, load_ok, exit_code)
                 md_escape(rec.message)))
         end
     end
-    add('')
+    add ''
 
-    add('## 句柄检查')
-    add('')
-    add('| 类型 | 之前 | 结束 | 增量 | 判定 |')
-    add('| --- | --- | --- | --- | --- |')
+    add '## 句柄检查'
+    add ''
+    add '| 类型 | 之前 | 结束 | 增量 | 判定 |'
+    add '| --- | --- | --- | --- | --- |'
     for _, type_name in ipairs(sorted_types(report.delta)) do
         local d = report.delta[type_name]
         local cls = Leak.classify(type_name)
@@ -531,49 +534,49 @@ function Report.markdown(rt, load_ok, exit_code)
                 type_name, d.before, d.after, d.delta, verdict))
         end
     end
-    add('')
+    add ''
     if report.leak_count > 0 then
-        add('### 未销毁句柄')
-        add('')
-        add('| 类型 | 句柄 | 创建位置 | Lua 已回收 |')
-        add('| --- | --- | --- | --- |')
+        add '### 未销毁句柄'
+        add ''
+        add '| 类型 | 句柄 | 创建位置 | Lua 已回收 |'
+        add '| --- | --- | --- | --- |'
         for _, rec in ipairs(report.leaks) do
             add(string.format('| %s | %#x | %s | %s |', rec.type, rec.id,
                 md_escape(rec.site or '?'), rec.collected and '是' or '否'))
         end
-        add('')
+        add ''
     end
     local synthetic_list_md, synthetic_total_md = ctx.api:synthetic_list(nil, true)
     if synthetic_total_md > 0 then
-        add('### 自动占位对象')
-        add('')
+        add '### 自动占位对象'
+        add ''
         add(('未实现 native 按返回类型自动生成了 %d 个对象（默认不计入泄漏；`--count-synthetic` 可计入）。')
             :format(report.synthetic_count or 0))
-        add('')
-        add('| native | 返回类型 | 调用次数 | 生成对象数 | 首次调用位置 |')
-        add('| --- | --- | ---: | ---: | --- |')
+        add ''
+        add '| native | 返回类型 | 调用次数 | 生成对象数 | 首次调用位置 |'
+        add '| --- | --- | ---: | ---: | --- |'
         for _, stat in ipairs(synthetic_list_md) do
             add(string.format('| `%s.%s` | %s | %d | %d | %s |',
                 md_escape(stat.module), md_escape(stat.name), md_escape(stat.type),
                 stat.calls, stat.created, md_escape(stat.site or '?')))
         end
-        add('')
+        add ''
     end
     if #report.samples > 0 then
-        add('## 采样趋势')
-        add('')
-        add('| 虚拟时间 | 瞬时句柄总数 |')
-        add('| --- | --- |')
+        add '## 采样趋势'
+        add ''
+        add '| 虚拟时间 | 瞬时句柄总数 |'
+        add '| --- | --- |'
         for _, s in ipairs(report.samples) do
             add(string.format('| %.2fs | %d |', s.time, s.total))
         end
-        add('')
+        add ''
     end
-    add('## 结论')
-    add('')
-    add('```')
+    add '## 结论'
+    add ''
+    add '```'
     add(ctx.leak:summary(report))
-    add('```')
+    add '```'
     return table.concat(lines, '\n')
 end
 

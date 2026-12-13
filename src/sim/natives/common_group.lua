@@ -137,7 +137,7 @@ function R.install(ctx, api)
         state.list = {}
         state.set = {}
         local fn = boolexpr_fn(ctx, callback, where)
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             if rec.state.alive ~= false then
                 if call_filter(ctx, fn, unit, where) then
                     group_add(state, unit, rec.id)
@@ -151,7 +151,7 @@ function R.install(ctx, api)
         state.list = {}
         state.set = {}
         local fn = boolexpr_fn(ctx, callback, where)
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             if rec.state.alive ~= false and (not predicate or predicate(rec.state)) then
                 if call_filter(ctx, fn, unit, where) then
                     group_add(state, unit, rec.id)
@@ -177,7 +177,7 @@ function R.install(ctx, api)
         local state = group_state(ctx, group, 'GroupEnumUnitsInRangeCounted')
         state.list, state.set = {}, {}
         local fn = boolexpr_fn(ctx, filter, 'GroupEnumUnitsInRangeCounted')
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local s = rec.state
             local dx, dy = s.x - H.real(x, 'x'), s.y - H.real(y, 'y')
             if dx * dx + dy * dy <= H.real(radius, 'radius') ^ 2 and call_filter(ctx, fn, unit, 'GroupEnumUnitsInRangeCounted') then
@@ -202,7 +202,7 @@ function R.install(ctx, api)
         local state = group_state(ctx, group, 'GroupEnumUnitsInRectCounted')
         state.list, state.set = {}, {}
         local fn = boolexpr_fn(ctx, filter, 'GroupEnumUnitsInRectCounted')
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local s = rec.state
             if s.x >= rs.minx and s.x <= rs.maxx and s.y >= rs.miny and s.y <= rs.maxy
                 and call_filter(ctx, fn, unit, 'GroupEnumUnitsInRectCounted') then
@@ -229,7 +229,7 @@ function R.install(ctx, api)
         local state = group_state(ctx, group, 'GroupEnumUnitsOfTypeCounted')
         state.list, state.set = {}, {}
         local fn = boolexpr_fn(ctx, filter, 'GroupEnumUnitsOfTypeCounted')
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             if rec.state.type_id == tid and call_filter(ctx, fn, unit, 'GroupEnumUnitsOfTypeCounted') then
                 group_add(state, unit, rec.id)
                 if #state.list >= limit then break end
@@ -301,8 +301,10 @@ function R.install(ctx, api)
     -------------------------------------------------------------------
     local function new_rect(minx, miny, maxx, maxy)
         return ctx.handle:create('rect', {
-            minx = minx + 0.0, miny = miny + 0.0,
-            maxx = maxx + 0.0, maxy = maxy + 0.0,
+            minx = minx + 0.0,
+            miny = miny + 0.0,
+            maxx = maxx + 0.0,
+            maxy = maxy + 0.0,
         })
     end
     common.Rect = function(_, minx, miny, maxx, maxy)
@@ -372,8 +374,10 @@ function R.install(ctx, api)
         local rs = H.state(ctx, region, 'region', 'RegionAddRect')
         local rect_state = H.state(ctx, rect, 'rect', 'RegionAddRect')
         rs.rects[#rs.rects + 1] = {
-            minx = rect_state.minx, miny = rect_state.miny,
-            maxx = rect_state.maxx, maxy = rect_state.maxy,
+            minx = rect_state.minx,
+            miny = rect_state.miny,
+            maxx = rect_state.maxx,
+            maxy = rect_state.maxy,
         }
     end
     common.RegionClearRect = function(_, region, rect)

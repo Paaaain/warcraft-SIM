@@ -29,7 +29,10 @@ local function fourcc_string(value)
         local printable = true
         for i = 1, 4 do
             local b = s:byte(i)
-            if b < 32 or b > 126 then printable = false break end
+            if b < 32 or b > 126 then
+                printable = false
+                break
+            end
         end
         if printable then return s end
     end
@@ -65,15 +68,15 @@ function R.install(ctx, api)
     -------------------------------------------------------------------
     -- 常量表（从 jass.common 常量里反查名字，避免硬编码 magic number）
     -------------------------------------------------------------------
-    local US, UT, IT = {}, {}, {}   -- unitstate / unittype / itemtype
+    local US, UT, IT = {}, {}, {} -- unitstate / unittype / itemtype
     for name, value in pairs(C) do
         if type(value) == 'number' then
             local key = tostring(name)
-            local s = key:match('^UNIT_STATE_(.+)$')
+            local s = key:match '^UNIT_STATE_(.+)$'
             if s then US[s] = value end
-            local t = key:match('^UNIT_TYPE_(.+)$')
+            local t = key:match '^UNIT_TYPE_(.+)$'
             if t then UT[t] = value end
-            local i = key:match('^ITEM_TYPE_(.+)$')
+            local i = key:match '^ITEM_TYPE_(.+)$'
             if i then IT[i] = value end
         end
     end
@@ -153,14 +156,28 @@ function R.install(ctx, api)
 
     -- 常见 unittype 常量对应到注册元信息里的布尔字段
     local UT_FIELD = {
-        STRUCTURE = 'structure', MECHANICAL = 'mechanical', PEON = 'peon',
-        SAPPER = 'sapper', ANCIENT = 'ancient', TAUREN = 'tauren',
-        TOWNHALL = 'townhall', SUMMONED = 'summoned', UNDEAD = 'undead',
-        STUNNED = 'stunned', SNARED = 'snared', POISONED = 'poisoned',
-        POLYMORPHED = 'polymorphed', ETHEREAL = 'ethereal', MAGIC_IMMUNE = 'magic_immune',
-        RESISTANT = 'resistant', GIANT = 'giant', PLAGUED = 'plagued',
-        ATTACKS_FLYING = 'attacks_flying', ATTACKS_GROUND = 'attacks_ground',
-        MELEE_ATTACKER = 'melee_attacker', RANGED_ATTACKER = 'ranged_attacker',
+        STRUCTURE       = 'structure',
+        MECHANICAL      = 'mechanical',
+        PEON            = 'peon',
+        SAPPER          = 'sapper',
+        ANCIENT         = 'ancient',
+        TAUREN          = 'tauren',
+        TOWNHALL        = 'townhall',
+        SUMMONED        = 'summoned',
+        UNDEAD          = 'undead',
+        STUNNED         = 'stunned',
+        SNARED          = 'snared',
+        POISONED        = 'poisoned',
+        POLYMORPHED     = 'polymorphed',
+        ETHEREAL        = 'ethereal',
+        MAGIC_IMMUNE    = 'magic_immune',
+        RESISTANT       = 'resistant',
+        GIANT           = 'giant',
+        PLAGUED         = 'plagued',
+        ATTACKS_FLYING  = 'attacks_flying',
+        ATTACKS_GROUND  = 'attacks_ground',
+        MELEE_ATTACKER  = 'melee_attacker',
+        RANGED_ATTACKER = 'ranged_attacker',
     }
     local UT_FIELD_ID = {}
     for name, field in pairs(UT_FIELD) do
@@ -655,7 +672,7 @@ function R.install(ctx, api)
 
     reg('KillUnit', function(_, unit)
         unit_st(unit, 'KillUnit')
-        kill_unit(unit, nil)   -- KillUnit 只让单位死亡，句柄仍然有效（要 RemoveUnit 才销毁）
+        kill_unit(unit, nil) -- KillUnit 只让单位死亡，句柄仍然有效（要 RemoveUnit 才销毁）
     end)
 
     -- =================================================================
@@ -737,7 +754,7 @@ function R.install(ctx, api)
     reg('SetUnitFlyHeight', function(_, unit, height, rate)
         local ust = unit_st(unit, 'SetUnitFlyHeight')
         ust.fly_height = H.real(height, 'SetUnitFlyHeight')
-        ust.fly_rate = H.real(rate, 'SetUnitFlyHeight')   -- 真实魔兽按速率渐变，这里立即到位
+        ust.fly_rate = H.real(rate, 'SetUnitFlyHeight') -- 真实魔兽按速率渐变，这里立即到位
     end)
 
     reg('GetUnitDefaultFlyHeight', function(_, unit)
@@ -1094,7 +1111,7 @@ function R.install(ctx, api)
     -- 伤害
     -- =================================================================
     reg('UnitDamageTarget', function(_, source, target, amount, attack, ranged,
-        attack_type, damage_type, weapon_type)
+                                     attack_type, damage_type, weapon_type)
         local src = H.opt_handle(ctx, source, 'unit', 'UnitDamageTarget')
         local state, widget_type = widget_state(target, 'UnitDamageTarget')
         local value = H.real(amount, 'UnitDamageTarget')
@@ -1104,11 +1121,11 @@ function R.install(ctx, api)
         elseif widget_type == 'destructable' then
             return damage_destructable(target, value)
         end
-        return false   -- 物品不能被伤害
+        return false -- 物品不能被伤害
     end)
 
     reg('UnitDamagePoint', function(_, source, delay, radius, x, y, amount, attack, ranged,
-        attack_type, damage_type, weapon_type)
+                                    attack_type, damage_type, weapon_type)
         local src = H.opt_handle(ctx, source, 'unit', 'UnitDamagePoint')
         local wait = math.max(0.0, H.real(delay, 'UnitDamagePoint'))
         local r = math.max(0.0, H.real(radius, 'UnitDamagePoint'))
@@ -1119,7 +1136,7 @@ function R.install(ctx, api)
                 local rec = ctx.handle:rec_of(src)
                 if not rec or rec.destroyed then src = nil end
             end
-            for unit, rec in ctx.handle:iter_alive('unit') do
+            for unit, rec in ctx.handle:iter_alive 'unit' do
                 local ust = rec.state
                 if ust.alive ~= false and unit ~= src then
                     if distance_sq(ust.x, ust.y, px, py) <= r * r then
@@ -1257,7 +1274,7 @@ function R.install(ctx, api)
     -- Buff（只模拟计时生命 buff；其它 buff 需要对象数据，暂不产生）
     -- =================================================================
     local function buff_matches(buff, remove_positive, remove_negative, magic, physical,
-        timed_life, aura, auto_dispel)
+                                timed_life, aura, auto_dispel)
         if buff.timed_life then return timed_life == true end
         if buff.positive then
             if not remove_positive then return false end
@@ -1294,7 +1311,7 @@ function R.install(ctx, api)
     end)
 
     reg('UnitRemoveBuffsEx', function(_, unit, remove_positive, remove_negative, magic,
-        physical, timed_life, aura, auto_dispel)
+                                      physical, timed_life, aura, auto_dispel)
         local ust = unit_st(unit, 'UnitRemoveBuffsEx')
         local positive = H.boolean(remove_positive, 'UnitRemoveBuffsEx')
         local negative = H.boolean(remove_negative, 'UnitRemoveBuffsEx')
@@ -1306,7 +1323,7 @@ function R.install(ctx, api)
         local kept = {}
         for _, buff in ipairs(ust.buffs or {}) do
             if not buff_matches(buff, positive, negative, want_magic, want_physical,
-                want_timed, want_aura, want_auto) then
+                    want_timed, want_aura, want_auto) then
                 kept[#kept + 1] = buff
             end
         end
@@ -1314,7 +1331,7 @@ function R.install(ctx, api)
     end)
 
     reg('UnitCountBuffsEx', function(_, unit, remove_positive, remove_negative, magic,
-        physical, timed_life, aura, auto_dispel)
+                                     physical, timed_life, aura, auto_dispel)
         local ust = unit_st(unit, 'UnitCountBuffsEx')
         local positive = H.boolean(remove_positive, 'UnitCountBuffsEx')
         local negative = H.boolean(remove_negative, 'UnitCountBuffsEx')
@@ -1330,7 +1347,7 @@ function R.install(ctx, api)
     end)
 
     reg('UnitHasBuffsEx', function(_, unit, remove_positive, remove_negative, magic,
-        physical, timed_life, aura, auto_dispel)
+                                   physical, timed_life, aura, auto_dispel)
         local ust = unit_st(unit, 'UnitHasBuffsEx')
         local positive = H.boolean(remove_positive, 'UnitHasBuffsEx')
         local negative = H.boolean(remove_negative, 'UnitHasBuffsEx')
@@ -1434,13 +1451,13 @@ function R.install(ctx, api)
     reg('IsUnitInTransport', function(_, unit, transport)
         unit_st(unit, 'IsUnitInTransport')
         H.opt_handle(ctx, transport, 'unit', 'IsUnitInTransport')
-        return false   -- 不模拟运输单位
+        return false -- 不模拟运输单位
     end)
 
     reg('IsUnitInvisible', function(_, unit, player)
         unit_st(unit, 'IsUnitInvisible')
         H.opt_handle(ctx, player, 'player', 'IsUnitInvisible')
-        return false   -- 不模拟隐形/反隐
+        return false -- 不模拟隐形/反隐
     end)
 
     reg('IsUnitSelected', function(_, unit, player)
@@ -1635,7 +1652,7 @@ function R.install(ctx, api)
         local state, widget_type = widget_state(widget, 'GetWidgetLife')
         if widget_type == 'unit' then return state.hp or 0.0 end
         if widget_type == 'destructable' then return state.life or 0.0 end
-        return 0.0   -- 物品没有生命值（真实魔兽同样返回 0）
+        return 0.0 -- 物品没有生命值（真实魔兽同样返回 0）
     end)
 
     reg('SetWidgetLife', function(_, widget, life)
@@ -1668,7 +1685,9 @@ function R.install(ctx, api)
     local function new_item_state(item_id, x, y)
         return {
             type_id = item_id,
-            x = x + 0.0, y = y + 0.0, z = 0.0,
+            x = x + 0.0,
+            y = y + 0.0,
+            z = 0.0,
             charges = 1,
             level = 0,
             user_data = 0,
@@ -1956,8 +1975,10 @@ function R.install(ctx, api)
         local ok = item_use(unit, item, 'UnitUseItemPoint')
         if ok then
             local ist = item_state_of(item)
-            if ist then ist.last_use_x, ist.last_use_y = H.real(x, 'UnitUseItemPoint'),
-                H.real(y, 'UnitUseItemPoint') end
+            if ist then
+                ist.last_use_x, ist.last_use_y = H.real(x, 'UnitUseItemPoint'),
+                    H.real(y, 'UnitUseItemPoint')
+            end
         end
         return ok
     end)
@@ -1977,7 +1998,7 @@ function R.install(ctx, api)
         local fn = boolexpr_fn(filter, 'EnumItemsInRect')
         local act = H.code(ctx, action, 'EnumItemsInRect')
         local list = {}
-        for item, rec in ctx.handle:iter_alive('item') do
+        for item, rec in ctx.handle:iter_alive 'item' do
             local state = rec.state
             if state.x >= rs.minx and state.x <= rs.maxx
                 and state.y >= rs.miny and state.y <= rs.maxy then
@@ -1998,7 +2019,9 @@ function R.install(ctx, api)
         local life = dead and 0.0 or 100.0
         return {
             type_id = type_id,
-            x = x + 0.0, y = y + 0.0, z = (z or 0.0) + 0.0,
+            x = x + 0.0,
+            y = y + 0.0,
+            z = (z or 0.0) + 0.0,
             facing = wrap_facing(facing + 0.0),
             scale = (scale or 1.0) + 0.0,
             variation = variation or 0,
@@ -2156,7 +2179,7 @@ function R.install(ctx, api)
         local fn = boolexpr_fn(filter, 'EnumDestructablesInRect')
         local act = H.code(ctx, action, 'EnumDestructablesInRect')
         local list = {}
-        for d, rec in ctx.handle:iter_alive('destructable') do
+        for d, rec in ctx.handle:iter_alive 'destructable' do
             local state = rec.state
             if state.x >= rs.minx and state.x <= rs.maxx
                 and state.y >= rs.miny and state.y <= rs.maxy then

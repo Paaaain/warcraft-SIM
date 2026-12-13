@@ -16,7 +16,7 @@ API.__index = API
 
 local function strip_nullable(t)
     t = t:gsub('%?$', '')
-    local first = t:match('^([^|]+)')
+    local first = t:match '^([^|]+)'
     return first or t
 end
 
@@ -24,17 +24,17 @@ API.strip_nullable = strip_nullable
 
 function API.new(ctx, db)
     local self = setmetatable({
-        ctx = ctx,
-        db = db,
-        modules = {},          -- module -> table
-        impls = {},            -- module -> name -> fn
-        stub_stats = {},       -- "module.name" -> {count, site, time}
-        call_counts = {},
-        calls = 0,
-        impl_calls = 0,
-        stub_calls = 0,
-        synthetic_cache = {},  -- "module.name#index" -> 自动占位对象
-        synthetic_stats = {},  -- "module.name#index" -> {module,name,type,calls,created,site,object}
+        ctx             = ctx,
+        db              = db,
+        modules         = {}, -- module -> table
+        impls           = {}, -- module -> name -> fn
+        stub_stats      = {}, -- "module.name" -> {count, site, time}
+        call_counts     = {},
+        calls           = 0,
+        impl_calls      = 0,
+        stub_calls      = 0,
+        synthetic_cache = {}, -- "module.name#index" -> 自动占位对象
+        synthetic_stats = {}, -- "module.name#index" -> {module,name,type,calls,created,site,object}
     }, API)
 
     for mod_name, mod in pairs(db.modules) do
@@ -231,7 +231,7 @@ function API:build_aliases()
     if not dbmod then return end
     local added = {}
     for fname, sig in pairs(dbmod.functions) do
-        local short = fname:match('^Dz(.+)$')
+        local short = fname:match '^Dz(.+)$'
         if short and japi[short] == nil then
             japi[short] = self:make_wrapper('jass.japi', short, sig)
             local impl = self:impl_of('jass.japi', fname)
@@ -256,23 +256,23 @@ function API:register_japi(definition)
     local count = 0
     local text = tostring(definition or '')
     -- 支持一行或多行 native 声明
-    for line in text:gmatch('[^\r\n]+') do
-        local name, takes, returns = line:match(
-            '^%s*constant%s+native%s+([%w_]+)%s+takes%s+([%w_%s_,]+)%s+returns%s+([%w_%s_]+)%s*$')
+    for line in text:gmatch '[^\r\n]+' do
+        local name, takes, returns = line:match
+            '^%s*constant%s+native%s+([%w_]+)%s+takes%s+([%w_%s_,]+)%s+returns%s+([%w_%s_]+)%s*$'
         if not name then
-            name, takes, returns = line:match(
-                '^%s*native%s+([%w_]+)%s+takes%s+([%w_%s_,]+)%s+returns%s+([%w_%s_]+)%s*$')
+            name, takes, returns = line:match
+                '^%s*native%s+([%w_]+)%s+takes%s+([%w_%s_,]+)%s+returns%s+([%w_%s_]+)%s*$'
         end
         if not name then
             -- 也接受 `返回类型 名称(参数类型...)` 这种简化写法
-            local ret, fname, arglist = line:match('^%s*([%w_]+)[%s%*]+([%w_]+)%s*%((.*)%)%s*$')
+            local ret, fname, arglist = line:match '^%s*([%w_]+)[%s%*]+([%w_]+)%s*%((.*)%)%s*$'
             if ret and fname then
                 name, returns, takes = fname, ret, arglist
             end
         end
         if name then
             local params = {}
-            for ptype in tostring(takes or ''):gmatch('[^,%s]+') do
+            for ptype in tostring(takes or ''):gmatch '[^,%s]+' do
                 if ptype ~= 'nothing' then
                     params[#params + 1] = { name = 'arg' .. (#params + 1), type = ptype }
                 end
@@ -280,7 +280,7 @@ function API:register_japi(definition)
             local rets = {}
             local rtype = U.trim(tostring(returns or ''))
             if rtype ~= '' and rtype ~= 'nothing' then
-                for rt in rtype:gmatch('[^,%s]+') do rets[#rets + 1] = rt end
+                for rt in rtype:gmatch '[^,%s]+' do rets[#rets + 1] = rt end
             end
             local sig = { params = params, returns = rets }
             local wrapper = self:make_wrapper('jass.japi', name, sig)
@@ -344,5 +344,3 @@ function API:stub_list(limit, sort_by_count)
 end
 
 return API
-
-

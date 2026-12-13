@@ -1,10 +1,10 @@
 -- sim/util.lua — 通用工具函数（不依赖模拟器状态）
-local U = {}
+local U                                   = {}
 
-local sbyte, schar = string.byte, string.char
+local sbyte, schar                        = string.byte, string.char
 local sformat, sgsub, sfind, smatch, ssub = string.format, string.gsub, string.find, string.match, string.sub
-local tconcat, tsort = table.concat, table.sort
-local floor = math.floor
+local tconcat, tsort                      = table.concat, table.sort
+local floor                               = math.floor
 
 function U.trim(s)
     return (sgsub(sgsub(tostring(s), '^%s+', ''), '%s+$', ''))
@@ -15,7 +15,7 @@ function U.startswith(s, prefix)
 end
 
 function U.endswith(s, suffix)
-    return suffix == '' or ssub(s, -#suffix) == suffix
+    return suffix == '' or ssub(s, - #suffix) == suffix
 end
 
 function U.split(s, sep)
@@ -92,8 +92,8 @@ function U.resolve(base, rel)
     base = U.normpath(base)
     local target = (rel:gsub('\\', '/'))
     local parts = {}
-    for part in base:gmatch('[^/]+') do parts[#parts + 1] = part end
-    for part in target:gmatch('[^/]+') do
+    for part in base:gmatch '[^/]+' do parts[#parts + 1] = part end
+    for part in target:gmatch '[^/]+' do
         if part == '..' then
             if #parts > 0 then parts[#parts] = nil end
         elseif part ~= '.' then
@@ -115,7 +115,7 @@ end
 function U.readfile(path)
     local f, err = io.open(path, 'rb')
     if not f then return nil, err end
-    local data = f:read('a')
+    local data = f:read 'a'
     f:close()
     return data
 end
@@ -279,5 +279,3 @@ function U.clip(s, n)
 end
 
 return U
-
-

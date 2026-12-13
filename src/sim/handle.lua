@@ -36,13 +36,13 @@ local proxy_mt = {
 function Handle.new(ctx)
     local self = setmetatable({
         ctx = ctx,
-        recs = {},                                   -- id -> rec（强引用，保存状态）
+        recs = {},                                    -- id -> rec（强引用，保存状态）
         proxies = setmetatable({}, { __mode = 'v' }), -- id -> 代理（弱引用，允许 GC）
         next_id = 0x100000,
         created_total = 0,
         destroyed_total = 0,
-        counts = {},                                 -- type -> 存活数量
-        usage = {},                                  -- 使用问题："double_destroy" / "use_after_destroy"
+        counts = {}, -- type -> 存活数量
+        usage = {},  -- 使用问题："double_destroy" / "use_after_destroy"
         usage_records = {},
         trace_handles = true,
     }, Handle)
@@ -304,4 +304,3 @@ function Handle:alive_list(opts)
 end
 
 return Handle
-

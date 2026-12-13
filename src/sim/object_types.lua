@@ -16,21 +16,56 @@ local M = {}
 -- 泄漏分类（唯一事实来源；sim/leak.lua 与 report 都从这里取）
 -----------------------------------------------------------------------------
 M.TRANSIENT = {
-    location = true, group = true, force = true, rect = true, region = true,
-    boolexpr = true, conditionfunc = true, filterfunc = true, trigger = true,
-    timer = true, timerdialog = true, dialog = true, button = true,
-    quest = true, questitem = true, defeatcondition = true, effect = true,
-    texttag = true, sound = true, lightning = true, image = true,
-    ubersplat = true, weathereffect = true, trackable = true, fogmodifier = true,
-    leaderboard = true, multiboard = true, multiboarditem = true,
-    terraindeformation = true, camerasetup = true, unitpool = true, itempool = true,
-    dzeffectgroup = true, frame = true, framehandle = true, texture = true,
-    fontstring = true, simpleframe = true, commandbutton = true,
+    location           = true,
+    group              = true,
+    force              = true,
+    rect               = true,
+    region             = true,
+    boolexpr           = true,
+    conditionfunc      = true,
+    filterfunc         = true,
+    trigger            = true,
+    timer              = true,
+    timerdialog        = true,
+    dialog             = true,
+    button             = true,
+    quest              = true,
+    questitem          = true,
+    defeatcondition    = true,
+    effect             = true,
+    texttag            = true,
+    sound              = true,
+    lightning          = true,
+    image              = true,
+    ubersplat          = true,
+    weathereffect      = true,
+    trackable          = true,
+    fogmodifier        = true,
+    leaderboard        = true,
+    multiboard         = true,
+    multiboarditem     = true,
+    terraindeformation = true,
+    camerasetup        = true,
+    unitpool           = true,
+    itempool           = true,
+    dzeffectgroup      = true,
+    frame              = true,
+    framehandle        = true,
+    texture            = true,
+    fontstring         = true,
+    simpleframe        = true,
+    commandbutton      = true,
 }
 
 M.PERSISTENT = {
-    unit = true, item = true, destructable = true, player = true,
-    ability = true, buff = true, hashtable = true, gamecache = true,
+    unit = true,
+    item = true,
+    destructable = true,
+    player = true,
+    ability = true,
+    buff = true,
+    hashtable = true,
+    gamecache = true,
 }
 
 M.OWNED = {
@@ -76,26 +111,57 @@ end
 
 local GROUP_STATE = function() return { list = {}, set = {} } end
 local TIMER_STATE = function()
-    return { timeout = 0.0, periodic = false, running = false, paused = false,
-        callback = nil, generation = 0 }
+    return {
+        timeout = 0.0,
+        periodic = false,
+        running = false,
+        paused = false,
+        callback = nil,
+        generation = 0
+    }
 end
 local TRIGGER_STATE = function()
-    return { conditions = {}, actions = {}, registrations = {}, enabled = true,
-        wait_on_sleeps = false, eval_count = 0, exec_count = 0 }
+    return {
+        conditions = {},
+        actions = {},
+        registrations = {},
+        enabled = true,
+        wait_on_sleeps = false,
+        eval_count = 0,
+        exec_count = 0
+    }
 end
 
 factory('unit', function(ctx) return ctx:create_unit(ctx:player(0), 0, 0.0, 0.0, 270.0) end)
 factory('widget', function(ctx) return ctx:create_unit(ctx:player(0), 0, 0.0, 0.0, 270.0) end)
 factory('item', function(ctx, api)
     return via_native(api, 'jass.common', 'CreateItem', 0, 0.0, 0.0)
-        or raw(ctx, 'item', { type_id = 0, x = 0.0, y = 0.0, charges = 1, level = 0,
-            alive = true, visible = true, invulnerable = false, user_data = 0 })
+        or raw(ctx, 'item', {
+            type_id = 0,
+            x = 0.0,
+            y = 0.0,
+            charges = 1,
+            level = 0,
+            alive = true,
+            visible = true,
+            invulnerable = false,
+            user_data = 0
+        })
 end)
 factory('destructable', function(ctx, api)
     return via_native(api, 'jass.common', 'CreateDestructable', 0, 0.0, 0.0, 270.0, 1.0, 0)
-        or raw(ctx, 'destructable', { type_id = 0, x = 0.0, y = 0.0, z = 0.0,
-            life = 100.0, max_life = 100.0, alive = true, invulnerable = false,
-            occluder_height = 0.0, user_data = 0 })
+        or raw(ctx, 'destructable', {
+            type_id = 0,
+            x = 0.0,
+            y = 0.0,
+            z = 0.0,
+            life = 100.0,
+            max_life = 100.0,
+            alive = true,
+            invulnerable = false,
+            occluder_height = 0.0,
+            user_data = 0
+        })
 end)
 factory('ability', function(ctx)
     return raw(ctx, 'ability', { id = 0, level = 1, permanent = false })
@@ -109,7 +175,8 @@ factory('force', function(ctx, api) return via_native(api, 'jass.common', 'Creat
 factory('trigger', function(ctx, api) return via_native(api, 'jass.common', 'CreateTrigger') or raw(ctx, 'trigger', TRIGGER_STATE()) end)
 factory('timer', function(ctx, api) return via_native(api, 'jass.common', 'CreateTimer') or raw(ctx, 'timer', TIMER_STATE()) end)
 factory('location', function(ctx, api) return via_native(api, 'jass.common', 'Location', 0.0, 0.0) or raw(ctx, 'location', { x = 0.0, y = 0.0, z = 0.0 }) end)
-factory('rect', function(ctx, api) return via_native(api, 'jass.common', 'Rect', -64.0, -64.0, 64.0, 64.0) or raw(ctx, 'rect', { minx = -64.0, miny = -64.0, maxx = 64.0, maxy = 64.0 }) end)
+factory('rect',
+    function(ctx, api) return via_native(api, 'jass.common', 'Rect', -64.0, -64.0, 64.0, 64.0) or raw(ctx, 'rect', { minx = -64.0, miny = -64.0, maxx = 64.0, maxy = 64.0 }) end)
 factory('region', function(ctx, api) return via_native(api, 'jass.common', 'CreateRegion') or raw(ctx, 'region', { rects = {}, cells = {} }) end)
 factory('boolexpr', function(ctx) return raw(ctx, 'boolexpr', { fn = function() return true end, kind = 'auto' }) end)
 factory('conditionfunc', function(ctx) return raw(ctx, 'conditionfunc', { fn = function() return true end, kind = 'condition' }) end)
@@ -136,12 +203,27 @@ factory('effect', function(ctx, api)
         or raw(ctx, 'effect', { model = '', x = 0.0, y = 0.0, z = 0.0 })
 end)
 factory('sound', function(ctx)
-    return raw(ctx, 'sound', { path = '', volume = 127, playing = false, looping = false,
-        duration = 0.0, channel = 0, pitch = 1.0 })
+    return raw(ctx, 'sound', {
+        path = '',
+        volume = 127,
+        playing = false,
+        looping = false,
+        duration = 0.0,
+        channel = 0,
+        pitch = 1.0
+    })
 end)
 factory('image', function(ctx)
-    return raw(ctx, 'image', { path = '', x = 0.0, y = 0.0, z = 0.0,
-        width = 0.0, height = 0.0, visible = true, color = nil })
+    return raw(ctx, 'image', {
+        path = '',
+        x = 0.0,
+        y = 0.0,
+        z = 0.0,
+        width = 0.0,
+        height = 0.0,
+        visible = true,
+        color = nil
+    })
 end)
 factory('ubersplat', function(ctx, api)
     return via_native(api, 'jass.common', 'CreateUbersplat', 0.0, 0.0, '', 255, 255, 255, 255, false, false)

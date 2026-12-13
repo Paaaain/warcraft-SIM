@@ -64,9 +64,9 @@ function Leak:start_sampling(interval)
 end
 
 function Leak:heap_kb()
-    collectgarbage('collect')
-    collectgarbage('collect')
-    return collectgarbage('count')
+    collectgarbage 'collect'
+    collectgarbage 'collect'
+    return collectgarbage 'count'
 end
 
 --- 生成快照（含存活 id 集合，用于精确判断“baseline 之后创建”的句柄）
@@ -137,8 +137,8 @@ function Leak:build(before, after, opts)
         leak_by_type = {},
         world = {},
         world_by_type = {},
-        preexisting = {},       -- baseline 前就“Lua 已回收但未销毁”的句柄（单独提示）
-        synthetic = {},         -- 未实现 native 自动生成的占位对象（默认不计泄漏）
+        preexisting = {}, -- baseline 前就“Lua 已回收但未销毁”的句柄（单独提示）
+        synthetic = {},   -- 未实现 native 自动生成的占位对象（默认不计泄漏）
         synthetic_by_type = {},
         synthetic_count = 0,
         other = {},
@@ -285,5 +285,3 @@ function Leak:assert_no_leak(report, opts)
 end
 
 return Leak
-
-

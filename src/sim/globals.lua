@@ -22,7 +22,8 @@ local MANUAL_MODULES = {
     'ffi', 'libxl', 'yasio', 'network', 'lpeglabel', 'debugger', 'snapshot',
 }
 
-local function make_loader(ctx)    local loaded = ctx.imports
+local function make_loader(ctx)
+    local loaded = ctx.imports
 
     local function pick_base()
         return rawget(_G, 'PATH') or ctx.cfg.path or '.'
@@ -34,7 +35,7 @@ local function make_loader(ctx)    local loaded = ctx.imports
         -- 中文路径兜底：io.open 读入后 load
         local f = io.open(path, 'rb')
         if not f then return nil, err end
-        local src = f:read('a')
+        local src = f:read 'a'
         f:close()
         local chunk2, err2 = load(src, '@' .. path:gsub('\\', '/'), 't')
         if chunk2 then return chunk2 end
@@ -72,7 +73,7 @@ local function make_loader(ctx)    local loaded = ctx.imports
         if type(name) ~= 'string' or name == '' then
             error('import: 模块名必须是字符串', 2)
         end
-        local dots = name:match('^(%.*)') or ''
+        local dots = name:match '^(%.*)' or ''
         if dots == '' then
             local ok, result = pcall(require, name)
             if ok then return result end
@@ -165,14 +166,14 @@ function G.install(ctx, api)
     local modules = api.modules
     ctx.api = api
 
-    local extra = require('sim.modules').install(ctx, api)
+    local extra = require 'sim.modules'.install(ctx, api)
     for mod_name, instance in pairs(extra) do
         modules[mod_name] = instance
         package.preload[mod_name] = function() return instance end
         package.loaded[mod_name] = instance
     end
 
-    for _, mod_name in ipairs({ 'jass.common', 'jass.code', 'jass.ai', 'jass.japi' }) do
+    for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.ai', 'jass.japi' } do
         if modules[mod_name] then
             package.preload[mod_name] = function() return modules[mod_name] end
             package.loaded[mod_name] = modules[mod_name]
@@ -201,7 +202,7 @@ function G.install(ctx, api)
     -- 函数也挂到全局：JASS 转 Lua 的脚本、以及习惯直接写 CreateUnit(...) 的地图代码
     -- 依赖这一点（真实平台同样暴露了大量全局 JASS 函数/常量）。
     local installed_functions = 0
-    for _, mod_name in ipairs({ 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' }) do
+    for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' } do
         local m = modules[mod_name]
         if m then
             for fname in pairs(db_functions_for(api, mod_name)) do
@@ -226,7 +227,7 @@ function G.install(ctx, api)
     -- 兼容模式（LuaJIT / Lua 5.1 地图脚本）
     ---------------------------------------------------------------------
     if cfg.compat then
-        local added = require('sim.compat').install(ctx, set_global)
+        local added = require 'sim.compat'.install(ctx, set_global)
         ctx.compat_globals = added
     end
 

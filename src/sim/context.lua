@@ -27,17 +27,17 @@ function Ctx.new(opts)
     local self = setmetatable({
         cfg = opts,
         simRoot = opts.sim_root or '.',
-        db = nil, -- 由 runtime 注入
+        db = nil,          -- 由 runtime 注入
         rng = U.rng(opts.seed),
-        players = {},          -- index -> 玩家句柄
-        player_by_id = {},     -- index -> 状态
-        unit_types = {},       -- 单位类型 id -> 元信息
-        messages = {},         -- DisplayTextToPlayer / BJDebugMsg 等
-        logs = {},             -- jass.log
-        output = {},           -- print
-        imports = {},          -- import 缓存：绝对路径 -> 模块
-        event_index = {},      -- family -> eventid -> registration list
-        region_index = {},     -- 区域 id -> registration list
+        players = {},      -- index -> 玩家句柄
+        player_by_id = {}, -- index -> 状态
+        unit_types = {},   -- 单位类型 id -> 元信息
+        messages = {},     -- DisplayTextToPlayer / BJDebugMsg 等
+        logs = {},         -- jass.log
+        output = {},       -- print
+        imports = {},      -- import 缓存：绝对路径 -> 模块
+        event_index = {},  -- family -> eventid -> registration list
+        region_index = {}, -- 区域 id -> registration list
         callback_stack = {},
         current_origin = nil,
         current_event = nil,
@@ -170,7 +170,7 @@ end
 -- 单位遍历
 -----------------------------------------------------------------------------
 function Ctx:iter_units()
-    return self.handle:iter_alive('unit')
+    return self.handle:iter_alive 'unit'
 end
 
 function Ctx:unit_count()
@@ -179,7 +179,7 @@ end
 
 function Ctx:iter_units_of_player(player_proxy)
     local owner_id = self.handle:id_of(player_proxy)
-    local iter = self.handle:iter_alive('unit')
+    local iter = self.handle:iter_alive 'unit'
     return function()
         while true do
             local unit, rec = iter()
@@ -648,7 +648,7 @@ end
 
 --- 单位位置变化时检查所有区域的进入/离开事件
 function Ctx:check_regions(unit, old_x, old_y, new_x, new_y)
-    for region, rec in self.handle:iter_alive('region') do
+    for region, rec in self.handle:iter_alive 'region' do
         local state = rec.state
         local inside_before = self:region_contains(state, old_x, old_y)
         local inside_after = self:region_contains(state, new_x, new_y)
@@ -677,7 +677,7 @@ function Ctx:fire_unit_death(unit, killer, source)
     state.hp = 0.0
     local owner = state.owner
     local data = { unit = unit, player = owner, source = source, killing_unit = killer }
-    self:fire_event('unitevent', 53, data) -- EVENT_UNIT_DEATH
+    self:fire_event('unitevent', 53, data)           -- EVENT_UNIT_DEATH
     if owner then
         self:fire_event('playerunitevent', 20, data) -- EVENT_PLAYER_UNIT_DEATH
     end
@@ -691,4 +691,3 @@ function Ctx:send_chat(player_index, text)
 end
 
 return Ctx
-

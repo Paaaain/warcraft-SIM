@@ -10,3 +10,11 @@ tests/tmp/
 Thumbs.db
 desktop.ini
 
+# 临时文件
+*.swp
+*.bak
+*.tmp
+
+# 测试文件
+*.test
+*.tests/

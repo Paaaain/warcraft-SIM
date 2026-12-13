@@ -15,51 +15,62 @@ end
 local function make_bit()
     local bit = {}
     function bit.tobit(x) return i32(math.tointeger(x) or math.floor(x)) end
+
     function bit.tohex(x, n)
         n = n or 8
         if n < 0 then return string.format('%08x', u32(x)):sub(1, -n) end
         return string.format('%08x', u32(x)):sub(1, math.min(n, 8))
     end
+
     function bit.bnot(x) return i32(~u32(x)) end
+
     function bit.band(a, b, ...)
         local r = u32(a) & u32(b)
         local args = { ... }
         for _, v in ipairs(args) do r = r & u32(v) end
         return i32(r)
     end
+
     function bit.bor(a, b, ...)
         local r = u32(a) | u32(b)
         local args = { ... }
         for _, v in ipairs(args) do r = r | u32(v) end
         return i32(r)
     end
+
     function bit.bxor(a, b, ...)
         local r = u32(a) ~ u32(b)
         local args = { ... }
         for _, v in ipairs(args) do r = r ~ u32(v) end
         return i32(r)
     end
+
     local function check(n) return math.tointeger(n) % 32 end
     function bit.lshift(x, n) return i32(u32(x) << check(n)) end
+
     function bit.rshift(x, n) return i32(u32(x) >> check(n)) end
+
     function bit.arshift(x, n)
         n = check(n)
         local v = i32(x)
         if v >= 0 then return i32(u32(v) >> n) end
         return i32((u32(v) >> n) | (0xFFFFFFFF << (32 - n)) & 0xFFFFFFFF)
     end
+
     function bit.rol(x, n)
         n = check(n)
         local v = u32(x)
         if n == 0 then return i32(v) end
         return i32((v << n) | (v >> (32 - n)))
     end
+
     function bit.ror(x, n)
         n = check(n)
         local v = u32(x)
         if n == 0 then return i32(v) end
         return i32((v >> n) | (v << (32 - n)))
     end
+
     function bit.bswap(x)
         local v = u32(x)
         local b1 = (v >> 24) & 0xFF
@@ -68,6 +79,7 @@ local function make_bit()
         local b4 = v & 0xFF
         return i32((b4 << 24) | (b3 << 16) | (b2 << 8) | b1)
     end
+
     return bit
 end
 

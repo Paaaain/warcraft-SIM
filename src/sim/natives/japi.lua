@@ -168,12 +168,15 @@ local FRAME_CHILD_LAYOUT = {
     },
     SLIDER = {
         { 'BACKDROP' }, { 'BACKDROP' },
-        { 'BUTTON', children = { { 'BACKDROP' }, { 'BACKDROP' }, { 'HIGHLIGHT' } } },
+        { 'BUTTON',  children = { { 'BACKDROP' }, { 'BACKDROP' }, { 'HIGHLIGHT' } } },
     },
     EDITBOX = {
-        { 'FRAME', children = {
-            { 'TEXT' }, { 'TEXT' }, { 'HIGHLIGHT' }, { 'TEXT' }, { 'HIGHLIGHT' },
-        } },
+        {
+            'FRAME',
+            children = {
+                { 'TEXT' }, { 'TEXT' }, { 'HIGHLIGHT' }, { 'TEXT' }, { 'HIGHLIGHT' },
+            }
+        },
         { 'TEXT' }, { 'HIGHLIGHT' }, { 'TEXT' },
     },
 }
@@ -244,44 +247,50 @@ local function install_frames(ctx, api, S, impls)
         opts = opts or {}
         kind = tostring(kind or 'FRAME'):upper()
         local st = {
-            kind = kind,
-            name = (name ~= nil and tostring(name) ~= '') and tostring(name) or nil,
-            id = tonumber(id) and (math.tointeger(tonumber(id)) or tonumber(id)) or 0,
-            parent = nil,
-            children = {},
-            named_keys = {},
-            visible = opts.visible == true,
-            enabled = true,
-            focused = false,
-            checked = false,
-            alpha = 255,
-            text = '',
-            texture = '',
-            text_color = 0xFFFFFFFF,
-            vertex_color = 0xFFFFFFFF,
-            width = 0.0,
-            height = 0.0,
-            scale = 1.0,
-            points = {},
-            scripts = {},
-            value = 0.0,
-            min_value = 0.0,
-            max_value = 100.0,
-            step_value = 1.0,
+            kind            = kind,
+            name            = (name ~= nil and tostring(name) ~= '') and tostring(name) or nil,
+            id              = tonumber(id) and (math.tointeger(tonumber(id)) or tonumber(id)) or 0,
+            parent          = nil,
+            children        = {},
+            named_keys      = {},
+            visible         = opts.visible == true,
+            enabled         = true,
+            focused         = false,
+            checked         = false,
+            alpha           = 255,
+            text            = '',
+            texture         = '',
+            text_color      = 0xFFFFFFFF,
+            vertex_color    = 0xFFFFFFFF,
+            width           = 0.0,
+            height          = 0.0,
+            scale           = 1.0,
+            points          = {},
+            scripts         = {},
+            value           = 0.0,
+            min_value       = 0.0,
+            max_value       = 100.0,
+            step_value      = 1.0,
             text_size_limit = 0,
-            align = 0,
-            priority = 0,
-            level = 1,
-            font = { file = '', height = 0.0, flags = 0 },
-            model = {
-                file = '', size = 0.0, speed = 1.0,
-                x = 0.0, y = 0.0, z = 0.0, color = 0xFFFFFFFF, scale = 1.0,
+            align           = 0,
+            priority        = 0,
+            level           = 1,
+            font            = { file = '', height = 0.0, flags = 0 },
+            model           = {
+                file       = '',
+                size       = 0.0,
+                speed      = 1.0,
+                x          = 0.0,
+                y          = 0.0,
+                z          = 0.0,
+                color      = 0xFFFFFFFF,
+                scale      = 1.0,
                 animations = {},
             },
-            simple = opts.simple == true,
-            messages = {},
-            bound_widget = nil,
-            simple_parent = nil,
+            simple          = opts.simple == true,
+            messages        = {},
+            bound_widget    = nil,
+            simple_parent   = nil,
         }
         local h = handle:create('frame', st)
         if parent ~= nil and parent ~= 0 then
@@ -576,7 +585,8 @@ local function install_frames(ctx, api, S, impls)
             point = c_int(point),
             relative_frame = (relative_frame ~= nil and relative_frame ~= 0) and relative_frame or nil,
             relative_point = c_int(relative_point),
-            x = c_real(x), y = c_real(y),
+            x = c_real(x),
+            y = c_real(y),
         }
         st.point = st.points[#st.points]
     end
@@ -1361,7 +1371,7 @@ local function install_input(ctx, api, S, impls)
     local function unit_under_mouse()
         local best, best_d2 = nil, 128.0 * 128.0
         local x, y = num_real(input.terrain_x), num_real(input.terrain_y)
-        for unit, rec in ctx.handle:iter_alive('unit') do
+        for unit, rec in ctx.handle:iter_alive 'unit' do
             local st = rec.state
             local dx = (st.x or 0.0) - x
             local dy = (st.y or 0.0) - y
@@ -1634,10 +1644,10 @@ local function install_sync(ctx, api, S, impls)
             log_once('sync_stored', '[japi] SyncStored*: 本地没有网络同步，忽略（gamecache 数值仍在本地）')
         end
     end
-    impls.SyncStoredInteger = sync_stored('integer')
-    impls.SyncStoredReal = sync_stored('real')
-    impls.SyncStoredBoolean = sync_stored('boolean')
-    impls.SyncStoredString = sync_stored('string')
+    impls.SyncStoredInteger = sync_stored 'integer'
+    impls.SyncStoredReal = sync_stored 'real'
+    impls.SyncStoredBoolean = sync_stored 'boolean'
+    impls.SyncStoredString = sync_stored 'string'
 end
 
 -------------------------------------------------------------------------------
@@ -1676,7 +1686,9 @@ local function install_doodad(ctx, api, S, impls)
         local st = {
             type_id = num_int(type_id),
             variation = num_int(variation),
-            x = num_real(x), y = num_real(y), z = num_real(z),
+            x = num_real(x),
+            y = num_real(y),
+            z = num_real(z),
             rotation = num_real(rotation),
             scale = (scale ~= nil) and num_real(scale) or 1.0,
             visible = true,
@@ -1709,7 +1721,7 @@ local function install_doodad(ctx, api, S, impls)
     end
     impls.DzGetDoodadsCount = function()
         local n = 0
-        for _ in handle:iter_alive('doodad') do n = n + 1 end
+        for _ in handle:iter_alive 'doodad' do n = n + 1 end
         return n
     end
     impls.GetDoodadCount = impls.DzGetDoodadsCount
@@ -1902,8 +1914,15 @@ local function install_effects(ctx, api, S, impls)
         local st = widget_state(value, where)
         if not st then return nil end
         st.japi_effect = st.japi_effect or {
-            x = 0.0, y = 0.0, z = 0.0, size = 1.0, color = 0xFFFFFFFF,
-            visible = true, fog_visible = true, mask_visible = true, speed = 1.0,
+            x = 0.0,
+            y = 0.0,
+            z = 0.0,
+            size = 1.0,
+            color = 0xFFFFFFFF,
+            visible = true,
+            fog_visible = true,
+            mask_visible = true,
+            speed = 1.0,
             matrix = { 1.0, 1.0, 1.0, 0.0, 0.0, 0.0 },
         }
         return st.japi_effect
@@ -2033,9 +2052,9 @@ local function install_effects(ctx, api, S, impls)
             return true
         end
     end
-    image_noop('EXBlpRect')
-    image_noop('EXBlpSector')
-    image_noop('EXBlendButtonIcon')
+    image_noop 'EXBlpRect'
+    image_noop 'EXBlpSector'
+    image_noop 'EXBlendButtonIcon'
     impls.EXDclareButtonIcon = function(_, path)
         S.button_icons = S.button_icons or {}
         S.button_icons[to_str(path)] = true
@@ -2138,7 +2157,9 @@ local function install_gameplay(ctx, api, S, impls)
     impls.EXSetUnitArrayString = function(_, type_id, index, array_index, value)
         local bag = type_bag(S.unit_type_data, type_id)
         local slot = bag.arrays[num_int(index)]
-        if not slot then slot = {}; bag.arrays[num_int(index)] = slot end
+        if not slot then
+            slot = {}; bag.arrays[num_int(index)] = slot
+        end
         slot[num_int(array_index)] = to_str(value)
         return true
     end
@@ -2239,7 +2260,9 @@ local function install_gameplay(ctx, api, S, impls)
         level = num_int(level)
         if level < 1 then level = 1 end
         local slot = st.data[level]
-        if not slot and create then slot = {}; st.data[level] = slot end
+        if not slot and create then
+            slot = {}; st.data[level] = slot
+        end
         return slot
     end
     local function ability_set(name, convert)
@@ -3024,15 +3047,20 @@ function R.install(ctx, api)
     local S = {
         logged = {},
         fallback_calls = {},
-        named = {},          -- "name" / "name#id" -> 帧句柄
-        ui = {},             -- 内建/缓存 UI 帧
-        misc = {},           -- GetMisc* 数据（宿主可写 ctx.japi.misc）
-        extra = {},          -- RequestExtra* 数据
+        named = {}, -- "name" / "name#id" -> 帧句柄
+        ui = {},    -- 内建/缓存 UI 帧
+        misc = {},  -- GetMisc* 数据（宿主可写 ctx.japi.misc）
+        extra = {}, -- RequestExtra* 数据
         input = {
-            mouse_x = 0, mouse_y = 0,
-            mouse_dx = 0, mouse_dy = 0,
-            mouse_vector_x = 0.0, mouse_vector_y = 0.0,
-            terrain_x = 0.0, terrain_y = 0.0, terrain_z = 0.0,
+            mouse_x = 0,
+            mouse_y = 0,
+            mouse_dx = 0,
+            mouse_dy = 0,
+            mouse_vector_x = 0.0,
+            mouse_vector_y = 0.0,
+            terrain_x = 0.0,
+            terrain_y = 0.0,
+            terrain_z = 0.0,
             over_ui = false,
             wheel = 0,
             key_down = {},
@@ -3041,10 +3069,14 @@ function R.install(ctx, api)
             trigger_key_player = nil,
             trigger_ui_frame = 0,
             trigger_ui_player = nil,
-            window_w = 1920, window_h = 1080,
-            client_w = 1920, client_h = 1080,
-            screen_w = 1920, screen_h = 1080,
-            window_x = 0, window_y = 0,
+            window_w = 1920,
+            window_h = 1080,
+            client_w = 1920,
+            client_h = 1080,
+            screen_w = 1920,
+            screen_h = 1080,
+            window_x = 0,
+            window_y = 0,
             active = true,
             window_mode = true,
             chat_open = false,
@@ -3084,8 +3116,8 @@ function R.install(ctx, api)
             if type(fn) == 'function' then return fn(...) end
         end
     end
-    impls.TriggerRegisterGameEvent = common_impl('TriggerRegisterGameEvent')
-    impls.TriggerRegisterPlayerEvent = common_impl('TriggerRegisterPlayerEvent')
+    impls.TriggerRegisterGameEvent = common_impl 'TriggerRegisterGameEvent'
+    impls.TriggerRegisterPlayerEvent = common_impl 'TriggerRegisterPlayerEvent'
     impls.TriggerRegisterPlayerUnitEvent = function(_, trig, player, event, filter)
         -- 平台版签名与 common.j 一致；部分脚本用 0 表示“没有过滤函数”，这里归一化成 nil
         if filter == 0 then filter = nil end
@@ -3116,7 +3148,7 @@ function R.install(ctx, api)
     for name in pairs(impls) do names[#names + 1] = name end
     for _, name in ipairs(names) do
         local fn = impls[name]
-        local short = name:match('^Dz(.+)$')
+        local short = name:match '^Dz(.+)$'
         if short and db_functions[short] and impls[short] == nil then
             impls[short] = fn
         end
