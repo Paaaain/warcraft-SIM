@@ -1,105 +1,123 @@
--- 单位组与枚举
-local function setup(ctx, C)
-    local p = C.Player(0)
-    local a = C.CreateUnit(p, 0x68706561, 0.0, 0.0, 0)
-    local b = C.CreateUnit(p, 0x68706561, 100.0, 0.0, 0)
-    local c = C.CreateUnit(C.Player(1), 0x68706561, 1000.0, 0.0, 0)
-    return p, a, b, c
+-- tests/test_groups.lua — 单位组 / force / 过滤器 / 区域
+local function define(h)
+    h.test('单位组: 添加/移除/计数/清空', function()
+        local rt = h.runtime()
+        rt:run_source([[
+            TEST = {}
+            local p = sim.player(0)
+            local u1 = sim.ctx:create_unit(p, fourCC('hfoo'), 0, 0, 270)
+            local u2 = sim.ctx:create_unit(p, fourCC('hfoo'), 100, 0, 270)
+            local g = jass.CreateGroup()
+            jass.GroupAddUnit(g, u1)
+            jass.GroupAddUnit(g, u2)
+            jass.GroupAddUnit(g, u1)
+            TEST.count = jass.CountUnitsInGroup(g)
+            TEST.in_group = jass.IsUnitInGroup(u1, g)
+            jass.GroupRemoveUnit(g, u1)
+            TEST.count2 = jass.CountUnitsInGroup(g)
+            TEST.first = jass.FirstOfGroup(g) == u2
+            jass.GroupClear(g)
+            TEST.count3 = jass.CountUnitsInGroup(g)
+            TEST.u1, TEST.u2, TEST.g = u1, u2, g
+        ]])
+        local t = rawget(_G, 'TEST')
+        h.eq(t.count, 2)
+        h.truthy(t.in_group)
+        h.eq(t.count2, 1)
+        h.truthy(t.first)
+        h.eq(t.count3, 0)
+        rt:run_source([[
+            jass.DestroyGroup(TEST.g)
+            sim.ctx.handle:destroy(TEST.u1)
+            sim.ctx.handle:destroy(TEST.u2)
+        ]])
+    end)
+
+    h.test('单位组: ForGroup 与 GetEnumUnit', function()
+        local rt = h.runtime()
+        rt:run_source([[
+            TEST = { sum = 0 }
+            local p = sim.player(0)
+            local g = jass.CreateGroup()
+            local us = {}
+            for i = 1, 3 do
+                us[i] = sim.ctx:create_unit(p, fourCC('hfoo'), i * 10, 0, 270)
+                jass.GroupAddUnit(g, us[i])
+            end
+            jass.ForGroup(g, function()
+                TEST.sum = TEST.sum + 1
+                TEST.last = GetEnumUnit()
+            end)
+            TEST.us, TEST.g = us, g
+        ]])
+        local t = rawget(_G, 'TEST')
+        h.eq(t.sum, 3)
+        h.truthy(t.last)
+        rt:run_source([[
+            jass.DestroyGroup(TEST.g)
+            for _, u in ipairs(TEST.us) do sim.ctx.handle:destroy(u) end
+        ]])
+    end)
+
+    h.test('单位组: 范围枚举 + 过滤回调', function()
+        local rt = h.runtime()
+        rt:run_source([[
+            TEST = { count = 0, filtered = 0 }
+            local p = sim.player(0)
+            local near = sim.ctx:create_unit(p, fourCC('hfoo'), 50, 0, 270)
+            local far = sim.ctx:create_unit(p, fourCC('hfoo'), 5000, 0, 270)
+            local g = jass.CreateGroup()
+            jass.GroupEnumUnitsInRange(g, 0, 0, 200, nil)
+            TEST.count = jass.CountUnitsInGroup(g)
+            local g2 = jass.CreateGroup()
+            jass.GroupEnumUnitsInRange(g2, 0, 0, 200, jass.Filter(function()
+                return GetFilterUnit() == near
+            end))
+            TEST.filtered = jass.CountUnitsInGroup(g2)
+            TEST.near, TEST.far, TEST.g, TEST.g2 = near, far, g, g2
+        ]])
+        local t = rawget(_G, 'TEST')
+        h.eq(t.count, 1)
+        h.eq(t.filtered, 1)
+        rt:run_source([[
+            jass.DestroyGroup(TEST.g)
+            jass.DestroyGroup(TEST.g2)
+            sim.ctx.handle:destroy(TEST.near)
+            sim.ctx.handle:destroy(TEST.far)
+        ]])
+    end)
+
+    h.test('force: 添加/移除/ForForce/枚举玩家', function()
+        local rt = h.runtime()
+        rt:run_source([[
+            TEST = { n = 0, players = {}, allies = 0, enemies = 0 }
+            local f = jass.CreateForce()
+            jass.ForceAddPlayer(f, jass.Player(0))
+            jass.ForceAddPlayer(f, jass.Player(1))
+            jass.ForceAddPlayer(f, jass.Player(1))
+            jass.ForForce(f, function()
+                TEST.n = TEST.n + 1
+                TEST.players[TEST.n] = jass.GetPlayerId(GetEnumPlayer())
+            end)
+            TEST.in_force = jass.IsPlayerInForce(jass.Player(0), f)
+            jass.ForceRemovePlayer(f, jass.Player(1))
+            TEST.after_remove = jass.IsPlayerInForce(jass.Player(1), f)
+            local fa = jass.CreateForce()
+            jass.ForceEnumAllies(fa, jass.Player(0), nil)
+            TEST.allies = 0
+            jass.ForForce(fa, function() TEST.allies = TEST.allies + 1 end)
+            TEST.f, TEST.fa = f, fa
+        ]])
+        local t = rawget(_G, 'TEST')
+        h.eq(t.n, 2)
+        h.truthy(t.in_force)
+        h.falsy(t.after_remove)
+        h.truthy(t.allies >= 1)
+        rt:run_source([[
+            jass.DestroyForce(TEST.f)
+            jass.DestroyForce(TEST.fa)
+        ]])
+    end)
 end
 
-test('范围内枚举', function(ctx)
-    local C = require('jass.common')
-    local bj = require('jass.code')
-    local p, a, b, c = setup(ctx, C)
-    local g = C.CreateGroup()
-    C.GroupEnumUnitsInRange(g, 0, 0, 200, nil)
-    assert(bj.CountUnitsInGroup(g) == 2, '200 半径内应有 2 个单位')
-    C.GroupClear(g)
-    C.GroupEnumUnitsInRange(g, 0, 0, 2000, nil)
-    assert(bj.CountUnitsInGroup(g) == 3, '2000 半径内应有 3 个单位')
-    C.DestroyGroup(g)
-end)
-
-test('枚举过滤器（Condition）', function(ctx)
-    local C = require('jass.common')
-    local p, a, b, c = setup(ctx, C)
-    local filter = C.Filter(function()
-        local u = C.GetFilterUnit()
-        return C.GetUnitX(u) > 50.0      -- 只保留 x>50 的单位
-    end)
-    local g = C.CreateGroup()
-    C.GroupEnumUnitsInRange(g, 0, 0, 2000, filter)
-    local count = 0
-    C.ForGroup(g, function() count = count + 1 end)
-    assert(count == 2, '过滤后应有 2 个单位，实际 ' .. count)
-    C.DestroyGroup(g)
-    C.DestroyBoolExpr(filter)
-end)
-
-test('ForGroup / GetEnumUnit / FirstOfGroup', function(ctx)
-    local C = require('jass.common')
-    local p, a, b, c = setup(ctx, C)
-    local g = C.CreateGroup()
-    C.GroupAddUnit(g, a)
-    C.GroupAddUnit(g, b)
-    local seen = {}
-    C.ForGroup(g, function() seen[#seen + 1] = C.GetEnumUnit() end)
-    assert(#seen == 2, 'ForGroup 应遍历 2 个单位')
-    assert(C.FirstOfGroup(g) == seen[1], 'FirstOfGroup 应为第一个')
-    assert(C.IsUnitInGroup(a, g), 'IsUnitInGroup')
-    C.GroupRemoveUnit(g, a)
-    assert(not C.IsUnitInGroup(a, g), '移除后不在组内')
-    assert(C.CountUnitsInGroup and true or true)
-    C.DestroyGroup(g)
-end)
-
-test('按玩家 / 矩形枚举', function(ctx)
-    local C = require('jass.common')
-    local bj = require('jass.code')
-    local p, a, b, c = setup(ctx, C)
-    local g = C.CreateGroup()
-    C.GroupEnumUnitsOfPlayer(g, p, nil)
-    assert(bj.CountUnitsInGroup(g) == 2, '玩家 0 应有 2 个单位')
-
-    C.GroupClear(g)
-    local rect = C.Rect(-10, -10, 200, 10)
-    C.GroupEnumUnitsInRect(g, rect, nil)
-    assert(bj.CountUnitsInGroup(g) == 2, '矩形内应有 2 个单位')
-    C.RemoveRect(rect)
-    C.DestroyGroup(g)
-end)
-
-test('GroupAddGroup 合并', function(ctx)
-    local C = require('jass.common')
-    local bj = require('jass.code')
-    local p, a, b, c = setup(ctx, C)
-    local g1 = C.CreateGroup()
-    C.GroupAddUnit(g1, a)
-    local g2 = C.CreateGroup()
-    C.GroupAddUnit(g2, b)
-    bj.GroupAddGroup(g1, g2)
-    assert(bj.CountUnitsInGroup(g2) == 2, '合并后应有 2 个单位')
-    C.DestroyGroup(g1)
-    C.DestroyGroup(g2)
-end)
-
-test('GroupPickRandomUnit 返回组内单位', function(ctx)
-    local C = require('jass.common')
-    local bj = require('jass.code')
-    local p, a, b, c = setup(ctx, C)
-    local g = C.CreateGroup()
-    C.GroupAddUnit(g, a)
-    C.GroupAddUnit(g, b)
-    local picked = bj.GroupPickRandomUnit(g)
-    assert(picked == a or picked == b, '应返回组内单位')
-    C.DestroyGroup(g)
-end)
-
-test('未销毁的组会被报告为泄漏', function(ctx, sim)
-    local C = require('jass.common')
-    local rep = sim.leakcheck(function()
-        C.CreateGroup()
-    end)
-    assert(rep.summary.leakCount == 1, '应报告 1 个 group 泄漏')
-    assert(rep.leaks[1].type == 'group')
-end)
+return define

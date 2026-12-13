@@ -1,355 +1,399 @@
-# sim — 魔兽争霸 III Lua 脚本本地虚拟环境
+# 魔兽虚拟 Sim
 
-把 `.meta/client` 里的**纯注解定义**（3554 个函数、1900+ 常量、95 个句柄类）变成可以真正运行的
-Lua 虚拟运行时，用于：
+魔兽争霸 III 地图 Lua 脚本的**本地虚拟机**：不启动游戏，就能加载地图 Lua 脚本、推进虚拟时间、触发计时器/触发器/事件，并自动找出：
 
-- 不启动游戏就能跑地图 Lua 脚本（定时器、触发器、事件、单位、单位组、哈希表、UI、帧……）；
-- **句柄泄漏检查**：记录每个句柄的创建位置、销毁、引用计数，导出按类型统计的报告。
+- **运行错误**：回调里的 nil 访问、参数类型错误、未实现的 native、死循环；
+- **句柄泄漏**：点、单位组、计时器、触发器、对话框、Frame……哪些创建后忘了销毁，创建在哪一行；
+- **逻辑问题**：重复销毁、销毁后使用、句柄/世界对象持续增长。
 
-运行载体是纯 Lua 5.4（`sim\setup.ps1` 会自动下载官方 LuaBinaries 的 `lua54.exe`），
-不需要 C/C++ 编译器。
+运行载体是纯 Lua **5.3.5**（`bin\lua53.exe`，Windows 32 位构建，64 位整数），不需要编译器、不需要安装游戏。
+
+```
+run.cmd examples\leak.lua --time 3
+```
 
 ---
 
 ## 快速开始
 
 ```bat
-:: 1) 下载 Lua 运行时（只做一次；已存在则跳过）
-sim\setup.cmd
+:: 1) 检查/安装 Lua 运行时（项目已自带 bin\lua53.exe，一般无需执行）
+setup.cmd
 
-:: 2) 跑一个干净的示例（所有句柄都正确释放，退出码 0）
-sim\run.cmd sim\examples\clean.lua --time 3
+:: 2) 跑一个干净的示例（退出码 0）
+run.cmd examples\clean.lua --time 2
 
-:: 3) 跑一个故意泄漏的示例（退出码 1，报告里能看到 6 个泄漏）
-sim\run.cmd sim\examples\leak.lua --time 1
+:: 3) 跑一个故意泄漏的示例（退出码 1，报告里能看到每个泄漏的创建行号）
+run.cmd examples\leak.lua --time 1
 
-:: 4) 运行自测
-sim\test.cmd
+:: 4) 看错误诊断（运行错误、null 句柄、触发器动作错误）
+run.cmd examples\errors.lua --time 1 --verbose
+
+:: 5) 看“未实现 native 的自动占位对象”
+run.cmd examples\auto_objects.lua --time 0
+
+:: 6) 运行自己的地图脚本（例如用 w3x2lni 构建出来的地图 Lua）
+run.cmd F:\MyMap\scripts\main.lua --path F:\MyMap\scripts --time 30 --stubs 20
+
+:: 7) 跑自测
+test.cmd
 ```
 
-被测脚本就是普通的地图 Lua 文件，可以直接 `require 'jass.common'`、`import ".module"`。
+被测脚本就是普通的地图 Lua：可以使用 `import '.module'`、`require 'jass.common'`、
+全局 `jass` / `japi` / `log`、以及 `RACE_HUMAN` 这类 JASS 常量。
+为了兼容 JASS 转 Lua 的写法，`jass.common` / `jass.code` / `jass.japi` 里的函数同时挂到了全局
+（`CreateUnit(...)` 和 `jass.common.CreateUnit(...)` 都能调用）。
+
+---
+
+## 跑真实地图工程
+
+### 用 w3x2lni 构建出来的地图 Lua
+
+```bat
+:: 从 w3x 里取出 war3map.lua，或者直接指向构建目录里的入口
+run.cmd F:\MyMap\build\scripts\war3map.lua --path F:\MyMap\build\scripts --time 30 --sample 2
+```
+
+### 直接跑 Lua-Frame / 自研框架源码
+
+工程源码按“入口 + import 相对模块”组织时，直接把入口交给虚拟机即可：
+
+```bat
+run.cmd "E:\Warcraft III\Projects\Lua-Frame\source\client\main.lua" --time 1 --stubs 20 --verbose
+```
+
+虚拟机会：
+- 用 `import` 解析 `.模块` / `..模块` 相对导入；
+- 提供 `jass.*` / `japi` / `ffi` / `libxl` / `jass.storm` / `jass.lni` / `lpeglabel` 等宿主模块的本地实现或安全桩；
+- 捕获框架初始化过程中的错误，并列出还缺哪些 native（`--stubs`）。
+
+如果框架日志里出现“未知颜色/找不到 ini.cfg”之类警告，属于缺少地图 MPQ 数据，可以用 `--data DIR`
+把导出的地图文件（如 `table\ini.cfg`、`*.lni`）放进去，`jass.storm.load` 会从该目录读取。
+
+> 注意：本地没有 MPQ 读取与对象编辑器 SLK 数据，依赖真实物编/地形的表现与战斗计算不会完全一致；
+> 这类 API 会返回默认值并计入 stub 报告，而不是让脚本崩溃。
 
 ---
 
 ## 命令行
 
 ```
-sim\run.cmd <脚本.lua> [选项]
+run.cmd <脚本.lua> [选项] [-- 脚本参数...]
 ```
 
-| 选项                   | 说明                                                                |
-| ---------------------- | ------------------------------------------------------------------- |
-| `--time N`             | 脚本加载后推进 N 虚拟秒（默认 0）                                   |
-| `--sample N`           | 每 N 秒采样一次瞬时句柄总数，打印增长趋势（判断“是否持续增长”）     |
-| `--warmup N`           | 先把仿真推进 N 秒，再以“稳定后”的状态作为泄漏基线（忽略初始化噪音） |
-| `--leak` / `--no-leak` | 是否输出句柄报告（默认输出）                                        |
-| `--no-strict`          | 有泄漏时也返回 0（默认有泄漏返回 1）                                |
-| `--json FILE`          | 导出 JSON 报告                                                      |
-| `--md FILE`            | 导出 Markdown 报告                                                  |
-| `--ignore a,b`         | 忽略指定句柄类型（如 `unit,item`）                                  |
-| `--stubs [N]`          | 列出走到“通用层”的函数（默认前 30），用于决定下一步补哪些实现       |
-| `--call NAME`          | 运行结束后调用全局函数（如 `main`）                                 |
-| `--seed N`             | 随机种子（`GetRandomInt` 等）                                       |
-| `--data DIR`           | 数据目录（`storm` 文件、日志），默认 `sim\.data`                    |
-| `--fixtures DIR`       | 只读数据目录；`storm.load` 在 `--data` 找不到文件时回退到这里       |
-| `--path DIR`           | 追加 `package.path` 搜索目录（可重复；用于地图的 `core/` 等模块根） |
-| `--players N`          | 在线玩家数量（默认 4），其余玩家槽位为电脑/空槽                     |
-| `--jass-root DIR`      | `.j` 文件根目录（默认 `Jass/`）                                     |
-| `--jass-strict`        | 只使用 `.j` 声明（默认）                                            |
-| `--no-jass-strict`     | 叠加 `.meta` 生成数据作为补充                                       |
-| `--verbose`            | 打印 `DisplayTextToPlayer` / 日志输出                               |
-| `--no-trace`           | 不记录句柄创建栈（更快，但泄漏报告没有位置信息）                    |
+### 运行控制
 
-退出码：`0` 正常；`1` 有泄漏/运行错误（`--strict`）；`2` 用法或环境初始化失败。
+| 选项 | 说明 |
+| --- | --- |
+| `--time N` | 加载后推进 N 虚拟秒（默认 0，只跑初始化） |
+| `--warmup N` | 先推进 N 秒再建立泄漏基线（忽略初始化噪音） |
+| `--sample N` | 每 N 虚拟秒采样一次瞬时句柄数，观察是否持续增长 |
+| `--call NAME` | 加载后调用全局函数 `NAME`（如 `main`） |
+| `--check` | 只做语法检查，不执行 |
 
----
+### 泄漏检查
 
-## JASS 源码（.j）驱动注册
+| 选项 | 说明 |
+| --- | --- |
+| `--leak` / `--no-leak` | 开关句柄检查（默认开） |
+| `--strict` / `--no-strict` | 有泄漏时是否返回退出码 1（默认开） |
+| `--ignore a,b,c` | 忽略这些句柄类型（如 `unit,item`） |
+| `--count-synthetic` | 把“未实现 native 自动生成的占位对象”也计入泄漏退出码 |
+| `--no-trace` | 不记录句柄创建位置（更快，但报告没有位置） |
+| `--json FILE` / `--md FILE` | 导出 JSON / Markdown 报告 |
 
-`jass.common` / `jass.code` / `jass.japi` 的函数签名不再写死在 sim 源码里，而是从 `.j` 文件读取：
+### 错误诊断
 
-| 来源                      | 注册到        | 规则                                   |
-| ------------------------- | ------------- | -------------------------------------- |
-| `Jass/Base/Common.j`      | `jass.common` | 所有 `native` / `constant native`      |
-| `Jass/Base/Blizzard.j` 等 | `jass.code`   | 所有 `function`                        |
-| `Jass/Japi/*.j`           | `jass.japi`   | 只取 `native` / `constant native` 部分 |
+| 选项 | 说明 |
+| --- | --- |
+| `--max-errors N` | 最多记录 N 种错误（默认 20） |
+| `--report-limit N` | 报告每类明细最多显示 N 条（默认 30） |
+| `--stubs [N]` | 列出未实现的 native（默认前 30 个） |
+| `--warn-stubs` | 首次调用未实现 native 时立即警告 |
+| `--cpu-limit N` | 单次推进最多消耗 N 秒 CPU（默认 30，死循环保护） |
+| `--event-limit N` | 单次推进最多处理 N 个事件（默认 500000） |
+| `--verbose` | 打印 `print` / 日志 / `DisplayTextToPlayer` 输出 |
+| `--quiet` | 只返回退出码，不打印报告 |
 
-- 解析器是 [jass_source.lua](src/sim/jass_source.lua)；
-  `register_japi(text)` 复用同一个解析器，因此地图里写的 native 声明与 `.j` 文件行为一致。
-- 平台接口同时支持 `DzXxx` 与 `Xxx` 两种写法：`.j` 只声明 `DzXxx` 时，`japi.Xxx` 会自动回退。
-- 默认 `--jass-strict`：只使用 `.j` 声明。`.j` 较旧时可用 `--no-jass-strict` 叠加 `.meta`；
-  也可运行 [gen_jass_compat.lua](tools/gen_jass_compat.lua) 生成 `DbCompat.j` 补齐缺少的新补丁函数。
-- `Jass/Japi/SimCompat.j` 声明 sim 提供语义、但标准 `.j` 中没有的 native（如 `GetTriggerEvent`）；
-  真实行为在 `src/sim/natives_japi.lua` 中实现。
+### 环境
 
----
+| 选项 | 说明 |
+| --- | --- |
+| `--path DIR` | 追加模块搜索目录（可重复） |
+| `--data DIR` | 数据目录（`jass.storm.load/save`、日志） |
+| `--fixtures DIR` | 只读数据目录（storm.load 找不到时回退） |
+| `--data-path DIR` | storm.load 额外搜索目录（可重复） |
+| `--players N` | 在线玩家数（默认 4，其余槽位为电脑/空） |
+| `--seed N` | 随机种子（默认当前时间） |
+| `--name NAME` | `MAPNAME`（默认 SimMap） |
+| `--war-version V` | `WARVERSION`（默认 1.27a） |
+| `--day-length N` | 游戏内一天对应的现实秒数（默认 480） |
+| `--compat [5.1]` | 兼容模式：补充 `unpack` / `bit` / `loadstring` / `setfenv` 等 5.1 接口 |
 
-## 调试 `packs\scripts`（地图工程，可选）
-
-地图工程一般不是一个单文件，而是带 `core/`、`配置/`、`系统/` 等目录的模块树。把入口脚本交给 sim 即可：
-
-```bat
-run.cmd packs\scripts\init.lua --warmup 35 --time 60 --sample 10 ^
-        --fixtures stubs\mapdata --no-strict
-```
-
-- `Sim.load` 会自动把脚本目录、脚本目录下的 `core/`、以及上一级目录加入 `package.path`，
-  因此 `require 'core.xxx'`、`require 'util.xxx'`、`require 'scripts.core.xxx'` 都能解析。
-- Windows 上标准 Lua 的 `fopen` 使用 ANSI 代码页，中文模块名（`require '配置'`）默认打不开。
-  sim 内置了一个 `package.searchers`，会按 `src/sim/pathmap.lua` 把 UTF-8 路径转成当前代码页字节。
-  如果地图新增了中文文件名，用 `tools\gen_pathmap.ps1` 重新生成映射表。
-- `stubs/` 提供地图构建期生成物的本地替代：
-    - `stubs/symbol/*`：`symbol.unit/item/rect/ability/spellbook/orderSkill`（名称 ↔ FourCC、ID 池、预设区域）；
-    - `stubs/libxl/excel.lua`：最小 `state.xlsx`（成长属性），其它表返回 nil（地图走“未找到数据表”分支）；
-    - `stubs/mapdata/`：最小 `.iniconfig` / `config.lni`，让配置、模式选择能启动。
-      真实数据存在时应优先使用真实数据；这些桩只用于在没有 MPQ/Excel 的环境里跑通逻辑。
-- 默认只把前 4 个玩家槽设为在线；`--players N` 可调整。
+退出码：`0` 正常；`1` 有错误或（默认 strict 下）有泄漏；`2` 用法/环境错误。
 
 ---
 
 ## 泄漏报告怎么看
 
 ```
-类型             之前   结束   增量  判定
-location                0        1       +1  泄漏
-unit                    0        1       +1  世界对象(增加)
+句柄检查（窗口 3.00s）:
+  类型             之前 结束 增量  判定
+  location                0        4     +4  泄漏
+  timer                   0        1     +1  泄漏
+  unit                    2        3     +1  世界对象(增加)
 
-未销毁句柄明细 (1):
-  [location] 0x100018  CreateLocation  创建于 sim\examples\leak.lua:11
+未销毁句柄明细 (5):
+  [location] 0x100018  创建于 E:/MyMap/scripts/unit.lua:42（Lua已回收）
+  ...
+
+初始化阶段泄漏（Lua 侧已回收、无法再销毁，已计入结论）(1):
+  [group] 0x100010  创建于 E:/MyMap/scripts/main.lua:15（Lua已回收）
 ```
 
-判定规则（`sim/src/sim/handle.lua`）：
+判定规则（`src/sim/leak.lua`）：
 
-- **transient（瞬时句柄）**：`location`、`group`、`force`、`rect`、`region`、`boolexpr`、
-  `conditionfunc`、`filterfunc`、`trigger`、`triggeraction`、`triggercondition`、`timer`、
-  `timerdialog`、`dialog`、`button`、`quest`、`questitem`、`effect`、`texttag`、`sound`、
-  `lightning`、`image`、`ubersplat`、`fogmodifier`、`weathereffect`、`trackable`、
-  `leaderboard`、`multiboard`、`multiboarditem`、`frame`、`texture`、`fontstring` …
-  → **结束时仍存活就是泄漏**。
-- **persistent（世界对象）**：`unit`、`item`、`destructable`、`player`、`ability`、
-  `hashtable`、`gamecache` → 存活是正常的，只作为“世界对象增加”提示（`--ignore` 可隐藏）。
-- **GC 回收标记**：明细里带 `(Lua已回收)` 的句柄表示 Lua 侧引用已经消失但从未 `Destroy*`，
-  就是典型的“局部变量没销毁”型泄漏；基线之前就已存在的这类句柄会单独列在
-  “基线之前就已泄漏的句柄”里（仅供参考，不计入退出码，可用
-  `sim.assert_no_leak(rep, {include_pre=true})` 把它也算进来）。
-- **使用问题**：`double_destroy`（重复销毁）、`use_after_destroy`（销毁后使用）、
-  `ref_underflow`（引用计数下溢）。
-- **Lua 堆**：报告最后一行是 Lua 侧内存变化（`sim.leakcheck` 会在前后各做一次
-  `collectgarbage`），大量未释放的 table / 字符串会表现为持续增长。
+| 分类 | 类型 | 判定 |
+| --- | --- | --- |
+| **transient 瞬时句柄** | `location` `group` `force` `rect` `region` `boolexpr` `conditionfunc` `filterfunc` `trigger` `timer` `timerdialog` `dialog` `button` `quest` `questitem` `defeatcondition` `effect` `texttag` `sound` `lightning` `image` `ubersplat` `weathereffect` `trackable` `fogmodifier` `leaderboard` `multiboard` `multiboarditem` `terraindeformation` `camerasetup` `unitpool` `itempool` `frame` … | 结束时仍存活 = 泄漏 |
+| **persistent 世界对象** | `unit` `item` `destructable` `player` `ability` `buff` `hashtable` `gamecache` | 存活正常，只提示“世界对象增加” |
+| **owned 由所属对象管理** | `event` `triggeraction` `triggercondition` | 随 trigger 释放，不算泄漏 |
 
-> `hashtable` / `gamecache` 按世界对象处理：引擎里 `FlushParentHashtable` 只是清数据、
-> 不会释放句柄，所以这类全局单例不该被误报成泄漏。
+报告里的关键信息：
 
-如果要看“后台循环里是否每秒都在漏”，用采样模式：
+- **创建位置**：`创建于 xxx.lua:42`，直接定位到漏掉 `RemoveLocation` / `DestroyGroup` / `DestroyTimer` 的那行。
+- **（Lua已回收）**：Lua 侧代理对象已经被 GC 回收、但从未调用 Destroy。典型“局部变量没销毁”型泄漏；
+  这类句柄已经不可能再被释放，所以属于确定的泄漏。
+- **初始化阶段泄漏**：脚本顶层加载时创建、之后 Lua 已回收且没销毁的句柄，同样计入结论
+  （常驻的触发器/计时器因为仍被调度器引用，不会被误报）。
+- **句柄使用问题**：`double_destroy`（重复销毁）、`use_after_destroy`（销毁后使用）。
+- **自动占位对象**：未实现 native 按返回类型生成的对象会在报告里单独列出，默认不计入泄漏；
+  需要严格模式（未实现 API 也算问题）时加 `--count-synthetic`。
+- **采样趋势**：`--sample 1` 观察瞬时句柄总数是否持续增长，适合“后台循环里每秒都在漏”的场景。
+- **Lua 堆**：前后两次 `collectgarbage` 后的内存变化，大量 table/字符串泄漏表现为持续增长。
 
-```bat
-sim\run.cmd my_test.lua --time 30 --sample 2
-```
+脚本内也可以做局段检查：
 
-```
-===== 句柄采样（瞬时句柄总数）=====
-  t=  2.00s  total=9  group=4 timer=5
-  t=  4.00s  total=11  group=6 timer=5
-  趋势: +2（9 -> 11）  <- 持续增长，疑似泄漏
+```lua
+local sim = require 'sim'
+
+local report = sim.leakcheck(function()
+    local loc = jass.GetUnitLoc(someUnit)   -- 忘了 RemoveLocation
+end)
+sim.assert_no_leak(report)                  -- 抛错并打印创建位置
+
+-- 只检查一段代码，不抛错：
+local rep = sim.leakcheck(function() ... end)
+print('泄漏数:', rep.leak_count)
 ```
 
 ---
 
-## 在测试脚本里做局段泄漏检查
+## 错误诊断
 
-`require 'sim'` 会拿到绑定到当前虚拟环境的助手模块：
+运行期错误会被捕获并结构化记录，默认不会中断整个模拟（计时器/触发器下一轮继续执行）：
 
-```lua
-local sim  = require 'sim'
-local jass = require 'jass.common'
+```
+错误 (2 种, 6 次):
+attempt to index a nil value (local 't')  [E:/MyMap/scripts/ai.lua:88]
+  触发: 计时器#0x100010 到期（周期 0.10s）（重复 5 次）
+  E:/MyMap/scripts/ai.lua:88: attempt to index a nil value (local 't')
 
--- 只检查这段代码前后的句柄增量
-local report = sim.leakcheck(function()
-    local u   = jass.CreateUnit(jass.Player(0), 0x48666F6F, 0, 0, 0)
-    local loc = jass.GetUnitLoc(u)        -- 忘了 RemoveLocation
-end)
-
-sim.assert_no_leak(report)                 -- 抛错并打印创建位置
+未实现的 native（3 种，调用 5 次）：
+  jass.common.CreateTextTag              3 次  首次: E:/MyMap/scripts/ui.lua:12
+  jass.japi.DzFrameSetText               2 次  首次: E:/MyMap/scripts/ui.lua:30
 ```
 
-常用接口：
+- **调用位置 + traceback**：错误按“消息 + 位置 + 来源”去重，重复的计时器错误只占一条、显示次数。
+- **触发来源**：`计时器#0x...`、`触发器#0x...`、事件条件、`ForGroup` 回调等，一眼看出是哪个回调出的错。
+- **参数校验**：`GetUnitX(nil)` 会给出 `GetUnitX: 参数类型错误，期望 unit 句柄，实际 null/nil`，而不是内部崩掉。
+- **事件上下文**：`GetTriggerUnit` / `GetTriggerPlayer` / `GetEventDamage` 等在等待（`TriggerSleepAction`）之后仍然有效。
+- **未实现 native 统计**（`--stubs`）：本地没实现的 API 会记录首次调用位置和次数；
+  返回值按注解类型处理——对象类型（unit/ability/item/location/…）会自动生成一个**可用的占位对象**
+  （见下一节），枚举返回 `0`，数组返回空 table，数字/布尔/字符串返回 `0/false/""`。
+- **死循环保护**：`--cpu-limit` / `--event-limit` 命中后报告“模拟事件数超过上限”，不会卡死。
 
-| 接口                                                                     | 说明                                                                 |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `sim.tick(seconds)`                                                      | 推进虚拟时间（触发定时器/触发器/协程）                               |
-| `sim.now()`                                                              | 当前虚拟时间                                                         |
-| `sim.leakcheck(fn)` / `sim.leakcheck(seconds, fn)`                       | 局段泄漏检查，返回报告表                                             |
-| `sim.assert_no_leak(rep, {include_gc=true})`                             | 有泄漏则抛错                                                         |
-| `sim.snapshot()` / `sim.diff(a, b)`                                      | 手动取快照与差异                                                     |
-| `sim.unit(typeId, playerIndex, x, y, face)`                              | 直接造单位                                                           |
-| `sim.register_unit_type(typeId, {hero=true, max_life=800, name='英雄'})` | 教仿真器认识单位类型（影响 `IsUnitType`、血量上限、`selector.hero`） |
-| `sim.chat(playerIndex, text)`                                            | 模拟聊天事件                                                         |
-| `sim.click_dialog(dialog, index)`                                        | 模拟点击对话框按钮                                                   |
-| `sim.messages()` / `sim.last_message()`                                  | `DisplayTextToPlayer` / `post_message` 记录                          |
-| `sim.stubs()`                                                            | 当前走了通用层的函数列表                                             |
-| `sim.errors()`                                                           | 运行期错误（协程里的异常也会被捕获）                                 |
-| `sim.input`                                                              | 鼠标/按键状态（japi 的 `DzGetMouseX` 等读它）                        |
+打印输出用 `--verbose` 查看（`print` / `jass.log` / `DisplayTextToPlayer` / `BJDebugMsg` 都会被记录）。
+
+---
+
+## 未实现 native 的返回值：自动占位对象
+
+本地不可能实现全部 3000+ native，但很多未实现函数在注解里声明了返回类型。虚拟机不会直接返回
+`nil` 让脚本在下一行崩掉，而是按**返回类型**自动生成一个可用的占位对象：
+
+```lua
+local loc = GetStartLocationLoc(0)        -- 未实现，注解返回 location
+print(tostring(loc), GetLocationX(loc))   -- location:0x100024  0.0
+RemoveLocation(loc)                       -- 可以用标准 API 正常销毁
+
+local u = jass.GetAllianceTarget()        -- 未实现，注解返回 unit
+print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
+```
+
+规则：
+
+- **按注解返回类型分派**：`unit` / `ability` / `item` / `location` / `group` / `timer` / `trigger` /
+  `effect` / `dialog` / `frame` … 生成对应类型的真实句柄对象，注册到句柄系统，可以被已实现的
+  `Get*/Set*/Destroy*` 正常操作；
+- **同函数缓存**：同一个 native 的同一个返回值位置多次调用返回**同一个对象**（可以比较引用、放进单位组）；
+  如果脚本把它销毁了，下次调用会重新生成；
+- **不局限于固定函数**：任何“注解里声明了对象返回类型、但本地未实现”的函数都会走这条规则；
+- 枚举类句柄（`race` / `playercolor` …）仍返回 `0`，数组类型返回空 table，数字/布尔/字符串返回 `0/false/""`；
+- 基础类型 `handle` / `agent` 没有具体语义，仍返回 `nil`（这类函数通常会调用更具体的 Get 接口）。
+
+报告里会单独列出这些对象，并且**默认不计入泄漏**（它们只是实现缺失的占位物）：
+
+```
+自动占位对象（2 种，1 个；由未实现 native 生成，默认不计入泄漏）：
+  jass.common.GetStartLocationLoc    -> location   调用 3 次，生成 2 个
+  jass.ai.GetAllianceTarget          -> unit       调用 1 次，生成 1 个
+```
+
+- `--count-synthetic`：把它们也计入泄漏退出码（严格模式：未实现 API 也算问题）；
+- `sim.synthetic()`：脚本内查看本次自动生成了哪些对象；
+- `sim.register_object_type('unit', function(ctx) ... end)`：覆盖某类型的默认工厂，让占位对象带上
+  你需要的默认坐标/血量/所有者。
+
+可以运行 `run.cmd examples\auto_objects.lua --time 0` 查看完整效果。
+
+---
+
+## 支持范围
+
+已经实现（持续扩充中）：
+
+- **触发器/事件**：`TriggerRegister*` 系列（单位事件、玩家事件、聊天、区域进入/离开、死亡、计时器到期）、条件、动作、`TriggerEvaluate/Execute`、`TriggerSleepAction` 协程等待；
+- **计时器**：单次/周期、暂停/恢复、剩余时间、回调内销毁；
+- **单位/物品/可破坏物**：创建、位置、血量、所有者、命令、伤害、死亡事件、物品栏、技能等级；
+- **单位组/玩家组/点/矩形/区域**：枚举、过滤回调（`GetFilterUnit`/`GetEnumUnit`/`GetFilterPlayer`）、`ForGroup`/`ForForce`；
+- **玩家**：名称、颜色、队伍、联盟、资源、科技、单位数量、聊天、选择；
+- **UI/表现**：对话框、任务、排行榜、多面板、飘字、特效、音效、图片、闪电、天气、计时器窗口；
+- **平台接口**：`jass.japi` 的 Frame 系列、鼠标/键盘、md5 等常用接口；
+- **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（简化解析）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
+- **Blizzard.j（jass.code）**：常用包装函数（`BJDebugMsg`、`PolledWait`、`GetTimeOfDay`、`CountUnitsInGroup`、`GetUnitsInRectAll` 等）。
+
+运行结束后报告会给出 native 覆盖率；`--stubs` 会列出仍走“通用层”的函数，按调用次数排序，方便决定下一步补什么。
+当前实现进度见 [docs/native-coverage.md](docs/native-coverage.md)（自动生成：3490 个注解函数中已实现约 58%，
+其中 `jass.common` 约 87%；未覆盖的主要是 Blizzard.j 冷门包装、AI 函数和平台扩展接口）。
+
+### 已知限制（与真实魔兽的差异）
+
+- 句柄是 Lua **table 代理**（真实平台可能是 userdata/整数）：`type(handle)` 是 `table`，`tostring` 类似 `location:0x100018`；`GetHandleId` 返回模拟 id。
+- 没有真实渲染、寻路、战斗结算、物编 SLK 数据、MPQ 读取和网络：这些 API 返回合理默认值并计入 stub 报告。
+- `jass.slk` / `jass.lni` 只提供最小可用实现；`jass.message` 的鼠标/键盘接口返回 0。
+- `lpeglabel` 是纯 Lua 的 LPeg 子集实现（支持常见构造器与捕获），不是完整 C 库；极端语法可能不兼容。
+- `jass.ai`（common.ai 的 AI 脚本接口）暂未实现，仍走通用层。
+- 随机数使用内置可复现 PRNG（`--seed`），与游戏引擎的随机序列不同。
+- 游戏内一天默认 480 秒、开场时间 08:00，可用 `--day-length` 调整。
+- 运行时是 64 位整数；若地图依赖 32 位整数溢出行为（`FourCC` 高位、`math.maxinteger`），结果可能不同。
+- `--compat 5.1` 只提供 `unpack`/`bit`/`loadstring` 等常用 5.1 接口，`setfenv` 为无害降级（不真正切换函数环境）。
+
+---
+
+## 在脚本里做局段泄漏检查
+
+`require 'sim'` 会拿到当前虚拟环境的助手：
+
+| 接口 | 说明 |
+| --- | --- |
+| `sim.tick(seconds)` / `sim.advance` | 推进虚拟时间 |
+| `sim.now()` | 当前虚拟时间 |
+| `sim.leakcheck(fn)` | 执行 `fn` 并返回泄漏报告（`leak_count` / `leaks` / `heap_before`…） |
+| `sim.assert_no_leak(report, opts)` | 有泄漏时抛错（`opts.include_pre` 连初始化阶段的一起算） |
+| `sim.snapshot()` | 句柄快照（可自己做前后对比） |
+| `sim.player(i)` | 玩家句柄 |
+| `sim.register_unit_type(id, {hp=..., hero=true, name=...})` | 告诉模拟器单位类型元信息 |
+| `sim.messages()` / `sim.logs()` / `sim.output()` | 捕获的消息/日志/print |
+| `sim.stubs(sortByCount)` | 未实现 native 列表 |
+| `sim.errors()` | 错误列表 |
+| `sim.fire_event(family, id, data)` | 手动触发事件（测试触发器用） |
 
 ---
 
 ## 目录结构
 
 ```
-sim\
-  setup.ps1 / setup.cmd         下载并校验 Lua 5.4 运行时
-  bin\lua54.exe, lua54.dll      运行时（由 setup 下载）
-  run.cmd / run.lua             命令行入口
-  test.cmd                      自测入口
-  src\sim\
-    context.lua                 装配上下文：模块表、属性记忆、子系统
-    handle.lua                  句柄注册表 / 引用计数 / 泄漏判定
-    leak.lua                    快照、差异、报告（控制台 / JSON / Markdown）
-    scheduler.lua               虚拟时钟、定时器堆、协程（TriggerSleepAction）
-    world.lua                   玩家 / 单位 / 物品 / 可破坏物 / 状态
-    geometry.lua                点 / 矩形 / 区域 + 进入离开事件
-    events.lua                  触发器、事件分发、事件响应栈
-    store.lua                   哈希表 / 游戏缓存
-    ui.lua                      对话框 / 任务 / 排行榜 / 多面板 / 计时窗口
-    frames.lua                  japi 帧注册（帧泄漏检测）
-    natives_common.lua          jass.common 真实语义
-    natives_bj.lua              jass.code（BJ）真实语义
-    natives_ai.lua              jass.ai
-    natives_japi.lua            jass.japi（DZ/KK/YY/Merkava/Blizzard）
-    extras.lua                  debug/log/console/storm/lni/slk/selector/hook/
-                                globals/message/ffi/lpeglabel/yasio/network/snapshot
-    bignum.lua                  纯 Lua 大整数 + SHA-1
-    lpeg_sim.lua                lpeglabel 子集
-    yasio_sim.lua               进程内回环网络
-    generic.lua                 类型驱动的通用兜底层
-    globals.lua                 _G.PATH / import / register_japi / post_message
-    init.lua                    启动、加载脚本、报告（`require 'sim'` 的助手也在这里）
-    pathmap.lua                 UTF-8 -> Windows ANSI 路径映射（gen_pathmap.ps1 生成）
-    jass_source.lua             解析 Jass/Base、Jass/Japi 下的 .j 声明
-  tools\gen.lua                 从 .meta 生成 API 数据库
-  tools\gen_jass_compat.lua     从 .meta 生成 Jass/Base、Jass/Japi 的 DbCompat.j
-  tools\gen_pathmap.ps1         从 packs\scripts 的文件名生成 pathmap.lua
-  gen\api_db.lua, constants.lua, types.lua   生成结果（勿手改）
-  Jass\Base\*.j                 标准库（Common.j / Blizzard.j / Cheats.j / DbCompat.j）
-  Jass\Japi\*.j                 平台 native（含 DbCompat.j / SimCompat.j）
-  stubs\                        地图构建期生成物的本地替代（symbol / libxl / LNI 数据）
-  tests\                        自测（104 个用例）
-  examples\                     clean.lua / leak.lua
+run.cmd / run.lua           命令行入口
+setup.cmd / setup.ps1       检查/安装 Lua 5.3 运行时
+test.cmd / tests/           自测（核心用例 + tests/manual 模块全量自测 + 集成测试）
+bin/                        lua53.exe + lua53.dll（Lua 5.3.5）
+src/sim/
+  handle.lua                句柄注册表（创建位置、GC 标记、销毁追踪）
+  sched.lua                 虚拟时钟 + 协程线程（TriggerSleepAction）
+  context.lua               世界状态、事件索引、触发器条件/动作
+  leak.lua                  泄漏判定与报告
+  object_types.lua          句柄对象类型注册表（unit/ability/item… 的默认工厂 + 泄漏分类）
+  errors.lua                错误收集/去重
+  report.lua                控制台/JSON/Markdown 报告
+  api.lua                   注解函数表 + 通用层（未实现统计/返回默认值）
+  globals.lua               import / jass / japi / log / 常量 / 全局函数
+  compat.lua                --compat 5.1 兼容层
+  natives/                  各 API 模块实现（common_*.lua / japi.lua / bj.lua）
+  modules/                  jass.log/storm/lni/ffi 等宿主模块
+data/
+  api_db.lua                由 .meta 注解生成的函数/常量数据库（3490 函数、1237 常量）
+  meta/                     注解源文件（来自 Lua-Frame .meta，可重新生成）
+tools/
+  gen_api.lua               重新生成 data/api_db.lua
+  gen_coverage.lua          生成 docs/native-coverage.md
+  lint.lua                  全项目语法检查
+examples/                   干净/泄漏/错误/自动占位对象示例 + demo_map 多文件示例
+docs/                       架构、泄漏指南、错误指南、覆盖情况、native 开发契约
 ```
 
 ---
 
-## 工作原理
-
-### 1. 生成器：把注解变成数据
-
-```bat
-sim\bin\lua54.exe sim\tools\gen.lua           :: 重新生成
-sim\bin\lua54.exe sim\tools\gen.lua --check   :: 校验是否与 .meta 不同步（CI 用）
-```
-
-- 解析 `---@param` / `---@return` / `---@field` / `function mod.Name(...) end`；
-- 常量按表达式**真正求值**：
-  `@ ConvertRace(1)` → `1`、`@ 'Hamg'` → `0x48616D67`、`@ bj_PI/180.0` → `0.01745…`、
-  `@ 8192*2` → `16384`、`@ COPTER` → 引用已有常量；`@ CreateGroup()` 这类初始化表达式
-  留到运行时执行，生成真实的 group 句柄；
-- 输出 `gen/api_db.lua`（3554 个函数签名 + 3 个类级构造器）、`gen/constants.lua`（1901 个常量）、
-  `gen/types.lua`（句柄继承链）。
-
-> `jass.common` / `jass.code` / `jass.japi` 的函数签名在启动时会以 `Jass/Base`、`Jass/Japi`
-> 下的 `.j` 文件为准（默认 strict；`--no-jass-strict` 时再叠加 `.meta` 生成数据）。
-
-### 2. 三层分发
-
-每个模块表的 `__index` 依次尝试：
-
-1. **常量**（`jass.common.RACE_HUMAN`）；
-2. **语义层**（`ctx.semantic[module][name]`，手写的真实行为）；
-3. **通用层**（`generic.lua`，按签名给默认值）。
-
-所以**任何声明过的函数都能调用**，不会出现 `attempt to call a nil value`。
-
-通用层的规则：
-
-- `Convert*(n)` → 原样返回 `n`（JASS 的枚举句柄本来就是整数）；
-- `Destroy*(h)` / `Release*(h)` → 释放句柄；
-- `SetXxx(obj, v)` / `GetXxx(obj)` → 属性记忆（会自动对齐 `DzFrameSetText` / `DzFrameGetText`）；
-- 其它 → 按声明（`.j` 或 `.meta`）的返回类型给默认值，返回对象类型时分配**真实句柄**（因此也能被泄漏检测统计）；
-- `jass.code` 里形如 `KillUnitBJ` 且 `jass.common` 有同参数个数的 `KillUnit` 时自动委托。
-
-### 3. 句柄与泄漏
-
-- 对象句柄是带 `__gc` 终结器的包装，因此“Lua 已回收但从未销毁”可以被捕获；
-- 每个句柄记录创建位置（`debug.getinfo` 跳过 sim 自身帧，直接指向你的脚本行号）；
-- `jass.debug` 的 `handlecount / handlemax / handledef / h2i / i2h / handle_ref / handle_unref` 都是真实实现。
-
-### 4. 时间与协程
-
-`ctx.sched` 是虚拟时钟：定时器、`TriggerRegisterTimerEvent`、`TriggerSleepAction`、
-`PolledWait`、`ai.Sleep`、`console.read`、`network` 更新回调都由它驱动。
-触发器动作在协程里执行，所以 `TriggerSleepAction` 会真正“挂起当前执行流”，
-事件响应（`GetTriggerUnit` 等）按协程隔离，嵌套触发不会串味。
-
----
-
-## 已实现的语义（重点）
-
-- **单位**：创建/移除/击杀、坐标与朝向、生命/魔法、`IsUnitType` 标志、技能增删与等级、
-  物品栏、命令（含 `GetOrderPointX` 等事件响应）、伤害事件（`GetEventDamage`）、
-  团队与联盟、玩家状态（金币/木材/人口）。
-- **事件**：死亡、被攻击/伤害、命令、进入/离开区域、单位进入范围、聊天（精确/前缀）、
-  对话框点击、玩家状态、单位状态、游戏状态（时间）、计时器、单位/游戏变量、追踪物。
-- **单位组**：范围内/矩形/按玩家/按类型/当前选中枚举、过滤条件、`ForGroup`/`GetEnumUnit`、
-  `FirstOfGroup`、合并与随机取。
-- **UI**：对话框按钮、任务与任务项、排行榜、多面板项目（必须 `MultiboardReleaseItem`）、
-  计时窗口、文本标签、特效、闪电、图像、地表贴图、迷雾、天气、追踪物。
-- **存储**：哈希表（整数/字符串/句柄键相互隔离、child/parent flush）、游戏缓存、BJ 存档包装。
-- **japi / Frame**：`CreateFrame` 系列返回**值句柄**，参与泄漏检测，
-  `DestroyFrame` 会级联销毁子帧；`DzFrameSet*/Get*` 走属性记忆。
-
----
-
-## 能力边界（重要）
-
-| 项目                                     | 说明                                                                                                               |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 渲染 / 音频 / 真实网络                   | 不实现。`yasio` 是进程内回环（写入的数据在下一次 dispatch 作为收到的包），足以驱动封包/解包逻辑                    |
-| `ffi`                                    | 只记录 `cdef` 并提供安全桩：`new/sizeof/typeof/cast/load` 可调用，真实 C 调用返回 0（`cfg.ffi_strict` 可改为抛错） |
-| `lpeglabel`                              | 支持 `P/S/R/C/Ct/Cc/Cp/Cg/Cb/B`、运算符与 `match`；语法（grammar）、`Carg/Cmt/Cs/Cf` 会明确报错                    |
-| `storm`                                  | 文件读写在 `--data` 目录下（绝对路径直接放行）；读不到时回退 `--fixtures`                                          |
-| 时间                                     | 虚拟时间，与真实帧率无关；周期定时器不会丢帧                                                                       |
-| 中文模块名 / 路径                        | Windows 下自动按代码页转换（`src/sim/pathmap.lua`）；新增文件名需重新生成映射表                                    |
-| 平台数据（SLK / Excel）                  | 没有真实数据时按空记录处理；`stubs/` 提供最小替代，用于跑通逻辑而非还原数值                                        |
-| Lua 版本                                 | 5.4（地图运行时可能是 5.3/LuaJIT 变体，`ffi` 已按桩处理）                                                          |
-| `hashtable`                              | 归入世界对象：引擎里没有销毁语义，报告不把它算作泄漏                                                               |
-| `Class` 库（`.meta/native/class.d.lua`） | 属于地图侧库，不在 `.meta/client` 范围内，未实现                                                                   |
-
----
-
-## 如何补一个真实实现
-
-跑一次 `--stubs` 看看你的脚本用到哪些通用层函数，然后：
+## 扩展 native
 
 ```lua
--- sim/src/sim/natives_common.lua 里，M 是 jass.common 的语义表
-d('SetUnitFacingTimed', function(u, facing, duration)
-    local data = ctx:unit(u)
-    if data then data.facing = facing end
-end)
+-- src/sim/natives/myapi.lua
+local H = require 'sim.check'
+local R = {}
+function R.install(ctx, api)
+    api:impl('jass.common', 'MyNative', function(_, unit, value)
+        local st = H.state(ctx, unit, 'unit', 'MyNative')
+        st.custom = H.integer(value, 'MyNative')
+        return true
+    end)
+end
+return R
 ```
 
-- `jass.code`（BJ）→ `sim/src/sim/natives_bj.lua`
-- `jass.ai` → `sim/src/sim/natives_ai.lua`
-- `jass.japi` / UI → `sim/src/sim/natives_japi.lua`
-- 需要新句柄类型：在 `handle.lua` 的 `TRANSIENT` / `PERSISTENT` 里登记
-
-补完跑 `sim\test.cmd`，再补一个用例到 `sim/tests/test_*.lua`。
+把文件名加进 `src/sim/natives/init.lua` 的 `MODULES` 列表即可。
+详细契约见 [docs/native-module-contract.md](docs/native-module-contract.md)。
 
 ---
 
-## 维护
+## 测试
 
-- 修改 `.meta` 后执行 `sim\bin\lua54.exe sim\tools\gen.lua`（或 `--check` 验证没跑偏）；
-- 修改 `.meta` 后同时执行 `sim\bin\lua54.exe sim\tools\gen_jass_compat.lua`，
-  重新生成 `Jass/Base/DbCompat.j`、`Jass/Japi/DbCompat.j`；
-- 新增/修改 `Jass/Base`、`Jass/Japi` 下的 `.j` 文件后无需改 sim 源码，启动时会自动解析；
-- `sim\.data` 是运行时数据目录（日志、strom 文件、测试产物），可随时删除。
+```
+test.cmd                 # 全部（66+ 用例：核心 61 + 各 native 模块集成自测 5）
+test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
+```
+
+- 核心用例：句柄/调度/触发器/单位组/玩家/哈希表/泄漏/错误/import/自动占位对象。
+- 集成用例：`tests/manual/{units,ui,japi,bj}.lua` 是各 native 模块的全量自测脚本，
+  `tests/test_integration.lua` 会把它们再跑一遍并断言 0 错误 / 0 泄漏。
+- `bin\lua53.exe tools\lint.lua`：全项目 Lua 语法检查。
+- `bin\lua53.exe tools\gen_api.lua`：从 `data/meta/` 重新生成 API 数据库。
+- `bin\lua53.exe tools\gen_coverage.lua`：更新 docs/native-coverage.md。
+
+更多文档：
+
+- [docs/leak-guide.md](docs/leak-guide.md) — 泄漏报告逐项解释与排查手法
+- [docs/error-guide.md](docs/error-guide.md) — 错误诊断与死循环排查
+- [docs/architecture.md](docs/architecture.md) — 运行时/调度器/句柄/事件架构
+- [docs/native-coverage.md](docs/native-coverage.md) — 已实现 native 一览
+- [docs/native-module-contract.md](docs/native-module-contract.md) — 扩展 native 的契约
+
+---
+
+## 许可与致谢
+
+- 本项目代码：MIT License（见 `LICENSE`）。
+- 内置 Lua 5.3.5 解释器：LuaBinaries / Lua.org，MIT License（见 `THIRD_PARTY_NOTICES.md`）。
+- `data/api_db.lua` 与 `data/meta/` 由图鉴注解生成，函数/常量命名与语义来自 Warcraft III 的
+  common.j / Blizzard.j 及各对战平台 JAPI 文档；相关名称版权归 Blizzard Entertainment 及平台方所有。
+

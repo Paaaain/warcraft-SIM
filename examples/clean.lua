@@ -1,46 +1,44 @@
--- 干净的脚本示例：所有句柄都正确释放，退出码 0
---
---   sim\run.cmd sim\examples\clean.lua --time 3 --stubs
-local jass   = require 'jass.common'
-local bj     = require 'jass.code'
-
-local player = jass.Player(0)
-
--- 1) 单位
-local unit   = jass.CreateUnit(player, 0x48666F6F, 0.0, 0.0, 270.0)
-
--- 2) 点：用完立刻释放
-local loc    = jass.GetUnitLoc(unit)
-jass.SetUnitPositionLoc(unit, loc)
-jass.RemoveLocation(loc)
-
--- 3) 单位组
-local group = jass.CreateGroup()
-jass.GroupEnumUnitsInRange(group, 0.0, 0.0, 1000.0, nil)
-local count = 0
-jass.ForGroup(group, function() count = count + 1 end)
-jass.DestroyGroup(group)
-
--- 4) 计时器：周期触发，结束时销毁
-local ticks = 0
-local timer = jass.CreateTimer()
-jass.TimerStart(timer, 0.5, true, function() ticks = ticks + 1 end)
-
--- 5) 触发器：响应死亡事件
-local deaths = 0
-local trigger = jass.CreateTrigger()
-bj.TriggerRegisterAnyUnitEventBJ(trigger, jass.EVENT_PLAYER_UNIT_DEATH)
-jass.TriggerAddAction(trigger, function() deaths = deaths + 1 end)
-
-local function main()
-    print(('单位组数量: %d'):format(count))
-    jass.KillUnit(unit)
-    jass.TriggerSleepAction(1.6)
-    print(('计时器触发: %d 次, 死亡事件: %d 次'):format(ticks, deaths))
-
-    jass.DestroyTimer(timer)
-    jass.DestroyTrigger(trigger)
-    jass.RemoveUnit(unit)
+-- examples/clean.lua — 所有句柄都正确释放：退出码 0
+--   run.cmd examples\clean.lua --time 2
+-- 全局 jass 汇总表依次查 jass.common / jass.code / jass.japi，直接使用即可\n
+local function remove_location(loc)
+    jass.RemoveLocation(loc)
 end
 
-main()
+-- 1) 点：创建后释放
+local loc = jass.Location(100.0, 200.0)
+print(('点坐标: %.1f, %.1f'):format(jass.GetLocationX(loc), jass.GetLocationY(loc)))
+remove_location(loc)
+
+-- 2) 单位组：创建后销毁
+local group = jass.CreateGroup()
+print('单位组数量:', jass.CountUnitsInGroup(group))
+jass.DestroyGroup(group)
+
+-- 3) 计时器：周期执行 3 次后自己销毁
+local ticks = 0
+local timer = jass.CreateTimer()
+jass.TimerStart(timer, 0.2, true, function()
+    ticks = ticks + 1
+    local tmp = jass.Location(0.0, 0.0)   -- 回调里创建的点要立刻释放
+    jass.RemoveLocation(tmp)
+    if ticks >= 3 then
+        jass.DestroyTimer(timer)
+        print('计时器完成:', ticks, '次')
+    end
+end)
+
+-- 4) 触发器：条件 + 动作，结束时销毁
+local trigger = jass.CreateTrigger()
+local condition = jass.Condition(function()
+    return true
+end)
+jass.TriggerAddCondition(trigger, condition)
+jass.TriggerAddAction(trigger, function()
+    print('触发器执行')
+end)
+jass.TriggerExecute(trigger)
+jass.DestroyTrigger(trigger)   -- 会一并释放挂在上面的 condition
+
+print('clean 示例结束')
+

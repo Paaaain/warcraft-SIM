@@ -1,0 +1,72 @@
+# 架构说明
+
+```
+run.lua
+  └─ sim/cli.lua              解析命令行
+  └─ sim/runtime.lua          生命周期：boot → load_script → warmup → advance → report
+       ├─ sim/context.lua     世界状态、事件索引、触发器执行、输出捕获
+       │    ├─ sim/handle.lua     句柄注册表（创建位置/GC/销毁/使用问题）
+       │    ├─ sim/sched.lua      虚拟时钟、最小堆事件队列、协程线程
+       │    ├─ sim/errors.lua     错误收集/去重
+       │    └─ sim/leak.lua       泄漏判定/采样
+       ├─ sim/api.lua         从 data/api_db.lua 生成模块函数表；未实现的走通用层
+       │    └─ sim/natives/*  各 native 实现（注册到 api.impls）
+       ├─ sim/object_types.lua 句柄对象类型注册表：泄漏分类 + 各类型默认工厂（自动占位对象）
+       ├─ sim/globals.lua     import / jass / japi / log / 常量 / 全局函数 / 兼容层
+       ├─ sim/modules/*       jass.log/storm/lni/slk/runtime/debug/message/ffi 等宿主模块
+       └─ sim/report.lua      控制台/JSON/Markdown 报告
+```
+
+## 句柄
+
+- 每个句柄是 `{ __rec = rec }` 的 table 代理，元表提供 `__tostring` / `__gc`。
+- `rec` 存在 `handle.recs[id]`，保存：类型、状态、创建时间、创建调用栈/位置、销毁信息、GC 标记。
+- 代理本身不被注册表强引用（`proxies` 是弱表），所以 Lua GC 能回收；`__gc` 时标记 `collected`。
+- 状态放在 `rec.state`，销毁时置空，同时保留 `state_backup` 供泄漏报告使用。
+- `Handle:expect` 统一做类型/存活校验：`GetUnitX(nil)` 会得到带 native 名的明确错误。
+
+## 虚拟时钟与线程
+
+- `Sched` 用最小堆按 `(time, seq)` 排序事件；`advance(n)` 逐个执行到期事件。
+- 触发器动作、计时器回调都跑在 coroutine 里：
+  - `TriggerSleepAction` → `sched:wait(seconds)`：挂起协程，往队列里压入 resume 事件；
+  - 事件上下文（`GetTriggerUnit` 等）保存在线程上下文里，等待后仍然有效；
+  - 事件/`TriggerExecute` 采用“立即执行到第一次等待”的语义。
+- 同一时刻的事件按入队顺序执行；`--cpu-limit`/`--event-limit` 防止死循环。
+
+## API 数据库与通用层
+
+`data/api_db.lua` 由 `tools/gen_api.lua` 从 `data/meta/jass/*.lua`（Lua-Frame `.meta` 注解）生成：
+
+- `modules['jass.common'].functions[name] = { params, returns }`；
+- `modules[...].constants[name] = 已求值常量`（`Convert*(n)` 视为恒等映射，`'hfoo'` 转 FourCC）；
+- `object_types` 标记哪些类型是真正的句柄对象；
+- 每个函数生成包装器：先查 `api.impls[module][name]`，找不到就进入通用层：
+  - 对象返回类型（unit/ability/item/location/…）→ 通过 `sim/object_types.lua` 的工厂生成
+    “自动占位对象”，同一个 native 的同一返回值位置缓存复用；
+  - 枚举 → `0`；数组 → 空 table；数字/布尔/字符串 → `0/false/""`；
+  - 记录首次调用位置与次数，报告为“未实现的 native”/“自动占位对象”。
+
+## 对象类型注册表
+
+`src/sim/object_types.lua` 集中维护两件事：
+
+1. **泄漏分类**：transient / persistent / owned（`sim/leak.lua` 从这里取，避免两处定义漂移）；
+2. **默认工厂**：每个句柄类型如何创建“可用的空对象”。工厂优先调用已实现的 `Create*/Location/Rect`
+   等 native，保证 state 结构与其他模块一致；没有工厂的类型退化为“对应类型 + 空 state 的句柄”。
+
+扩展方式：`ObjectTypes.register(type_name, fn)`，脚本侧也可 `sim.register_object_type(type, fn)`。
+
+## 扩展点
+
+- 新增 native：`src/sim/natives/<name>.lua`，返回 `{ install = function(ctx, api) ... end }`，
+  在 `natives/init.lua` 的 `MODULES` 里注册。
+- 地图专用桩：设置 `package.path`（`--path`）或 `--data` 目录，让 `require`/`storm.load` 找到数据。
+- 新平台 API：把注解放进 `data/meta/`，重新运行 `bin\lua53.exe tools\gen_api.lua`。
+
+## 与真实引擎的边界
+
+- 无渲染/寻路/战斗结算/物理/MPQ/SLK/网络；相关 API 返回默认值并进入 stub 报告。
+- 句柄代理是 table（真实平台可能是 userdata/整数），`type()` 和序列化行为不同。
+- 虚拟时钟是离散事件驱动的，与游戏帧循环（0.03s 一帧）不完全一致；
+  `TriggerSleepAction` 按精确秒数计算，不额外取整到帧。

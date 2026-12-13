@@ -1,0 +1,536 @@
+---@meta jass.slk
+
+---@class miscsData
+---@field Arth misc.Arth
+---@field Batt misc.Batt
+---@field Blig misc.Blig
+---@field Came misc.Came
+---@field Defa misc.Defa
+---@field Flye misc.Flye
+---@field FogO misc.FogO
+---@field Glue misc.Glue
+---@field HERO misc.HERO
+---@field Info misc.Info
+---@field Ligh misc.Ligh
+---@field Menu misc.Menu
+---@field Mini misc.Mini
+---@field Misc misc.Misc
+---@field Occl misc.Occl
+---@field Ping misc.Ping
+---@field Plac misc.Plac
+---@field Ques misc.Ques
+---@field Sele misc.Sele
+---@field Soun misc.Soun
+---@field TALT misc.TALT
+---@field TWN1 misc.TWN1
+---@field TWN2 misc.TWN2
+---@field TWN3 misc.TWN3
+---@field Targ misc.Targ
+---@field Team misc.Team
+---@field Terr misc.Terr
+---@field Unpa misc.Unpa
+---@field Wate misc.Wate
+
+---@class misc.Arth
+---@field Color   string
+---@field Density string
+---@field End     string
+---@field File0   string
+---@field File1   string
+---@field File10  string
+---@field File11  string
+---@field File12  string
+---@field File13  string
+---@field File14  string
+---@field File15  string
+---@field File16  string
+---@field File17  string
+---@field File18  string
+---@field File19  string
+---@field File20  string
+---@field File21  string
+---@field File22  string
+---@field File23  string
+---@field File24  string
+---@field File25  string
+---@field File26  string
+---@field File27  string
+---@field File3   string
+---@field File4   string
+---@field File5   string
+---@field File6   string
+---@field File7   string
+---@field File8   string
+---@field File9   string
+---@field Scene1  string
+---@field Start   string
+---@field Style   string
+
+---@class misc.Batt
+---@field LargeMapRange  string
+---@field MediumMapRange string
+---@field SmallMapRange  string
+
+---@class misc.Blig
+---@field DCT_d1    string
+---@field DCT_d2    string
+---@field DCT_s1    string
+---@field DCT_s2    string
+---@field DCT_sd    string
+---@field PuffModel string
+---@field Texture   string
+
+---@class misc.Came
+---@field AOA           string
+---@field Distance      string
+---@field FOV           string
+---@field FarZ          string
+---@field Forward       string
+---@field Height        string
+---@field NearZ         string
+---@field Rotation      string
+---@field SmoothBeta    string
+---@field SmoothBias    string
+---@field SmoothMaxDist string
+---@field SmoothMinFPS  string
+---@field SmoothScale   string
+---@field Smoothing     string
+---@field Strafe        string
+---@field bottom        string
+---@field left          string
+---@field right         string
+---@field top           string
+
+---@class misc.Defa
+---@field Color   string
+---@field Density string
+---@field End     string
+---@field Start   string
+---@field Style   string
+
+---@class misc.Flye
+---@field MaximizeRadius string
+---@field SmoothLevels   string
+
+---@class misc.FogO
+---@field BlackMaskedObject      string
+---@field BlackMaskedTerrain     string
+---@field BoundaryObject         string
+---@field BoundaryTerrain        string
+---@field DarkMaskedObject       string
+---@field DarkMaskedTerrain      string
+---@field FogColorAlly           string
+---@field FogColorBlackMaskAlpha string
+---@field FogColorBlightMask     string
+---@field FogColorCreepAllied    string
+---@field FogColorCreepNormal    string
+---@field FogColorDarkMaskAlpha  string
+---@field FogColorDestructable   string
+---@field FogColorEnemy          string
+---@field FogColorFogMaskAlpha   string
+---@field FogColorHero           string
+---@field FogColorItem           string
+---@field FogColorPlayer         string
+---@field FogColorResource       string
+---@field FogColorVisibleAlpha   string
+---@field FoggedBoundaryObject   string
+---@field FoggedBoundaryTerrain  string
+---@field FoggedObject           string
+---@field FoggedTerrain          string
+---@field ShadowImageColor       string
+
+---@class misc.Glue
+---@field ControlFadeDuration      string
+---@field ControlFadeDurationDebug string
+---@field CustomLoadTimerDuration  string
+
+---@class misc.HERO
+---@field DependencyOr string
+---@field Name         string
+
+---@class misc.Info
+---@field AttackAverage string
+---@field AttackSlow    string
+---@field MeleeRangeMax string
+---@field SpeedAverage  string
+---@field SpeedSlow     string
+
+---@class misc.Ligh
+---@field Direction string
+
+---@class misc.Menu
+---@field Color   string
+---@field Density string
+---@field End     string
+---@field Start   string
+---@field Style   string
+
+---@class misc.Mini
+---@field MinimapCampPulseScale      string
+---@field MinimapColorBorder         string
+---@field MinimapMiddleCampColor     string
+---@field MinimapMiddleCampScale     string
+---@field MinimapMiddleCampThreshold string
+---@field MinimapToughCampColor      string
+---@field MinimapToughCampThreshold  string
+---@field MinimapWeakCampColor       string
+
+---@class misc.Misc
+---@field AbilSaleAggroRange               string
+---@field AbolishMagicDispelSmart          string
+---@field ActiveButtonColor                string
+---@field AgiAttackSpeedBonus              string
+---@field AgiDefenseBase                   string
+---@field AgiDefenseBonus                  string
+---@field AgiMoveBonus                     string
+---@field AllowMultiBounce                 string
+---@field AmuletOfRecallCluster            string
+---@field AnimatedUnitsBestowAuras         string
+---@field AttackHalfAngle                  string
+---@field AttackNotifyDelay                string
+---@field AttackNotifyRange                string
+---@field AwakenBaseFactor                 string
+---@field AwakenBaseLumberFactor           string
+---@field AwakenLevelFactor                string
+---@field AwakenLumberLevelFactor          string
+---@field AwakenMaxFactor                  string
+---@field BashTextColor                    string
+---@field BashTextFadeStart                string
+---@field BashTextLifetime                 string
+---@field BashTextVelocity                 string
+---@field BoneDecayTime                    string
+---@field BountyTextColor                  string
+---@field BountyTextFadeStart              string
+---@field BountyTextLifetime               string
+---@field BountyTextVelocity               string
+---@field BuildingAngle                    string
+---@field BuildingKillsGiveExp             string
+---@field BuildingPlacementNotifyRadius    string
+---@field BuildingUnblightRadius           string
+---@field BulletDeathTime                  string
+---@field BurrowedUnitsBestowAuras         string
+---@field CallForHelp                      string
+---@field CanDeactivateAvatar              string
+---@field CanDeactivateAvengerForm         string
+---@field CanDeactivateBarkskin            string
+---@field CanDeactivateBearForm            string
+---@field CanDeactivateBladestorm          string
+---@field CanDeactivateBurrow              string
+---@field CanDeactivateCallToArms          string
+---@field CanDeactivateChemicalRage        string
+---@field CanDeactivateCorporealForm       string
+---@field CanDeactivateDefend              string
+---@field CanDeactivateDivineShield        string
+---@field CanDeactivateImmolation          string
+---@field CanDeactivateManaFlare           string
+---@field CanDeactivateManaShield          string
+---@field CanDeactivateMetamorphosis       string
+---@field CanDeactivateRavenForm           string
+---@field CanDeactivateRoboGoblin          string
+---@field CanDeactivateStoneForm           string
+---@field CanDeactivateSubmerge            string
+---@field CanDeactivateWindWalk            string
+---@field CancelTime                       string
+---@field ChanceToMiss                     string
+---@field CloseEnoughRange                 string
+---@field ConstructionDamageRefundPenalty  string
+---@field CreepCallForHelp                 string
+---@field CreepCampPathingCellDistance     string
+---@field CriticalStrikeTextColor          string
+---@field CriticalStrikeTextFadeStart      string
+---@field CriticalStrikeTextLifetime       string
+---@field CriticalStrikeTextVelocity       string
+---@field CycloneStasis                    string
+---@field DamageBonusChaos                 string
+---@field DamageBonusHero                  string
+---@field DamageBonusMagic                 string
+---@field DamageBonusNormal                string
+---@field DamageBonusPierce                string
+---@field DamageBonusSiege                 string
+---@field DamageBonusSpells                string
+---@field DarkSummoningCluster             string
+---@field Dawn                             string
+---@field DayHours                         string
+---@field DayLength                        string
+---@field DecayTime                        string
+---@field DefendDeflection                 string
+---@field DefenseArmor                     string
+---@field DepCheckAlias                    string
+---@field DisplayBuildingStatus            string
+---@field DisplayEnemyInventory            string
+---@field DissipateTime                    string
+---@field DrainGivesBonusLife              string
+---@field DrainGivesBonusMana              string
+---@field DrainTransfersLife               string
+---@field DrainTransfersMana               string
+---@field DrainUsesEtheralBonus            string
+---@field DropItemRange                    string
+---@field Dusk                             string
+---@field DyingRevealRadius                string
+---@field EffectDeathTime                  string
+---@field EnsnareIsMagic                   string
+---@field EtherealDamageBonus              string
+---@field EtherealDamageBonusAlly          string
+---@field EtherealHealBonus                string
+---@field FadeBuffMaxAlpha                 string
+---@field FadeBuffMinAlpha                 string
+---@field FadeBuffMinDuration              string
+---@field FlyingHeroesBestowAuras          string
+---@field FogFlashTime                     string
+---@field FoggedAttackRevealRadius         string
+---@field FollowItemRange                  string
+---@field FollowRange                      string
+---@field FrostAttackSpeedDecrease         string
+---@field FrostMoveSpeedDecrease           string
+---@field GiveItemRange                    string
+---@field GlobalExperience                 string
+---@field GoldMineMaxGold                  string
+---@field GoldMineOwnDuration              string
+---@field GoldTextColor                    string
+---@field GoldTextFadeStart                string
+---@field GoldTextLifetime                 string
+---@field GoldTextVelocity                 string
+---@field GrantHeroXP                      string
+---@field GrantHeroXPFormulaA              string
+---@field GrantHeroXPFormulaB              string
+---@field GrantHeroXPFormulaC              string
+---@field GrantNormalXP                    string
+---@field GrantNormalXPFormulaA            string
+---@field GrantNormalXPFormulaB            string
+---@field GrantNormalXPFormulaC            string
+---@field GuardDistance                    string
+---@field GuardReturnTime                  string
+---@field HeroAbilityLevelSkip             string
+---@field HeroAwakenLifeFactor             string
+---@field HeroAwakenManaFactor             string
+---@field HeroAwakenManaStart              string
+---@field HeroExpRange                     string
+---@field HeroFactorXP                     string
+---@field HeroMaxAwakenCostGold            string
+---@field HeroMaxAwakenCostLumber          string
+---@field HeroMaxReviveCostGold            string
+---@field HeroMaxReviveCostLumber          string
+---@field HeroMaxReviveTime                string
+---@field HeroReviveLifeFactor             string
+---@field HeroReviveManaFactor             string
+---@field HeroReviveManaStart              string
+---@field IllusionsBestowAuras             string
+---@field IllusionsCanRestoreLife          string
+---@field IllusionsCanRestoreMana          string
+---@field IllusionsGetAttackBonus          string
+---@field IllusionsGetAttackSpeedBonus     string
+---@field IllusionsGetAutocast             string
+---@field IllusionsGetDefenseBonus         string
+---@field IllusionsGetMoveSpeedBonus       string
+---@field IntManaBonus                     string
+---@field IntRegenBonus                    string
+---@field InvisSpeed                       string
+---@field InvisibleUnitsBestowAuras        string
+---@field InvulnSummonDispelDamage         string
+---@field ItemSaleAggroRange               string
+---@field ItemShadowFile                   string
+---@field ItemShadowOffset                 string
+---@field ItemShadowSize                   string
+---@field LavaSpawnColor                   string
+---@field LowGoldAmount                    string
+---@field LumberTextColor                  string
+---@field LumberTextFadeStart              string
+---@field LumberTextLifetime               string
+---@field LumberTextVelocity               string
+---@field MagicImmunesResistDamage         string
+---@field MagicImmunesResistLeech          string
+---@field MagicImmunesResistThorns         string
+---@field MagicImmunesResistUltimates      string
+---@field ManaBurnTextColor                string
+---@field ManaBurnTextFadeStart            string
+---@field ManaBurnTextLifetime             string
+---@field ManaBurnTextVelocity             string
+---@field MassTeleportCluster              string
+---@field MaxBldgSpeed                     string
+---@field MaxCollisionRadius               string
+---@field MaxGuardDistance                 string
+---@field MaxHeroLevel                     string
+---@field MaxLevelHeroesDrainExp           string
+---@field MaxUnitLevel                     string
+---@field MaxUnitSpeed                     string
+---@field MinBldgSpeed                     string
+---@field MinUnitSpeed                     string
+---@field MissDamageReduction              string
+---@field MissTextColor                    string
+---@field MissTextFadeStart                string
+---@field MissTextLifetime                 string
+---@field MissTextVelocity                 string
+---@field MorphAlternateDisable            string
+---@field MorphLandClosest                 string
+---@field MoveSpeedBonusesStack            string
+---@field NeedHeroXP                       string
+---@field NeedHeroXPFormulaA               string
+---@field NeedHeroXPFormulaB               string
+---@field NeedHeroXPFormulaC               string
+---@field NeutralUseNotifyRadius           string
+---@field PawnItemRange                    string
+---@field PawnItemRate                     string
+---@field PickupItemRange                  string
+---@field PolymorphedUnitsBestowAuras      string
+---@field RallyZOffset                     string
+---@field ReactionDelay                    string
+---@field RelativeUpgradeCost              string
+---@field ReviveBaseFactor                 string
+---@field ReviveBaseLumberFactor           string
+---@field ReviveLevelFactor                string
+---@field ReviveLumberLevelFactor          string
+---@field ReviveMaxFactor                  string
+---@field ReviveMaxTimeFactor              string
+---@field ReviveTimeFactor                 string
+---@field RootAngle                        string
+---@field ScaledAnimTime                   string
+---@field SelectionCircleBaseZ             string
+---@field ShadowStrikeTextColor            string
+---@field ShadowStrikeTextFadeStart        string
+---@field ShadowStrikeTextLifetime         string
+---@field ShadowStrikeTextVelocity         string
+---@field SpellCastRangeBuffer             string
+---@field StrAttackBonus                   string
+---@field StrHitPointBonus                 string
+---@field StrRegenBonus                    string
+---@field StructureDecayTime               string
+---@field StructureFollowRange             string
+---@field SummonedKillFactor               string
+---@field TownPortalCluster                string
+---@field TradingIncLarge                  string
+---@field TradingIncSmall                  string
+---@field UnitSaleAggroRange               string
+---@field UpgradeDamageRefundPenalty       string
+---@field UpgradeInProgressIdChange        string
+---@field WebIsMagic                       string
+
+---@class misc.Occl
+---@field BuildingsOcclude string
+---@field MarkColor        string
+---@field MarkImage        string
+---@field OccluderColor    string
+
+---@class misc.Ping
+---@field PingAdvisorColor  string
+---@field PingAttackColor   string
+---@field PingColor         string
+---@field PingWaypointColor string
+
+---@class misc.Plac
+---@field PaidStructureColor   string
+---@field UnpaidStructureColor string
+
+---@class misc.Ques
+---@field QuestIndicatorTimeout string
+
+---@class misc.Sele
+---@field AllyOffset           string
+---@field ColorEnemy           string
+---@field ColorFriend          string
+---@field ColorNeutral         string
+---@field ImageWalkableZOffset string
+---@field NumSizes             string
+---@field ScaleFactor          string
+---@field Size00               string
+---@field Size01               string
+---@field Texture00            string
+---@field Texture01            string
+---@field Texture02            string
+---@field TextureDotted00      string
+---@field TextureDotted01      string
+---@field TextureDotted02      string
+
+---@class misc.Soun
+---@field Attenuation       string
+---@field MaxDist           string
+---@field MinDist           string
+---@field MusicFadeInterval string
+---@field MusicFadeRate     string
+
+---@class misc.TALT
+---@field DependencyOr string
+---@field Name         string
+
+---@class misc.TWN1
+---@field DependencyOr string
+---@field Name         string
+---@field XPFactor     string
+
+---@class misc.TWN2
+---@field DependencyOr string
+---@field Name         string
+---@field XPFactor     string
+
+---@class misc.TWN3
+---@field DependencyOr string
+---@field Name         string
+---@field XPFactor     string
+
+---@class misc.Targ
+---@field SelTargetColor   string
+---@field TargetLightColor string
+
+---@class misc.Team
+---@field ColorIndexAlly   string
+---@field ColorIndexCreep  string
+---@field ColorIndexEnemy  string
+---@field ColorIndexPlayer string
+
+---@class misc.Terr
+---@field Color     string
+---@field Density   string
+---@field End       string
+---@field MaxHeight string
+---@field MaxSlope  string
+---@field MinHeight string
+---@field Start     string
+---@field Style     string
+
+---@class misc.Unpa
+---@field bottom string
+---@field left   string
+---@field right  string
+---@field top    string
+
+---@class misc.Wate
+---@field DeepLevel        string
+---@field DeepLevelPathing string
+---@field MaxDepth         string
+---@field MinDepth         string
+---@field WavesDepth       string
+
+---@alias ID           string|integer
+
+---@alias abilitysData table<ID, abilityData>
+---@alias abilityData  table<string, string>
+
+---@alias unitsData table<ID, unitData>
+---@alias unitData  table<string, string>
+
+---@alias itemsData table<ID, itemData>
+---@alias itemData  table<string, string>
+
+---@alias destructablesData table<ID, destructableData>
+---@alias destructableData  table<string, string>
+
+---@alias doodadsData table<ID, doodadData>
+---@alias doodadData  table<string, string>
+
+---@alias buffsData table<ID, buffData>
+---@alias buffData  table<string, string>
+
+---@alias upgradesData table<ID, upgradeData>
+---@alias upgradeData  table<string, string>
+
+---@class jass.slk
+---@field unit           unitsData         @ 单位数据
+---@field item           itemsData         @ 物品数据
+---@field destructable   destructablesData @ 可破坏物数据
+---@field doodad         doodadsData       @ 装饰物数据
+---@field ability        abilitysData      @ 技能数据
+---@field buff           buffsData         @ 状态数据
+---@field upgrade        upgradesData      @ 科技数据
+---@field misc           miscsData         @ 杂项数据
+local slk = {}
+
+return slk

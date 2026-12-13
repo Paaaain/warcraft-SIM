@@ -1,179 +1,266 @@
--- sim/src/sim/globals.lua — basic.lua 里的全局环境：PATH/import/register_japi/post_message
+-- sim/globals.lua — 安装/还原地图脚本可见的全局环境
+--
+-- 真实运行时里，地图脚本能直接看到：
+--   import / register_japi / PATH / LOGPATH / MAPNAME / WARVERSION ...
+--   jass、japi、log 三个汇总表
+--   require 'jass.common'、require 'jass.code'、require 'jass.log' ...
+-- 这里把上述内容注入 _G，并在 uninstall 时还原。
 local U = require 'sim.util'
-local JassSource = require 'sim.jass_source'
 
 local G = {}
 
-local TYPE_DEFAULTS = {
-    boolean = false,
-    integer = 0,
-    real = 0.0,
-    number = 0.0,
-    string = '',
-    handle = 0,
-    unit = 0,
+--- 取某个模块的函数签名表（api.db.modules[mod].functions）
+local function db_functions_for(api, mod_name)
+    local mod = api.db and api.db.modules[mod_name]
+    return mod and mod.functions or {}
+end
+
+local MANUAL_MODULES = {
+    'jass.log', 'jass.storm', 'jass.lni', 'jass.slk', 'jass.runtime',
+    'jass.debug', 'jass.console', 'jass.message', 'jass.selector',
+    'jass.globals', 'jass.bignum', 'jass.hook', 'jass.dzapi',
+    'ffi', 'libxl', 'yasio', 'network', 'lpeglabel', 'debugger', 'snapshot',
 }
 
-function G.install(ctx)
-    local cfg = ctx.cfg
+local function make_loader(ctx)    local loaded = ctx.imports
 
-    -- 地图脚本按“句柄就是整数”的运行时编写，经常用 %d 格式化句柄。
-    -- sim 的对象句柄是 table（为了 __gc 泄漏检测），这里在 string.format 里自动转成 id。
-    if not package.__sim_format_wrapped then
-        package.__sim_format_wrapped = true
-        local raw_format = string.format
-        local NUMERIC_SPEC = { d = true, i = true, o = true, u = true, x = true, X = true, c = true }
-        string.format = function(fmt, ...)
-            if type(fmt) ~= 'string' then return raw_format(fmt, ...) end
-            -- LuaJIT/5.1 接受 C 的空格标志（如 % 7s），5.4 会报 invalid conversion
-            fmt = fmt:gsub('%%([%-%+ #0]*)(%d*)', function(flags, width)
-                if flags:find(' ', 1, true) then flags = flags:gsub(' ', '') end
-                return '%' .. flags .. width
-            end)
-            local n = select('#', ...)
-            if n == 0 then return raw_format(fmt) end
-            local args = table.pack(...)
-            local argIndex = 0
-            local i = 1
-            while i <= #fmt do
-                local ch = fmt:sub(i, i)
-                if ch == '%' then
-                    local j = i + 1
-                    if fmt:sub(j, j) == '%' then
-                        i = j + 1
-                    else
-                        while j <= #fmt and fmt:sub(j, j):match '[%-%+ #0%d%.%$]' do j = j + 1 end
-                        local spec = fmt:sub(j, j)
-                        if spec ~= '' then
-                            argIndex = argIndex + 1
-                            local value = args[argIndex]
-                            if NUMERIC_SPEC[spec] and type(value) == 'table' then
-                                local rec = rawget(value, '__rec')
-                                if rec then args[argIndex] = rec.id end
-                            end
-                        end
-                        i = j + 1
-                    end
-                else
-                    i = i + 1
-                end
-            end
-            return raw_format(fmt, table.unpack(args, 1, args.n))
+    local function pick_base()
+        return rawget(_G, 'PATH') or ctx.cfg.path or '.'
+    end
+
+    local function load_path(path)
+        local chunk, err = loadfile(path)
+        if chunk then return chunk end
+        -- 中文路径兜底：io.open 读入后 load
+        local f = io.open(path, 'rb')
+        if not f then return nil, err end
+        local src = f:read('a')
+        f:close()
+        local chunk2, err2 = load(src, '@' .. path:gsub('\\', '/'), 't')
+        if chunk2 then return chunk2 end
+        return nil, err2
+    end
+
+    local function run_module(path)
+        local norm = U.normpath(path)
+        local cached = loaded[norm]
+        if cached ~= nil then
+            if cached == true then return true end
+            return cached
         end
-    end
-
-    -- 生成的全局变量
-    for _, gv in ipairs(ctx.db.globalvars or {}) do
-        local value = gv.value
-        if value == nil then value = TYPE_DEFAULTS[gv.type or 'string'] end
-        rawset(_G, gv.name, value)
-    end
-
-    rawset(_G, 'PATH', cfg.path ~= '' and cfg.path or '')
-    rawset(_G, 'LOGPATH', cfg.log_path ~= '' and cfg.log_path or cfg.data_dir)
-    rawset(_G, 'MAPVERSION', cfg.map_version or '')
-    rawset(_G, 'BUILDDATE', cfg.build_date or '')
-    rawset(_G, 'LOCAL', cfg.local_mode ~= false)
-    rawset(_G, 'MAPNAME', cfg.map_name or 'SimMap')
-    rawset(_G, 'SAFEMAPNAME', (cfg.map_name or 'SimMap'):gsub('[^%w_]', '_'))
-    rawset(_G, 'WARVERSION', cfg.war_version or '1.27a')
-
-    -- package.path：sim 源码 + 被测脚本目录
-    local simSrc = cfg.sim_root .. '/src/?.lua;' .. cfg.sim_root .. '/src/?/init.lua'
-    local scriptRoot = (cfg.path ~= '' and (cfg.path .. '/?.lua;' .. cfg.path .. '/?/init.lua')) or ''
-    local parts = { simSrc }
-    if scriptRoot ~= '' then parts[#parts + 1] = scriptRoot end
-    parts[#parts + 1] = package.path
-    package.path = table.concat(parts, ';')
-
-    -- import：支持相对路径导入
-    local loaded = {}
-    local function resolveRelative(name, callerDir)
-        local dots = name:match '^(%.*)' or ''
-        local rest = name:sub(#dots + 1)
-        local dir = callerDir
-        local ups = #dots - 1
-        for _ = 1, math.max(0, ups) do dir = U.dirname(dir) end
-        local rel = rest:gsub('%.', '/') .. '.lua'
-        return dir .. '/' .. rel
-    end
-
-    rawset(_G, 'import', function(moduleName)
-        local name = tostring(moduleName or '')
-        local info = debug.getinfo(2, 'S')
-        local source = info and info.source or ''
-        local callerDir = cfg.path ~= '' and cfg.path or '.'
-        if source:sub(1, 1) == '@' then
-            callerDir = U.dirname(source:sub(2))
+        loaded[norm] = true -- 循环 import 的哨兵
+        local chunk, err = load_path(path)
+        if not chunk then
+            loaded[norm] = nil
+            return nil, err
         end
+        local ok, result = xpcall(chunk, function(e)
+            return debug.traceback(tostring(e), 2)
+        end)
+        if not ok then
+            loaded[norm] = nil
+            error(result, 0)
+        end
+        if result == nil then result = true end
+        loaded[norm] = result
+        package.loaded[norm] = result
+        return result
+    end
 
-        if name:sub(1, 1) ~= '.' then
+    --- import 的实现：支持 ".module"（当前文件目录）、"..module"（上一级）
+    local function import(name)
+        if type(name) ~= 'string' or name == '' then
+            error('import: 模块名必须是字符串', 2)
+        end
+        local dots = name:match('^(%.*)') or ''
+        if dots == '' then
             local ok, result = pcall(require, name)
             if ok then return result end
-            -- 再试脚本目录下的同名文件
-            local cand = callerDir .. '/' .. name:gsub('%.', '/') .. '.lua'
-            if U.file_exists(cand) then
-                name = './' .. name
-            else
-                error(('import: 找不到模块 %q\n%s'):format(tostring(moduleName), tostring(result)), 2)
-            end
-        end
-
-        local path = resolveRelative(name, callerDir)
-        if loaded[path] ~= nil then return loaded[path] end
-        local chunk, err = U.loadfile(path)
-        if not chunk then
-            error(('import: 加载失败 %s\n%s'):format(path, tostring(err)), 2)
-        end
-        local result = chunk()
-        if result == nil then result = true end
-        loaded[path] = result
-        return result
-    end)
-
-    -- register_japi：解析 JASS 风格声明并注册到 jass.japi
-    -- 与 Jass/Base、Jass/Japi 下的 .j 文件使用同一个解析器。
-    rawset(_G, 'register_japi', function(definition)
-        local declarations = JassSource.parse(definition)
-        ctx.registeredJapi = ctx.registeredJapi or {}
-        local count = 0
-        for _, declaration in ipairs(declarations) do
-            local name = declaration.name
-            local sig = JassSource.toSig(declaration)
-            ctx.sigOf['jass.japi'][name] = sig
-            -- 已经实现过语义的接口保持真实行为（例如 DzGetMouseX / DzFrameSetText）
-            if not ctx:has('jass.japi', name) then
-                local rtype = sig.returns[1]
-                local fallback = function(...)
-                    if rtype == nil then return nil end
-                    if rtype == 'integer' then return 0 end
-                    if rtype == 'real' then return 0.0 end
-                    if rtype == 'boolean' then return false end
-                    if rtype == 'string' then return '' end
-                    return nil
-                end
-                ctx:def('jass.japi', name, fallback)
-                -- jass.common 里有同名实现时直接复用（如 UnitAlive）
-                if ctx.sigOf['jass.common'][name] then
-                    ctx.semantic['jass.japi'][name] = function(...) return ctx:common(name)(...) end
+            -- require 找不到时，回退到按脚本目录搜索
+            local base = pick_base()
+            local rel = name:gsub('%.', '/')
+            local candidates = {
+                U.joinpath(base, rel .. '.lua'),
+                U.joinpath(base, rel, 'init.lua'),
+            }
+            for _, path in ipairs(candidates) do
+                if U.file_exists(path) then
+                    return run_module(path)
                 end
             end
-            ctx.api['jass.japi'][name] = nil
-            ctx.registeredJapi[name] = sig
-            count = count + 1
+            error(result, 2)
         end
-        return count
-    end)
 
-    -- post_message：记录到 ctx.messages（不真的联网）
-    rawset(_G, 'post_message', function(url, body)
-        ctx.messages[#ctx.messages + 1] = {
-            kind = 'post', url = tostring(url or ''), body = tostring(body or ''), at = ctx.sched.now,
+        local caller = debug.getinfo(2, 'S')
+        local source = caller and caller.source or ''
+        local base
+        if source:sub(1, 1) == '@' then
+            base = U.dirname(source:sub(2))
+        else
+            base = pick_base()
+        end
+        for _ = 2, #dots do
+            base = U.dirname(base)
+        end
+        local rest = name:sub(#dots + 1)
+        local rel = rest:gsub('%.', '/')
+        local candidates = {
+            U.joinpath(base, rel .. '.lua'),
+            U.joinpath(base, rel, 'init.lua'),
         }
+        for _, path in ipairs(candidates) do
+            if U.file_exists(path) then
+                return run_module(path)
+            end
+        end
+        error(string.format('import: 找不到模块 %q\n  已尝试:\n    %s', name,
+            table.concat(candidates, '\n    ')), 2)
+    end
+
+    return import
+end
+
+--- 安装全局环境
+---@param ctx table 上下文
+---@param api table API 实例
+function G.install(ctx, api)
+    local cfg = ctx.cfg
+    local saved = {}
+    local created = {}
+
+    local function set_global(name, value)
+        local old = rawget(_G, name)
+        if old == nil then created[#created + 1] = name else saved[name] = old end
+        rawset(_G, name, value)
+    end
+
+    local script_dir = cfg.path or '.'
+    set_global('PATH', script_dir)
+    set_global('LOGPATH', cfg.log_path ~= '' and cfg.log_path or (cfg.data_dir or ''))
+    set_global('MAPVERSION', cfg.map_version or '')
+    set_global('BUILDDATE', cfg.build_date or '')
+    set_global('LOCAL', cfg.local_mode ~= false)
+    set_global('MAPNAME', cfg.map_name or 'SimMap')
+    set_global('SAFEMAPNAME', (cfg.map_name or 'SimMap'):gsub('[^%w_]', '_'))
+    set_global('WARVERSION', cfg.war_version or '1.27a')
+
+    set_global('fourCC', function(value)
+        if type(value) == 'number' then return value end
+        local text = tostring(value or '')
+        if #text ~= 4 then return nil end
+        local a, b, c, d = text:byte(1, 4)
+        local v = ((a * 256 + b) * 256 + c) * 256 + d
+        if v > 0x7FFFFFFF then v = v - 0x100000000 end
+        return v
     end)
 
-    -- 常用调试入口（地图脚本里偶尔会用）
-    rawset(_G, 'print', rawget(_G, 'print'))
+    set_global('import', make_loader(ctx))
+    set_global('register_japi', function(definition)
+        return api:register_japi(definition)
+    end)
+
+    ---------------------------------------------------------------------
+    -- 模块表
+    ---------------------------------------------------------------------
+    local modules = api.modules
+    ctx.api = api
+
+    local extra = require('sim.modules').install(ctx, api)
+    for mod_name, instance in pairs(extra) do
+        modules[mod_name] = instance
+        package.preload[mod_name] = function() return instance end
+        package.loaded[mod_name] = instance
+    end
+
+    for _, mod_name in ipairs({ 'jass.common', 'jass.code', 'jass.ai', 'jass.japi' }) do
+        if modules[mod_name] then
+            package.preload[mod_name] = function() return modules[mod_name] end
+            package.loaded[mod_name] = modules[mod_name]
+        end
+    end
+
+    -- jass 汇总表：依次查 common -> code -> japi -> ai
+    local jass_lookup = { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' }
+    local jass_proxy = setmetatable({}, {
+        __index = function(_, key)
+            for _, mod_name in ipairs(jass_lookup) do
+                local m = modules[mod_name]
+                local v = m and m[key]
+                if v ~= nil then return v end
+            end
+            return nil
+        end,
+        __metatable = false,
+    })
+    set_global('jass', jass_proxy)
+    set_global('japi', modules['jass.japi'])
+    set_global('log', modules['jass.log'])
+    package.preload['jass'] = function() return jass_proxy end
+    package.loaded['jass'] = jass_proxy
+
+    -- 函数也挂到全局：JASS 转 Lua 的脚本、以及习惯直接写 CreateUnit(...) 的地图代码
+    -- 依赖这一点（真实平台同样暴露了大量全局 JASS 函数/常量）。
+    local installed_functions = 0
+    for _, mod_name in ipairs({ 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' }) do
+        local m = modules[mod_name]
+        if m then
+            for fname in pairs(db_functions_for(api, mod_name)) do
+                if rawget(_G, fname) == nil then
+                    rawset(_G, fname, m[fname])
+                    created[#created + 1] = fname
+                    installed_functions = installed_functions + 1
+                end
+            end
+        end
+    end
+    ctx.installed_functions = installed_functions
+
+    ---------------------------------------------------------------------
+    -- 常量（同时挂到全局，JASS 转 Lua 的脚本会直接使用）
+    ---------------------------------------------------------------------
+    local installed, skipped = api:install_constants(_G)
+    ctx.constant_count = installed
+    ctx.constant_skipped = skipped
+
+    ---------------------------------------------------------------------
+    -- 兼容模式（LuaJIT / Lua 5.1 地图脚本）
+    ---------------------------------------------------------------------
+    if cfg.compat then
+        local added = require('sim.compat').install(ctx, set_global)
+        ctx.compat_globals = added
+    end
+
+    ---------------------------------------------------------------------
+    -- print
+    ---------------------------------------------------------------------
+    set_global('print', function(...) ctx:print(...) end)
+    ctx.saved_globals = saved
+    ctx.created_globals = created
+    return true
+end
+
+--- 还原全局环境
+function G.uninstall(ctx)
+    if not ctx then return end
+    for name, value in pairs(ctx.saved_globals or {}) do
+        rawset(_G, name, value)
+    end
+    for _, name in ipairs(ctx.created_globals or {}) do
+        rawset(_G, name, nil)
+    end
+    local names = {
+        'jass.common', 'jass.code', 'jass.ai', 'jass.japi', 'jass.log', 'jass.storm',
+        'jass.lni', 'jass.slk', 'jass.runtime', 'jass.debug', 'jass.console',
+        'jass.message', 'jass.selector', 'jass.globals', 'jass.bignum', 'jass.hook',
+        'jass.dzapi', 'jass', 'ffi', 'libxl', 'yasio', 'network', 'lpeglabel',
+        'debugger', 'snapshot', 'sim',
+    }
+    for _, name in ipairs(names) do
+        package.loaded[name] = nil
+        package.preload[name] = nil
+    end
+    ctx.saved_globals = nil
+    ctx.created_globals = nil
 end
 
 return G

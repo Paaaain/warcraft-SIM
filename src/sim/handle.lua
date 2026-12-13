@@ -1,372 +1,307 @@
--- sim/src/sim/handle.lua — 句柄注册表 / 引用计数 / 泄漏跟踪
+-- sim/handle.lua — 句柄注册表
 --
--- 设计要点：
---   * 对象句柄是带隐藏字段 `__rec` 的 table，拥有 __gc 终结器，
---     因此「Lua 已回收但从未销毁」可以被捕获（真实的句柄泄漏形态）。
---   * 值句柄（frame / texture 等，声明为 integer）直接以整数 id 表示，
---     由注册表跟踪，靠 Destroy* 释放（真实运行时同样是整数）。
---   * 每个句柄都记录创建位置，泄漏报告可直接指出创建位置。
+-- 真实魔兽里句柄是内存对象（开启 jass.runtime.handle_level=2 时在 Lua 侧是 userdata）。
+-- 本地虚拟机用 table 代理对象表示句柄，并登记在注册表里：
+--   * 记录类型 / 创建时间 / 创建调用栈，泄漏报告据此定位“谁创建了没销毁”；
+--   * 对象被 Lua GC 回收（代理的 __gc）但从未 Destroy 时标记 collected，可检测典型泄漏；
+--   * Destroy 之后继续使用会记录 use_after_destroy；重复 Destroy 记录 double_destroy。
+--
+-- 代理对象本身很轻：{ __rec = rec }，状态存放在 recs[id].state，不阻止 __gc。
 local U = require 'sim.util'
 
-local H = {}
-H.__index = H
+local Handle = {}
+Handle.__index = Handle
 
--- 需要脚本显式销毁的对象类型（增量即为泄漏）
-local TRANSIENT = {
-    group              = true,
-    force              = true,
-    location           = true,
-    rect               = true,
-    region             = true,
-    boolexpr           = true,
-    conditionfunc      = true,
-    filterfunc         = true,
-    trigger            = true,
-    triggercondition   = true,
-    triggeraction      = true,
-    timer              = true,
-    timerdialog        = true,
-    dialog             = true,
-    button             = true,
-    quest              = true,
-    questitem          = true,
-    defeatcondition    = true,
-    leaderboard        = true,
-    multiboard         = true,
-    multiboarditem     = true,
-    texttag            = true,
-    effect             = true,
-    lightning          = true,
-    image              = true,
-    ubersplat          = true,
-    sound              = true,
-    fogmodifier        = true,
-    weathereffect      = true,
-    terraindeformation = true,
-    trackable          = true,
-    unitpool           = true,
-    itempool           = true,
-    -- japi / UI
-    frame              = true,
-    texture            = true,
-    fontstring         = true,
-    sprite             = true,
-    region2d           = true,
-    commandbutton      = true,
-    video              = true,
-    model              = true,
+-----------------------------------------------------------------------------
+-- 代理元表
+-----------------------------------------------------------------------------
+local proxy_mt = {
+    __tostring = function(self)
+        local rec = rawget(self, '__rec')
+        if not rec then return 'handle<invalid>' end
+        return string.format('%s:%#x', rec.type, rec.id)
+    end,
+    __gc = function(self)
+        local rec = rawget(self, '__rec')
+        if not rec then return end
+        if not rec.destroyed then
+            rec.collected = true
+            local ctx = rec.ctx
+            if ctx and ctx.sched then rec.collected_at = ctx.sched.now end
+        end
+    end,
+    __metatable = false,
 }
 
--- 世界对象：结束仍存活是正常的，仅作为提示
--- （hashtable / gamecache 通常全局只建一次，且引擎不等价于“销毁”，按世界对象处理）
-local PERSISTENT = {
-    unit = true,
-    item = true,
-    destructable = true,
-    player = true,
-    ability = true,
-    buff = true,
-    event = true,
-    hashtable = true,
-    gamecache = true,
-}
-
-H.TRANSIENT = TRANSIENT
-H.PERSISTENT = PERSISTENT
-
-function H.create(cfg)
-    local self = setmetatable({}, H)
-    self.cfg = cfg or {}
-    self.nextId = 0x100000
-    self.records = {}                               -- id -> rec
-    self.order = {}                                 -- 创建顺序（id 列表，便于报告）
-    self.alive = {}                                 -- id -> true
-    self.byType = {}                                -- type -> 存活计数
-    self.maxId = 0x100000
-    self.objOf = setmetatable({}, { __mode = 'v' }) -- id -> 对象句柄（弱引用，允许 GC）
-    self.issues = {
-        use_after_destroy = { count = 0, samples = {} },
-        double_destroy = { count = 0, samples = {} },
-        ref_underflow = { count = 0, samples = {} },
-    }
-    self.gcLeaks = {} -- 被 GC 但未销毁
-    self.traceEnabled = true
-    self.nowFn = function() return 0 end
+function Handle.new(ctx)
+    local self = setmetatable({
+        ctx = ctx,
+        recs = {},                                   -- id -> rec（强引用，保存状态）
+        proxies = setmetatable({}, { __mode = 'v' }), -- id -> 代理（弱引用，允许 GC）
+        next_id = 0x100000,
+        created_total = 0,
+        destroyed_total = 0,
+        counts = {},                                 -- type -> 存活数量
+        usage = {},                                  -- 使用问题："double_destroy" / "use_after_destroy"
+        usage_records = {},
+        trace_handles = true,
+    }, Handle)
     return self
 end
 
-function H:setClock(fn) self.nowFn = fn end
-
-function H:isObject(type)
-    return TRANSIENT[type] == true or PERSISTENT[type] == true
+function Handle:is_a(child_type, parent_type)
+    if not parent_type or parent_type == '' or parent_type == 'handle' or parent_type == 'agent' then
+        return true
+    end
+    if child_type == parent_type then return true end
+    local db = self.ctx and self.ctx.db
+    local types = db and db.types or {}
+    local seen = {}
+    local t = child_type
+    while t and not seen[t] do
+        seen[t] = true
+        local info = types[t]
+        t = info and info.super
+        if t == parent_type then return true end
+        if not t then break end
+    end
+    -- 常见兼容：widget/agent 家族
+    if parent_type == 'widget' then
+        return child_type == 'unit' or child_type == 'item' or child_type == 'destructable'
+    end
+    return false
 end
 
-function H:isTransient(type)
-    return TRANSIENT[type] == true
+function Handle:wrap(rec)
+    local proxy = self.proxies[rec.id]
+    if proxy then return proxy end
+    proxy = setmetatable({ __rec = rec }, proxy_mt)
+    self.proxies[rec.id] = proxy
+    return proxy
 end
 
-function H:isPersistent(type)
-    return PERSISTENT[type] == true
+--- 创建一个句柄对象
+---@param type_name string
+---@param state table?
+---@param meta table?  额外元信息（例如 timer 的周期、trigger 的名字）
+function Handle:create(type_name, state, meta)
+    local ctx = self.ctx
+    local id = self.next_id
+    self.next_id = self.next_id + 1
+    local rec = {
+        id = id,
+        type = type_name,
+        state = state or {},
+        meta = meta,
+        created = ctx.sched and ctx.sched.now or 0,
+        seq = self.created_total,
+        destroyed = false,
+        collected = false,
+        ctx = ctx,
+    }
+    if self.trace_handles then
+        rec.stack = U.short_stack(8, 2, ctx.simRoot)
+        rec.site = U.callsite(2, ctx.simRoot)
+    end
+    self.recs[id] = rec
+    self.created_total = self.created_total + 1
+    self.counts[type_name] = (self.counts[type_name] or 0) + 1
+    return self:wrap(rec)
 end
 
-local OBJ_MT = {}
-OBJ_MT.__index = function(t, k)
-    if k == '__rec' then return rawget(t, '__rec') end
+--- 从代理/整数 id 找到 rec
+function Handle:rec_of(value)
+    if value == nil then return nil end
+    if type(value) == 'table' then
+        return rawget(value, '__rec')
+    end
+    if type(value) == 'number' then
+        return self.recs[value]
+    end
     return nil
 end
-OBJ_MT.__tostring = function(t)
-    local rec = rawget(t, '__rec')
-    if not rec then return 'handle<collected>' end
-    return ('%s:0x%06X'):format(rec.type, rec.id)
+
+function Handle:type_of(value)
+    local rec = self:rec_of(value)
+    return rec and rec.type
 end
-OBJ_MT.__eq = function(a, b)
-    local ra, rb = rawget(a, '__rec'), rawget(b, '__rec')
-    if not ra or not rb then return false end
-    return ra.id == rb.id
-end
-local function handleNumber(v)
-    if type(v) == 'number' then return v end
-    local rec = type(v) == 'table' and rawget(v, '__rec')
+
+function Handle:id_of(value)
+    local rec = self:rec_of(value)
     return rec and rec.id or 0
 end
-OBJ_MT.__lt = function(a, b) return handleNumber(a) < handleNumber(b) end
-OBJ_MT.__le = function(a, b) return handleNumber(a) <= handleNumber(b) end
-OBJ_MT.__gc = function(t)
-    local rec = rawget(t, '__rec')
-    if rec and rec.alive and not rec.leakIgnore then
-        rec.gcAt = true
+
+function Handle:is_valid(value)
+    local rec = self:rec_of(value)
+    return rec ~= nil and not rec.destroyed
+end
+
+function Handle:is_destroyed(value)
+    local rec = self:rec_of(value)
+    return rec ~= nil and rec.destroyed
+end
+
+--- 获取句柄状态；已销毁则报错（供 native 使用）
+function Handle:state(value, where)
+    local rec = self:rec_of(value)
+    if not rec then
+        error(string.format('%s: 无效句柄 (%s)', where or 'native', tostring(value)), 3)
     end
-end
-
-function H:new(type, ctor, opts)
-    opts = opts or {}
-    local id = self.nextId
-    self.nextId = self.nextId + 1
-    self.maxId = math.max(self.maxId, id)
-
-    local rec = {
-        id = id,
-        type = type,
-        ctor = ctor,
-        kind = 'object',
-        refs = opts.refs or 0,
-        alive = true,
-        created = self.nowFn(),
-        trace = (self.traceEnabled and opts.trace ~= false) and U.trace(2) or nil,
-        tag = opts.tag,
-    }
-    self.records[id] = rec
-    self.order[#self.order + 1] = id
-    self.alive[id] = true
-    self.byType[type] = (self.byType[type] or 0) + 1
-
-    local obj = setmetatable({}, OBJ_MT)
-    rawset(obj, '__rec', rec)
-    rec.obj = nil
-    self.objOf[id] = obj
-    if self.onCreate then self.onCreate(rec, obj) end
-    return obj
-end
-
-function H:newValue(type, ctor, opts)
-    opts = opts or {}
-    local id = self.nextId
-    self.nextId = self.nextId + 1
-    self.maxId = math.max(self.maxId, id)
-
-    local rec = {
-        id = id,
-        type = type,
-        ctor = ctor,
-        kind = 'value',
-        refs = 0,
-        alive = true,
-        created = self.nowFn(),
-        trace = (self.traceEnabled and opts.trace ~= false) and U.trace(2) or nil,
-        tag = opts.tag,
-    }
-    self.records[id] = rec
-    self.order[#self.order + 1] = id
-    self.alive[id] = true
-    self.byType[type] = (self.byType[type] or 0) + 1
-    if self.onCreate then self.onCreate(rec, id) end
-    return id
-end
-
--- 句柄/整数 -> 记录
-function H:rec(v)
-    if type(v) == 'number' then
-        return self.records[v]
+    if rec.destroyed then
+        self:record_use_after_destroy(rec, where)
+        error(string.format('%s: 使用已销毁的句柄 %s:%#x%s', where or 'native',
+            rec.type, rec.id, rec.site and ('（创建于 ' .. rec.site .. '）') or ''), 3)
     end
-    if type(v) == 'table' then
-        return rawget(v, '__rec')
+    return rec.state, rec
+end
+
+function Handle:record_usage(kind, rec, detail)
+    self.usage[kind] = (self.usage[kind] or 0) + 1
+    local list = self.usage_records[kind]
+    if not list then
+        list = {}
+        self.usage_records[kind] = list
     end
-    return nil
-end
-
-function H:id(v)
-    local rec = self:rec(v)
-    return rec and rec.id or (type(v) == 'number' and v or nil)
-end
-
-function H:typeOf(v)
-    local rec = self:rec(v)
-    return rec and rec.type or nil
-end
-
-function H:isAlive(v)
-    local rec = self:rec(v)
-    return rec ~= nil and rec.alive == true
-end
-
-function H:_sample(bucket, rec, what)
-    bucket.count = bucket.count + 1
-    if #bucket.samples < 5 then
-        bucket.samples[#bucket.samples + 1] = {
-            what = what,
-            id = rec and rec.id,
-            type = rec and rec.type,
-            trace = rec and rec.trace,
+    if #list < 100 then
+        list[#list + 1] = {
+            type = rec.type,
+            id = rec.id,
+            site = rec.site,
+            detail = detail,
+            destroyed_site = rec.destroyed_site,
+            time = self.ctx.sched and self.ctx.sched.now or 0,
+            where = U.callsite(3, self.ctx.simRoot),
         }
     end
 end
 
--- 校验一个传入 native 的句柄；返回记录（已销毁时记录问题并按策略报错）
-function H:check(v, where)
-    local rec = self:rec(v)
-    if rec == nil then return nil end
-    if not rec.alive then
-        self:_sample(self.issues.use_after_destroy, rec, where)
-        if self.cfg.strict_use_after_destroy then
-            error(('%s: 使用了已销毁的句柄 %s (创建于 %s)'):format(
-                where or '?', tostring(rec.type), rec.trace or '?'), 3)
-        end
-    end
-    return rec
+function Handle:record_use_after_destroy(rec, where)
+    local key = 'uad:' .. rec.id
+    if self.usage[key] then return end
+    self.usage[key] = true
+    self:record_usage('use_after_destroy', rec, where)
 end
 
-function H:destroy(v, opts)
-    opts = opts or {}
-    local rec = self:rec(v)
-    if rec == nil then return false end
-    if not rec.alive then
-        self:_sample(self.issues.double_destroy, rec, opts.reason or 'destroy')
+--- 销毁句柄（幂等：重复销毁只记录，不报错）
+---@return boolean destroyed 是否真的完成了销毁
+function Handle:destroy(value, where)
+    local rec = self:rec_of(value)
+    if not rec then
         return false
     end
-    if rec.refs > 0 and opts.force ~= true then
-        -- 仍有 Lua 侧引用：真实运行时会被引用计数拦住，这里记录但不阻止
-        rec.destroyedWithRefs = rec.refs
+    if rec.destroyed then
+        self:record_usage('double_destroy', rec, where)
+        return false
     end
-    rec.alive = false
-    rec.destroyedAt = self.nowFn()
-    rec.destroyedBy = opts.reason
-    self.alive[rec.id] = nil
-    self.byType[rec.type] = (self.byType[rec.type] or 1) - 1
-    self.objOf[rec.id] = nil
+    rec.destroyed = true
+    rec.destroyed_at = self.ctx.sched and self.ctx.sched.now or 0
+    rec.destroyed_site = U.short_stack(6, 2, self.ctx.simRoot)
+    rec.state_backup = rec.state
+    rec.state = nil
+    self.counts[rec.type] = math.max(0, (self.counts[rec.type] or 1) - 1)
+    self.destroyed_total = self.destroyed_total + 1
+    self.proxies[rec.id] = nil
+    if self.ctx.on_destroy then self.ctx:on_destroy(rec) end
     return true
 end
 
-function H:ref(v)
-    local rec = self:rec(v)
-    if rec then rec.refs = rec.refs + 1 end
-    return rec
+--- 兼容旧脚本：Destroy 之后仍保留 rec，可查询 id/type
+function Handle:get_rec(value)
+    return self:rec_of(value)
 end
 
-function H:unref(v)
-    local rec = self:rec(v)
-    if not rec then return end
-    rec.refs = rec.refs - 1
-    if rec.refs < 0 then
-        rec.refs = 0
-        self:_sample(self.issues.ref_underflow, rec, 'unref')
+--- 校验参数是否为期望类型的句柄对象；nil/0 视为 null handle 返回 nil
+function Handle:expect(value, expected, where)
+    if value == nil or value == 0 then return nil end
+    local tv = type(value)
+    local rec
+    if tv == 'table' then
+        rec = rawget(value, '__rec')
+    elseif tv == 'number' then
+        rec = self.recs[value]
+        if not rec then
+            error(string.format('%s: 参数应为 %s 句柄，实际是数字 %s', where or 'native', expected, tostring(value)), 3)
+        end
+        return self:wrap(rec)
+    else
+        error(string.format('%s: 参数应为 %s 句柄，实际是 %s (%s)',
+            where or 'native', expected, tv, U.fmt(value)), 3)
     end
-end
-
-function H:count(type)
-    if type then return self.byType[type] or 0 end
-    local n = 0
-    for _ in pairs(self.alive) do n = n + 1 end
-    return n
-end
-
-function H:maxID()
-    return self.maxId
-end
-
--- 为同一个 id 取回对象句柄（弱引用；没有就重建包装）
-function H:object(id)
-    local rec = self.records[id]
-    if not rec or not rec.alive then return nil end
-    local obj = self.objOf[id]
-    if obj then return obj end
-    obj = setmetatable({}, OBJ_MT)
-    rawset(obj, '__rec', rec)
-    self.objOf[id] = obj
-    return obj
-end
-
-function H:handle(id, type)
-    if type ~= nil then
-        local rec = self.records[id]
-        if rec and rec.type == type then return self:object(id) end
-        if rec and rec.kind == 'value' then return id end
-        return self:object(id) or id
+    if not rec then
+        error(string.format('%s: 参数应为 %s 句柄，实际是 table（不是句柄对象）', where or 'native', expected), 3)
     end
-    local rec = self.records[id]
-    if rec and rec.kind == 'value' then return id end
-    return self:object(id) or id
+    if not self:is_a(rec.type, expected) then
+        error(string.format('%s: 参数类型错误，期望 %s，实际 %s:%#x', where or 'native',
+            expected, rec.type, rec.id), 3)
+    end
+    if rec.destroyed then
+        self:record_use_after_destroy(rec, where)
+        error(string.format('%s: 使用已销毁的句柄 %s:%#x%s', where or 'native', rec.type, rec.id,
+            rec.site and ('（创建于 ' .. rec.site .. '）') or ''), 3)
+    end
+    return value
 end
 
-function H:snapshot()
-    local snap = { counts = {}, ids = {}, at = self.nowFn() }
-    for id in pairs(self.alive) do
-        local rec = self.records[id]
-        if not rec.leakIgnore then
-            snap.ids[id] = rec.type
-            snap.counts[rec.type] = (snap.counts[rec.type] or 0) + 1
+--- 遍历某类型所有存活句柄（按 id 升序，保证可复现）
+function Handle:iter_alive(type_name)
+    local ids = {}
+    for id, rec in pairs(self.recs) do
+        if not rec.destroyed and (type_name == nil or rec.type == type_name) then
+            ids[#ids + 1] = id
         end
     end
-    return snap
+    table.sort(ids)
+    local i = 0
+    return function()
+        while true do
+            i = i + 1
+            local id = ids[i]
+            if not id then return nil end
+            local rec = self.recs[id]
+            if rec and not rec.destroyed then
+                return self:wrap(rec), rec
+            end
+        end
+    end
 end
 
--- 差异：返回 {types={ {type,before,after,delta} }, newIds={ {rec} }, totals}
-function H:diff(before, after)
+--- 统计信息快照
+function Handle:snapshot()
     local types = {}
-    local names = {}
-    for t in pairs(before.counts) do names[t] = true end
-    for t in pairs(after.counts) do names[t] = true end
-    for t in pairs(names) do
-        local b, a = before.counts[t] or 0, after.counts[t] or 0
-        if a ~= b then
-            types[#types + 1] = { type = t, before = b, after = a, delta = a - b }
+    for _, rec in pairs(self.recs) do
+        if not rec.destroyed then
+            types[rec.type] = (types[rec.type] or 0) + 1
         end
     end
-    table.sort(types, function(x, y)
-        if x.delta ~= y.delta then return x.delta > y.delta end
-        return x.type < y.type
+    return {
+        types = types,
+        total = U.count(types) > 0 and (function()
+            local n = 0
+            for _, c in pairs(types) do n = n + c end
+            return n
+        end)() or 0,
+        time = self.ctx.sched and self.ctx.sched.now or 0,
+    }
+end
+
+--- 找出未销毁的句柄明细
+---@param opts table|nil { ignore = {type=true}, after = time }
+function Handle:alive_list(opts)
+    opts = opts or {}
+    local ignore = opts.ignore or {}
+    local list = {}
+    for id, rec in pairs(self.recs) do
+        if not rec.destroyed and not ignore[rec.type] then
+            list[#list + 1] = rec
+        end
+    end
+    table.sort(list, function(a, b)
+        local ca, cb = self.counts[a.type] or 0, self.counts[b.type] or 0
+        if ca ~= cb then return ca > cb end
+        return a.id < b.id
     end)
-
-    local newIds = {}
-    for id in pairs(after.ids) do
-        if not before.ids[id] then
-            newIds[#newIds + 1] = self.records[id]
-        end
-    end
-    table.sort(newIds, function(x, y) return x.id < y.id end)
-
-    return { types = types, newIds = newIds, at = after.at }
+    return list
 end
 
--- GC 泄漏（Lua 已回收，但句柄从未销毁）
-function H:collectGcLeaks()
-    local out = {}
-    for _, id in ipairs(self.order) do
-        local rec = self.records[id]
-        if rec.gcAt and rec.alive and not rec.leakIgnore then
-            out[#out + 1] = rec
-        end
-    end
-    return out
-end
+return Handle
 
-return H

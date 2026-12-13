@@ -1,329 +1,289 @@
--- sim/src/sim/leak.lua — 泄漏快照 / 差异 / 报告
+-- sim/leak.lua — 句柄泄漏分析
+--
+-- 判定规则：
+--   transient 类型（点/单位组/计时器/触发器/特效……）结束时仍存活 => 泄漏；
+--   persistent 类型（单位/物品/可破坏物/玩家/哈希表……）=> 世界对象，只统计增量；
+--   owned 类型（事件/触发器条件/触发动作）由所属对象管理，不计泄漏；
+--   另外报告：Lua 侧已 GC 回收但从未 Destroy 的句柄、重复销毁、销毁后使用、Lua 堆变化。
+--   “自动占位对象”（未实现 native 按返回类型自动生成的句柄）单独归类，默认不计入泄漏。
+local U = require 'sim.util'
+local ObjectTypes = require 'sim.object_types'
 
-local L = {}
-L.__index = L
+local Leak = {}
+Leak.__index = Leak
 
-function L.new(handle, opts)
-    local self  = setmetatable({}, L)
-    self.handle = handle
-    self.opts   = opts or {}
-    self.ignore = {}
-    for _, t in ipairs(self.opts.ignore or {}) do self.ignore[t] = true end
-    return self
+-- 分类表集中在 sim/object_types.lua；这里保留别名供 report/测试直接引用
+Leak.TRANSIENT = ObjectTypes.TRANSIENT
+Leak.PERSISTENT = ObjectTypes.PERSISTENT
+Leak.OWNED = ObjectTypes.OWNED
+
+function Leak.classify(type_name)
+    return ObjectTypes.classify(type_name)
 end
 
-function L:snapshot()
-    return self.handle:snapshot()
+function Leak.new(ctx)
+    return setmetatable({
+        ctx = ctx,
+        baseline = nil,
+        sampling = false,
+        interval = 0,
+        next_sample = math.huge,
+        samples = {},
+        heap_marks = {},
+    }, Leak)
 end
 
--- 在 before/after 之间运行 fn，返回报告
-function L:watch(fn, opts)
+--- 记录一次采样（只统计 transient 数量）
+function Leak:maybe_sample(now)
+    if not self.sampling then return end
+    if now < self.next_sample then return end
+    while self.next_sample <= now do
+        self.next_sample = self.next_sample + self.interval
+    end
+    local snap = self.ctx.handle:snapshot()
+    local counts = {}
+    local total = 0
+    for type_name, count in pairs(snap.types) do
+        if Leak.classify(type_name) == 'transient' then
+            counts[type_name] = (counts[type_name] or 0) + count
+            total = total + count
+        end
+    end
+    self.samples[#self.samples + 1] = {
+        time = now,
+        total = total,
+        counts = counts,
+    }
+end
+
+function Leak:start_sampling(interval)
+    if not interval or interval <= 0 then return end
+    self.sampling = true
+    self.interval = interval
+    self.next_sample = self.ctx.sched.now + interval
+end
+
+function Leak:heap_kb()
+    collectgarbage('collect')
+    collectgarbage('collect')
+    return collectgarbage('count')
+end
+
+--- 生成快照（含存活 id 集合，用于精确判断“baseline 之后创建”的句柄）
+--- 自动占位对象（rec.synthetic）单独统计，不进入普通类型计数。
+function Leak:snapshot()
+    local handle = self.ctx.handle
+    local types = {}
+    local synthetic_types = {}
+    local ids = {}
+    local total = 0
+    local synthetic_total = 0
+    for id, rec in pairs(handle.recs) do
+        if not rec.destroyed then
+            ids[id] = true
+            if rec.synthetic then
+                synthetic_types[rec.type] = (synthetic_types[rec.type] or 0) + 1
+                synthetic_total = synthetic_total + 1
+            else
+                types[rec.type] = (types[rec.type] or 0) + 1
+                total = total + 1
+            end
+        end
+    end
+    return {
+        types = types,
+        synthetic_types = synthetic_types,
+        ids = ids,
+        total = total,
+        synthetic_total = synthetic_total,
+        time = self.ctx.sched.now,
+        heap = self:heap_kb(),
+    }
+end
+
+--- 只检查一段代码前后的句柄增量（脚本内 sim.leakcheck 使用）
+function Leak:watch(fn, opts)
     opts = opts or {}
     local before = self:snapshot()
-    local memBefore = collectgarbage 'count'
-    local ok, err = pcall(fn)
-    -- 主动回收一次，让“Lua 已回收但句柄未销毁”的泄漏能被观察到
-    collectgarbage 'collect'
-    collectgarbage 'collect'
+    local ok, err = xpcall(fn, function(e) return debug.traceback(tostring(e), 2) end)
     local after = self:snapshot()
-    local memAfter = collectgarbage 'count'
     local rep = self:build(before, after, opts)
-    rep.mem = {
-        before_kb = memBefore,
-        after_kb = memAfter,
-        delta_kb = memAfter - memBefore,
-    }
-    rep.error = (not ok) and tostring(err) or nil
-    if not ok then error(err, 0) end
+    if not ok then
+        rep.error = err
+        self.ctx.errors:capture('runtime', err, { origin = opts.origin })
+    end
     return rep
 end
 
-function L:build(before, after, opts)
-    opts = opts or {}
-    local h = self.handle
-    local diff = h:diff(before, after)
-    local rep = {
-        at = after.at,
-        window = after.at - before.at,
-        types = {},
-        leaks = {},
-        persistent = {},
-        gcLeaks = {},
-        issues = {
-            use_after_destroy = h.issues.use_after_destroy,
-            double_destroy = h.issues.double_destroy,
-            ref_underflow = h.issues.ref_underflow,
-        },
-        summary = { leakCount = 0, leakedTypes = 0, persistentDelta = 0, gcLeakCount = 0, issueCount = 0 },
-    }
-
-    local seen = {}
-
-    local ignore = {}
-    for t in pairs(self.ignore) do ignore[t] = true end
-    for _, t in ipairs(opts.ignore or {}) do ignore[t] = true end
-
-    for _, row in ipairs(diff.types) do
-        if not ignore[row.type] then
-            row.kind = h:isTransient(row.type) and 'transient' or 'persistent'
-            rep.types[#rep.types + 1] = row
-            if row.kind == 'transient' and row.delta > 0 then
-                rep.summary.leakedTypes = rep.summary.leakedTypes + 1
-                rep.summary.leakCount = rep.summary.leakCount + row.delta
-            elseif row.kind == 'persistent' and row.delta > 0 then
-                rep.summary.persistentDelta = rep.summary.persistentDelta + row.delta
-            end
-        end
-    end
-
-    for _, rec in ipairs(diff.newIds) do
-        if rec.alive and not ignore[rec.type] then
-            local entry = {
-                id = rec.id,
-                type = rec.type,
-                ctor = rec.ctor,
-                trace = rec.trace,
-                created = rec.created,
-                tag = rec.tag,
-                gc = rec.gcAt == true,
-            }
-            if h:isTransient(rec.type) then
-                rep.leaks[#rep.leaks + 1] = entry
-            else
-                rep.persistent[#rep.persistent + 1] = entry
-            end
-            seen[rec.id] = true
-        end
-    end
-
-    -- 基线之前就已泄漏（Lua 已回收但句柄从未销毁）的瞬时句柄
-    for _, rec in ipairs(h:collectGcLeaks()) do
-        if not ignore[rec.type] and h:isTransient(rec.type) and not seen[rec.id] then
-            rep.gcLeaks[#rep.gcLeaks + 1] = {
-                id = rec.id,
-                type = rec.type,
-                ctor = rec.ctor,
-                trace = rec.trace,
-                created = rec.created,
-                gc = true,
-            }
-            rep.summary.gcLeakCount = rep.summary.gcLeakCount + 1
-        end
-    end
-
-    for _, k in ipairs { 'use_after_destroy', 'double_destroy', 'ref_underflow' } do
-        rep.summary.issueCount = rep.summary.issueCount + rep.issues[k].count
-    end
-
-    table.sort(rep.leaks, function(a, b)
-        if a.type ~= b.type then return a.type < b.type end
-        return a.id < b.id
-    end)
-
-    return rep
-end
-
-function L:print(rep, maxDetail)
-    maxDetail = maxDetail or 12
+local function sorted_type_list(set)
     local out = {}
-    local function w(s) out[#out + 1] = s end
+    for type_name in pairs(set) do out[#out + 1] = type_name end
+    table.sort(out)
+    return out
+end
 
-    w ''
-    w(('===== 句柄检查报告 (t=%.2fs, 窗口 %.2fs) ====='):format(rep.at or 0, rep.window or 0))
-    if #rep.types == 0 then
-        w '句柄数量无变化。'
-    else
-        w(('%-16s %8s %8s %8s  %s'):format('类型', '之前', '结束', '增量', '判定'))
-        for _, row in ipairs(rep.types) do
-            local verdict = ''
-            if row.kind == 'transient' then
-                verdict = row.delta > 0 and '泄漏' or (row.delta < 0 and '减少' or '')
-            else
-                verdict = row.delta > 0 and '世界对象(增加)' or '世界对象(减少)'
+--- 根据前后快照生成泄漏报告
+function Leak:build(before, after, opts)
+    opts = opts or {}
+    local handle = self.ctx.handle
+    local ignore = {}
+    for _, name in ipairs(opts.ignore or {}) do ignore[name] = true end
+
+    local report = {
+        before = before,
+        after = after,
+        delta = {},
+        leaks = {},
+        leak_by_type = {},
+        world = {},
+        world_by_type = {},
+        preexisting = {},       -- baseline 前就“Lua 已回收但未销毁”的句柄（单独提示）
+        synthetic = {},         -- 未实现 native 自动生成的占位对象（默认不计泄漏）
+        synthetic_by_type = {},
+        synthetic_count = 0,
+        other = {},
+        usage = handle.usage_records,
+        usage_counts = handle.usage,
+        samples = self.samples,
+        heap_before = before.heap,
+        heap_after = after.heap,
+        leak_count = 0,
+        world_count = 0,
+        time = self.ctx.sched.now,
+        window = self.ctx.sched.now - before.time,
+    }
+
+    -- 类型维度增量
+    local all_types = {}
+    for type_name in pairs(before.types) do all_types[type_name] = true end
+    for type_name in pairs(after.types) do all_types[type_name] = true end
+    for type_name in pairs(all_types) do
+        local b = before.types[type_name] or 0
+        local a = after.types[type_name] or 0
+        report.delta[type_name] = { before = b, after = a, delta = a - b }
+    end
+
+    -- 明细：baseline 之后创建、仍未销毁
+    for _, rec in pairs(handle.recs) do
+        if not rec.destroyed then
+            if rec.synthetic then
+                -- 自动占位对象：单独归类，不参与泄漏/世界对象判定
+                report.synthetic[#report.synthetic + 1] = rec
+                report.synthetic_count = report.synthetic_count + 1
+                report.synthetic_by_type[rec.type] = (report.synthetic_by_type[rec.type] or 0) + 1
+            elseif not before.ids[rec.id] and not ignore[rec.type] then
+                local cls = Leak.classify(rec.type)
+                if cls == 'transient' or cls == 'other' then
+                    report.leaks[#report.leaks + 1] = rec
+                    report.leak_count = report.leak_count + 1
+                    report.leak_by_type[rec.type] = (report.leak_by_type[rec.type] or 0) + 1
+                elseif cls == 'persistent' then
+                    report.world[#report.world + 1] = rec
+                    report.world_count = report.world_count + 1
+                    report.world_by_type[rec.type] = (report.world_by_type[rec.type] or 0) + 1
+                end
+            elseif not before.ids[rec.id] then
+                -- 被 --ignore 忽略的类型
             end
-            w(('%-16s %8d %8d %+8d  %s'):format(row.type, row.before, row.after, row.delta, verdict))
-        end
-    end
-
-    if #rep.leaks > 0 then
-        w ''
-        w(('未销毁句柄明细 (%d):'):format(#rep.leaks))
-        for i = 1, math.min(#rep.leaks, maxDetail) do
-            local e = rep.leaks[i]
-            w(('  [%s]%s 0x%06X  %s  创建于 %s'):format(
-                e.type, e.gc and ' (Lua已回收)' or '', e.id, e.ctor or '?', e.trace or '?'))
-        end
-        if #rep.leaks > maxDetail then
-            w(('  ... 还有 %d 个（用 --json/--md 导出完整列表）'):format(#rep.leaks - maxDetail))
-        end
-    end
-
-    if #rep.gcLeaks > 0 then
-        w ''
-        w(('基线之前就已泄漏的句柄 (%d，仅供参考):'):format(#rep.gcLeaks))
-        for i = 1, math.min(#rep.gcLeaks, maxDetail) do
-            local e = rep.gcLeaks[i]
-            w(('  [%s] 0x%06X  %s  创建于 %s'):format(e.type, e.id, e.ctor or '?', e.trace or '?'))
-        end
-    end
-
-    if #rep.persistent > 0 then
-        w ''
-        w(('世界对象新增 (%d, 默认不计为泄漏):'):format(#rep.persistent))
-        local counts = {}
-        for _, e in ipairs(rep.persistent) do counts[e.type] = (counts[e.type] or 0) + 1 end
-        local names = {}
-        for t in pairs(counts) do names[#names + 1] = t end
-        table.sort(names)
-        local parts = {}
-        for _, t in ipairs(names) do parts[#parts + 1] = ('%s=%d'):format(t, counts[t]) end
-        w('  ' .. table.concat(parts, '  '))
-    end
-
-    local iss = rep.issues
-    if rep.summary.issueCount > 0 then
-        w ''
-        w '句柄使用问题:'
-        for _, k in ipairs { 'use_after_destroy', 'double_destroy', 'ref_underflow' } do
-            local bucket = iss[k]
-            if bucket and bucket.count > 0 then
-                w(('  %s: %d'):format(k, bucket.count))
-                for _, s in ipairs(bucket.samples) do
-                    w(('    0x%06X %s  于 %s'):format(s.id or 0, s.type or '?', s.trace or '?'))
+            if rec.collected and before.ids[rec.id] and not rec.synthetic then
+                local cls = Leak.classify(rec.type)
+                if cls == 'transient' or cls == 'other' then
+                    report.preexisting[#report.preexisting + 1] = rec
+                    report.init_gc_count = (report.init_gc_count or 0) + 1
                 end
             end
         end
     end
 
-    w ''
-    if rep.mem then
-        w(('Lua 堆: %.1f KB -> %.1f KB (%+.1f KB)'):format(
-            rep.mem.before_kb, rep.mem.after_kb, rep.mem.delta_kb))
+    table.sort(report.leaks, function(a, b)
+        if a.type ~= b.type then return a.type < b.type end
+        return a.id < b.id
+    end)
+    table.sort(report.world, function(a, b)
+        if a.type ~= b.type then return a.type < b.type end
+        return a.id < b.id
+    end)
+    table.sort(report.preexisting, function(a, b)
+        if a.type ~= b.type then return a.type < b.type end
+        return a.id < b.id
+    end)
+    table.sort(report.synthetic, function(a, b)
+        if a.type ~= b.type then return a.type < b.type end
+        return a.id < b.id
+    end)
+    report.preexisting_ids = {}
+    for _, rec in ipairs(report.preexisting) do
+        report.preexisting_ids[rec.id] = true
     end
-    if rep.summary.leakCount > 0 or rep.summary.gcLeakCount > 0 then
-        w(('结论: 发现 %d 个未销毁句柄, %d 个 GC 泄漏'):format(
-            rep.summary.leakCount, rep.summary.gcLeakCount))
+
+    -- Lua 侧已回收但没 Destroy 的（含窗口内创建）单独统计
+    report.gc_leaks = 0
+    for _, rec in ipairs(report.leaks) do
+        if rec.collected then report.gc_leaks = report.gc_leaks + 1 end
+    end
+
+    report.ok = report.leak_count == 0 and (report.init_gc_count or 0) == 0
+    return report
+end
+
+--- 生成人类可读的泄漏摘要
+function Leak:summary(report)
+    local lines = {}
+    local leak_types = sorted_type_list(report.leak_by_type)
+    if #leak_types == 0 then
+        lines[#lines + 1] = '结论: 未发现句柄泄漏'
     else
-        w '结论: 未发现句柄泄漏'
+        local parts = {}
+        for _, t in ipairs(leak_types) do
+            parts[#parts + 1] = string.format('%s×%d', t, report.leak_by_type[t])
+        end
+        lines[#lines + 1] = string.format('结论: 发现 %d 个未销毁句柄 (%s)',
+            report.leak_count, table.concat(parts, ', '))
+        if report.gc_leaks > 0 then
+            lines[#lines + 1] = string.format('其中 %d 个在 Lua 侧已回收（典型“创建后忘了销毁”泄漏）', report.gc_leaks)
+        end
     end
-    w ''
-
-    local text = table.concat(out, '\n')
-    io.write(text, '\n')
-    return text
+    if report.world_count > 0 then
+        local parts = {}
+        for _, t in ipairs(sorted_type_list(report.world_by_type)) do
+            parts[#parts + 1] = string.format('%s×%d', t, report.world_by_type[t])
+        end
+        lines[#lines + 1] = '世界对象新增: ' .. table.concat(parts, ', ') .. '（默认不算泄漏）'
+    end
+    if (report.synthetic_count or 0) > 0 then
+        lines[#lines + 1] = string.format(
+            '自动占位对象: %d 个（未实现 native 生成，默认不计入泄漏）', report.synthetic_count)
+    end
+    return table.concat(lines, '\n')
 end
 
--- 极简 JSON 序列化
-local function jsonEscape(s)
-    return (tostring(s):gsub('[%c"\\]', function(c)
-        local map = { ['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
-        return map[c] or string.format('\\u%04X', c:byte())
-    end))
-end
-
-local function json(v)
-    local t = type(v)
-    if t == 'nil' then return 'null' end
-    if t == 'boolean' then return tostring(v) end
-    if t == 'number' then
-        if math.type(v) == 'integer' then return string.format('%d', v) end
-        return string.format('%.17g', v)
+--- 脚本内断言：有泄漏时抛错
+function Leak:assert_no_leak(report, opts)
+    opts = opts or {}
+    if not report then return true end
+    local count = report.leak_count or 0
+    if opts.include_pre then
+        count = count + #(report.preexisting or {})
     end
-    if t == 'string' then return '"' .. jsonEscape(v) .. '"' end
-    if t == 'table' then
-        local isArray, n = true, 0
-        for k in pairs(v) do
-            n = n + 1
-            if math.type(k) ~= 'integer' then
-                isArray = false
-                break
+    if count > 0 then
+        local detail = {}
+        for i, rec in ipairs(report.leaks or {}) do
+            if i > (opts.limit or 10) then break end
+            detail[#detail + 1] = string.format('  %s:%#x %s%s', rec.type, rec.id,
+                rec.site or '?', rec.collected and '（Lua 已回收）' or '')
+        end
+        if #report.preexisting > 0 and opts.include_pre then
+            for i, rec in ipairs(report.preexisting) do
+                if i > 10 then break end
+                detail[#detail + 1] = string.format('  [baseline前] %s:%#x %s', rec.type, rec.id, rec.site or '?')
             end
         end
-        if isArray and n == #v then
-            local parts = {}
-            for i = 1, #v do parts[i] = json(v[i]) end
-            return '[' .. table.concat(parts, ',') .. ']'
-        end
-        local keys = {}
-        for k in pairs(v) do keys[#keys + 1] = k end
-        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-        local parts = {}
-        for _, k in ipairs(keys) do
-            parts[#parts + 1] = '"' .. jsonEscape(k) .. '":' .. json(v[k])
-        end
-        return '{' .. table.concat(parts, ',') .. '}'
-    end
-    return 'null'
-end
-
-function L.toJSON(rep)
-    return json(rep) .. '\n'
-end
-
-function L.toMarkdown(rep)
-    local out = {}
-    local function w(s) out[#out + 1] = s end
-    w(('# 句柄检查报告'))
-    w ''
-    w(('- 虚拟时间: `%.2f s`（窗口 `%.2f s`）'):format(rep.at or 0, rep.window or 0))
-    w(('- 未销毁句柄: **%d**'):format(rep.summary.leakCount))
-    w(('- GC 泄漏: **%d**'):format(rep.summary.gcLeakCount))
-    w(('- 使用问题: %d'):format(rep.summary.issueCount))
-    w ''
-    if #rep.types > 0 then
-        w '| 类型 | 之前 | 结束 | 增量 | 判定 |'
-        w '|---|---:|---:|---:|---|'
-        for _, row in ipairs(rep.types) do
-            local verdict = row.kind == 'transient'
-                and (row.delta > 0 and '泄漏' or '')
-                or '世界对象'
-            w(('| %s | %d | %d | %+d | %s |'):format(row.type, row.before, row.after, row.delta, verdict))
-        end
-        w ''
-    end
-    if #rep.leaks > 0 then
-        w '## 未销毁句柄'
-        w ''
-        w '| id | 类型 | 创建者 | 创建位置 |'
-        w '|---|---|---|---|'
-        for _, e in ipairs(rep.leaks) do
-            w(('| 0x%06X | %s | `%s` | `%s` |'):format(e.id, e.type, e.ctor or '?', e.trace or '?'))
-        end
-        w ''
-    end
-    if #rep.gcLeaks > 0 then
-        w '## GC 泄漏（Lua 已回收，句柄未销毁）'
-        w ''
-        for _, e in ipairs(rep.gcLeaks) do
-            w(('- `%s` 0x%06X  %s  创建于 `%s`'):format(e.type, e.id, e.ctor or '?', e.trace or '?'))
-        end
-        w ''
-    end
-    return table.concat(out, '\n') .. '\n'
-end
-
--- 断言：有泄漏则抛错
-function L.assertNoLeak(rep, opts)
-    opts = opts or {}
-    local problems = {}
-    if rep.summary.leakCount > 0 then
-        problems[#problems + 1] = ('未销毁句柄 %d 个'):format(rep.summary.leakCount)
-    end
-    if opts.include_pre and rep.summary.gcLeakCount > 0 then
-        problems[#problems + 1] = ('基线前泄漏 %d 个'):format(rep.summary.gcLeakCount)
-    end
-    if opts.include_issues and rep.summary.issueCount > 0 then
-        problems[#problems + 1] = ('句柄使用问题 %d 个'):format(rep.summary.issueCount)
-    end
-    if #problems > 0 then
-        local detail = {}
-        for _, e in ipairs(rep.leaks) do
-            detail[#detail + 1] = ('  [%s] 0x%06X 创建于 %s'):format(e.type, e.id, e.trace or '?')
-        end
-        error('句柄泄漏断言失败: ' .. table.concat(problems, ', ') ..
-            (#detail > 0 and ('\n' .. table.concat(detail, '\n')) or ''), 2)
+        error('句柄泄漏: ' .. tostring(count) .. ' 个未销毁句柄\n' ..
+            table.concat(detail, '\n') .. '\n' .. self:summary(report), 2)
     end
     return true
 end
 
-return L
+return Leak
+
+

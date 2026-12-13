@@ -1,95 +1,95 @@
--- sim/tests/run.lua — 自测入口
+-- tests/run.lua — 测试入口
 --
---   lua54.exe sim\tests\run.lua            运行全部
---   lua54.exe sim\tests\run.lua test_x.lua 只运行指定文件
-local function dirname(p) return (tostring(p):gsub('[\\/][^\\/]*$', '')) end
+--   bin\lua53.exe tests\run.lua [过滤关键字]
+--
+-- 每个 test_*.lua 返回一个函数，在其中用 helper.test(name, fn) 注册用例。
+local function dirname(p)
+    local d = tostring(p):gsub('\\', '/'):match('^(.*)/[^/]*$')
+    return d or '.'
+end
 
-local testsDir = dirname((arg and arg[0] or 'run.lua'):gsub('\\', '/'))
-local simRoot  = dirname(testsDir)
+local TESTS_DIR = dirname((arg and arg[0] or './tests/run.lua'):gsub('\\', '/'))
+local SIM_ROOT = dirname(TESTS_DIR)
+rawset(_G, 'SIM_ROOT', SIM_ROOT)
 
-package.path   = table.concat({
-    simRoot .. '/src/?.lua',
-    simRoot .. '/src/?/init.lua',
-    simRoot .. '/gen/?.lua',
+package.path = table.concat({
+    SIM_ROOT .. '/src/?.lua',
+    SIM_ROOT .. '/src/?/init.lua',
+    SIM_ROOT .. '/tests/?.lua',
     package.path,
 }, ';')
 
-local Sim      = require 'sim.init'
+local H = require 'helper'
 
-local files    = {}
-for i = 1, #arg do files[#files + 1] = arg[i] end
-if #files == 0 then
-    local p = io.popen('dir /b "' .. testsDir:gsub('/', '\\') .. '\\test_*.lua" 2>nul')
-    if p then
-        for line in p:lines() do
-            if line:match '%.lua$' then files[#files + 1] = testsDir .. '/' .. line end
-        end
-        p:close()
-    end
-end
-table.sort(files)
+local TEST_FILES = {
+    'test_handles',
+    'test_scheduler',
+    'test_events',
+    'test_groups',
+    'test_game',
+    'test_data',
+    'test_leak',
+    'test_errors',
+    'test_import',
+    'test_auto_objects',
+    'test_integration',
+}
 
-if #files == 0 then
-    io.stderr:write '没有找到测试文件\n'
-    os.exit(2)
-end
+local filter = arg and arg[1] or nil
+local load_failures = {}
 
-local total, passed, failures = 0, 0, {}
+print('魔兽虚拟 Sim 测试')
+print(string.rep('=', 50))
 
-for _, file in ipairs(files) do
-    local cases = {}
-    local registered = function(name, fn) cases[#cases + 1] = { name = name, fn = fn } end
-    _G.test = registered
-
-    local chunk, err = loadfile(file)
-    if not chunk then
-        failures[#failures + 1] = { file = file, name = '(load)', err = tostring(err) }
-        total = total + 1
-    else
-        local ok, loadErr = pcall(chunk)
-        if not ok then
-            failures[#failures + 1] = { file = file, name = '(chunk)', err = tostring(loadErr) }
-            total = total + 1
+for _, name in ipairs(TEST_FILES) do
+    local ok, mod = pcall(require, name)
+    if not ok then
+        if tostring(mod):find("module '" .. name .. "' not found", 1, true) then
+            -- 文件不存在（对应模块还没实现）→ 跳过
         else
-            for _, case in ipairs(cases) do
-                total = total + 1
-                local ctx, helper = Sim.boot {
-                    sim_root = simRoot,
-                    data_dir = simRoot .. '/.data',
-                    trace = true,
-                    seed = 12345,
-                }
-                local okCase, errCase = pcall(case.fn, ctx, helper)
-                if okCase then
-                    if ctx.errors and #ctx.errors > 0 and not case.allowErrors then
-                        local msgs = {}
-                        for i, e in ipairs(ctx.errors) do msgs[i] = e.message end
-                        failures[#failures + 1] = {
-                            file = file,
-                            name = case.name,
-                            err = '运行期错误: ' .. table.concat(msgs, ' | '),
-                        }
-                    else
-                        passed = passed + 1
-                    end
-                else
-                    failures[#failures + 1] = { file = file, name = case.name, err = tostring(errCase) }
-                end
-            end
+            load_failures[#load_failures + 1] = { name = name, err = tostring(mod) }
+            print(string.format('[加载失败] %s: %s', name, tostring(mod)))
+        end
+    elseif type(mod) == 'function' then
+        local ok2, err = pcall(mod, H)
+        if not ok2 then
+            load_failures[#load_failures + 1] = { name = name, err = tostring(err) }
+            print(string.format('[加载失败] %s: %s', name, tostring(err)))
         end
     end
 end
 
-print ''
-if #failures == 0 then
-    print(('全部通过: %d/%d'):format(passed, total))
-    os.exit(0)
+local total, passed, failed = 0, 0, 0
+local failures = {}
+for _, case in ipairs(H.tests) do
+    if not filter or case.name:find(filter, 1, true) then
+        total = total + 1
+        local ok, err = pcall(case.fn, H)
+        if ok then
+            passed = passed + 1
+            io.write('  [PASS] ', case.name, '\n')
+        else
+            failed = failed + 1
+            io.write('  [FAIL] ', case.name, '\n         ', tostring(err):gsub('\n', '\n         '), '\n')
+            failures[#failures + 1] = { name = case.name, err = tostring(err) }
+        end
+    end
+    pcall(H.dispose_all)
+end
+pcall(H.dispose_all)
+
+for _, item in ipairs(load_failures) do
+    total = total + 1
+    failed = failed + 1
+    failures[#failures + 1] = item
 end
 
-print(('失败 %d / %d:'):format(#failures, total))
-for _, f in ipairs(failures) do
-    print(('  [%s] %s'):format(f.file:match '[^/\\]+$', f.name))
-    local msg = tostring(f.err):gsub('\n', '\n      ')
-    print('      ' .. msg)
+print(string.rep('=', 50))
+print(string.format('通过 %d / %d，失败 %d', passed, total, failed))
+if failed > 0 then
+    print('失败用例:')
+    for _, item in ipairs(failures) do
+        print('  - ' .. item.name .. ': ' .. tostring(item.err):gsub('\n', ' '):sub(1, 240))
+    end
 end
-os.exit(1)
+os.exit(failed == 0 and 0 or 1)

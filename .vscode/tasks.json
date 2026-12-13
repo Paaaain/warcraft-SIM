@@ -1,0 +1,46 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Sim: 语法检查当前文件",
+            "type": "shell",
+            "command": "${workspaceFolder}\\run.cmd",
+            "args": ["${file}", "--check"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Sim: 运行当前文件（0 秒初始化）",
+            "type": "shell",
+            "command": "${workspaceFolder}\\run.cmd",
+            "args": ["${file}", "--time", "0", "--stubs", "20"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Sim: 运行当前文件（3 秒 + 详细输出）",
+            "type": "shell",
+            "command": "${workspaceFolder}\\run.cmd",
+            "args": ["${file}", "--time", "3", "--verbose"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Sim: 运行当前文件（30 秒 + 泄漏采样 + 报告）",
+            "type": "shell",
+            "command": "${workspaceFolder}\\run.cmd",
+            "args": ["${file}", "--time", "30", "--sample", "2", "--json", "logs\\latest.json", "--md", "logs\\latest.md"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Sim: 跑测试",
+            "type": "shell",
+            "command": "${workspaceFolder}\\test.cmd",
+            "problemMatcher": []
+        },
+        {
+            "label": "Sim: 重新生成 API 数据库",
+            "type": "shell",
+            "command": "${workspaceFolder}\\bin\\lua53.exe",
+            "args": ["${workspaceFolder}\\tools\\gen_api.lua"],
+            "problemMatcher": []
+        }
+    ]
+}
