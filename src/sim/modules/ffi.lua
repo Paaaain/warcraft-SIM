@@ -87,12 +87,59 @@ local function new_buffer(elem, size)
     }, buffer_mt)
 end
 
-local function parse_ctype(ct)
-    local elem, dim = tostring(ct):match '^([%w_]+)%s*%[(%?*)%d*%]$'
-    if not elem then
-        return tostring(ct), nil
+-- 结构体数组：ffi.new('OVERLAPPED[1]') 里的 [0] 应返回可按字段读写的结构体。
+-- 常见 WinAPI 结构体（OVERLAPPED、FILE_NOTIFY_INFORMATION 等）没有 cdef 布局可查，
+-- 这里用普通 table 作为结构体，字段任意赋值；ffi.fill 会清空字段。
+local struct_array_mt = {}
+struct_array_mt.__index = function(self, key)
+    if type(key) == 'number' then
+        local value = self.data[key]
+        if value == nil then
+            value = {}
+            self.data[key] = value
+        end
+        return value
     end
-    return elem, dim == '?'
+    return nil
+end
+struct_array_mt.__newindex = function(self, key, value)
+    if type(key) == 'number' then
+        self.data[key] = value
+    else
+        rawset(self, key, value)
+    end
+end
+struct_array_mt.__len = function(self) return self.size end
+struct_array_mt.__tostring = function(self)
+    return string.format('cdata<%s[%d]>', self.elem, self.size)
+end
+
+local function new_struct_array(elem, size)
+    return setmetatable({
+        __ffi_struct_array = true,
+        elem = elem,
+        size = size,
+        data = {},
+    }, struct_array_mt)
+end
+
+-- 常见标量数组类型继续走字节/数值 buffer；其它名字按结构体数组处理。
+local PRIMITIVE_ARRAY_ELEMS = {}
+for _, name in ipairs {
+    'char', 'signed char', 'unsigned char', 'short', 'unsigned short', 'int',
+    'unsigned int', 'long', 'unsigned long', 'long long', 'unsigned long long',
+    'int8_t', 'uint8_t', 'int16_t', 'uint16_t', 'int32_t', 'uint32_t', 'int64_t',
+    'uint64_t', 'size_t', 'ssize_t', 'ptrdiff_t', 'intptr_t', 'uintptr_t',
+    'float', 'double', 'bool', 'DWORD', 'WORD', 'BYTE', 'WCHAR', 'UINT', 'INT',
+    'LONG', 'ULONG', 'HANDLE', 'wchar_t',
+} do PRIMITIVE_ARRAY_ELEMS[name] = true end
+
+local function parse_ctype(ct)
+    local elem, dim = tostring(ct):match '^([%w_]+)%s*%[(%??%d*)%]$'
+    if not elem then
+        return tostring(ct), false, nil
+    end
+    return elem, dim == '?', tonumber(dim) or nil
 end
 
 -----------------------------------------------------------------------------
@@ -234,14 +281,20 @@ function M.new(ctx, api)
     end
 
     ffi.new = function(ct, nelem, init, ...)
-        local elem, dynamic = parse_ctype(ct)
+        local elem, dynamic, declared = parse_ctype(ct)
         local size
         if type(nelem) == 'number' then
             size = nelem > 0 and nelem or 1
         elseif dynamic then
             size = 1
+        elseif declared then
+            size = declared
         else
             size = 1
+        end
+        -- 非标量数组（例如 OVERLAPPED[1]）按“结构体数组”模拟；[0].field 可读写。
+        if declared and not dynamic and not PRIMITIVE_ARRAY_ELEMS[elem] then
+            return new_struct_array(elem, size)
         end
         -- ffi.new('char[1]', 0) 里的第二个参数其实是初始值
         local buf = new_buffer(elem, size)
@@ -265,6 +318,7 @@ function M.new(ctx, api)
     ffi.sizeof = function(ct, nelem)
         local elem = type(ct) == 'table' and ct.elem or tostring(ct)
         local base = (elem == 'wchar_t') and 2 or 4
+        if type(ct) == 'table' and ct.__ffi_struct_array then base = 32 end
         return base * (nelem or 1)
     end
     ffi.alignof = function(ct) return 4 end
@@ -305,7 +359,10 @@ function M.new(ctx, api)
     end
 
     ffi.fill = function(dst, len, c)
-        if type(dst) == 'table' and dst.__ffi_buffer then
+        if type(dst) == 'table' and dst.__ffi_struct_array then
+            -- 结构体按字段存储；清空每个元素即等价于填 0。
+            for key in pairs(dst.data) do dst.data[key] = {} end
+        elseif type(dst) == 'table' and dst.__ffi_buffer then
             for i = 1, math.min(len or dst.size, dst.size) do
                 dst.data[i] = c or 0
             end

@@ -174,9 +174,8 @@ function R.install(ctx, api)
         st.player_state = st.player_state or {}
         return state_id
     end
-    common.GetPlayerState = function(_, player, which)
-        local st = player_state(ctx, player, 'GetPlayerState')
-        local id = H.integer(which, 'GetPlayerState')
+    -- 读取玩家状态当前值（SetPlayerState 也用它在写入前取旧值，保证事件数据完整）
+    local function player_state_value(st, player_proxy, id)
         if st.player_state and st.player_state[id] ~= nil then return st.player_state[id] end
         -- 常见资源默认值
         if id == PS.RESOURCE_GOLD then return st.gold or 500 end
@@ -187,17 +186,27 @@ function R.install(ctx, api)
         if id == PS.RESOURCE_HERO_TOKENS then return st.hero_tokens or 1 end
         if id == PS.GOLD_GATHERED then return st.gold_gathered or 0 end
         if id == PS.LUMBER_GATHERED then return st.lumber_gathered or 0 end
-        if id == PS.UNIT_COUNT then return count_units(player) end
+        if id == PS.UNIT_COUNT then return count_units(player_proxy) end
         if id == PS.HERO_COUNT then
-            return count_units(player, function(s) return s.hero end)
+            return count_units(player_proxy, function(s) return s.hero end)
         end
         return 0
     end
+    common.GetPlayerState = function(_, player, which)
+        local st = player_state(ctx, player, 'GetPlayerState')
+        return player_state_value(st, player, H.integer(which, 'GetPlayerState'))
+    end
     common.SetPlayerState = function(_, player, which, value)
-        local st = player_state(ctx, player, 'SetPlayerState')
+        local player_proxy = H.handle(ctx, player, 'player', 'SetPlayerState')
+        local st = ctx:player_state(player_proxy)
+        if not st then error('SetPlayerState: 无效玩家', 3) end
         local id = H.integer(which, 'SetPlayerState')
+        local new_value = H.integer(value, 'SetPlayerState')
+        local old_value = player_state_value(st, player_proxy, id)
         st.player_state = st.player_state or {}
-        st.player_state[id] = H.integer(value, 'SetPlayerState')
+        st.player_state[id] = new_value
+        -- 事件挂钩：TriggerRegisterPlayerStateEvent 在每次状态写入后按 limitop 比较新值
+        ctx:check_player_state_event(player_proxy, id, old_value, new_value)
     end
 
     -- 科技

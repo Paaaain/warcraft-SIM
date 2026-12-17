@@ -1,4 +1,4 @@
--- tools/gen_coverage.lua — 生成 docs/native-coverage.md（当前已实现的 native 一览）
+-- tools/gen_coverage.lua — 生成 docs/native-coverage.md（已实现 / 未实现 native 清单）
 -- 用法: bin\lua53.exe tools\gen_coverage.lua
 local ROOT = (arg and arg[0] or ''):gsub('\\', '/'):match '^(.*)/tools/[^/]+$' or '.'
 rawset(_G, 'SIM_ROOT', ROOT)
@@ -34,7 +34,7 @@ add ''
 
 for _, mod in ipairs(order) do
     local v = per[mod]
-    if v and v.implemented > 0 then
+    if v then
         local impls = {}
         local missing = {}
         for name in pairs(rt.api.db.modules[mod].functions) do
@@ -48,29 +48,49 @@ for _, mod in ipairs(order) do
         table.sort(missing)
         add(('## %s（%d / %d）'):format(mod, #impls, #impls + #missing))
         add ''
-        add '已实现：'
-        add ''
-        add '```'
-        local buf, line = {}, ''
-        for _, name in ipairs(impls) do
-            if #line + #name > 96 then
-                buf[#buf + 1] = line
-                line = ''
+        if #impls > 0 then
+            add '已实现：'
+            add ''
+            add '```'
+            local buf, line = {}, ''
+            for _, name in ipairs(impls) do
+                if #line + #name > 96 then
+                    buf[#buf + 1] = line:gsub('%s+$', '')
+                    line = ''
+                end
+                line = line .. name .. ' '
             end
-            line = line .. name .. ' '
+            if line ~= '' then buf[#buf + 1] = line:gsub('%s+$', '') end
+            add(table.concat(buf, '\n'))
+            add '```'
+            add ''
         end
-        if line ~= '' then buf[#buf + 1] = line end
-        add(table.concat(buf, '\n'))
-        add '```'
-        add ''
+        if #missing > 0 then
+            add(('未实现（%d）：'):format(#missing))
+            add ''
+            add '```'
+            local buf, line = {}, ''
+            for _, name in ipairs(missing) do
+                if #line + #name > 96 then
+                    buf[#buf + 1] = line:gsub('%s+$', '')
+                    line = ''
+                end
+                line = line .. name .. ' '
+            end
+            if line ~= '' then buf[#buf + 1] = line:gsub('%s+$', '') end
+            add(table.concat(buf, '\n'))
+            add '```'
+            add ''
+        end
     end
 end
 
 add '## 说明'
 add ''
-add '- 只统计“有独立实现”的函数；由通用层兜底的不在此列。'
+add '- “已实现”只统计有独立实现的函数；由通用层兜底的函数列在“未实现”里。'
 add '- `jass.code` 是 Blizzard.j 包装层，数量多但很多只是转发；按需补充即可。'
 add '- 给 `docs/native-module-contract.md` 的模块新增实现后，重新运行本工具即可更新本页。'
+add '- 剩余缺口的优先级与下一批可制作项见 [gap-audit.md](gap-audit.md)。'
 
 local out = table.concat(lines, '\n') .. '\n'
 local path = ROOT .. '/docs/native-coverage.md'

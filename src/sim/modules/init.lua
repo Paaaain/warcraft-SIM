@@ -107,7 +107,43 @@ local function make_storm(ctx)
 end
 
 -----------------------------------------------------------------------------
--- jass.lni — w3x2lni 的 LNI 文本解析（简化版）
+-- jass.lni — 优先加载原生 lni.dll（https://github.com/actboy168/lni，Lua 5.3 构建）
+--
+-- 真实平台（w3x2lni / Lua-Frame）使用 actboy168/lni 的 C++ 解析器：支持
+-- <default>、继承 `B:A`、嵌套 section、`[[...]]` 数组、长字符串等完整语法。
+-- 本机 bin/lni.dll 就是按该仓库源码编译的同 ABI 模块；这里直接调用它，
+-- 只有 dll 缺失/加载失败时才退回到下面的简化解析器（仅用于无 dll 的兜底）。
+-----------------------------------------------------------------------------
+local function load_native_lni(ctx)
+    -- 只从模拟器自己的根目录找 bin/lni.dll，避免加载被测地图目录里的同名文件。
+    local roots = { ctx.simRoot or '.', rawget(_G, 'SIM_ROOT') or '.' }
+    local tried = {}
+    local last_error
+    for _, root in ipairs(roots) do
+        local path = U.joinpath(root, 'bin/lni.dll')
+        if not tried[path] then
+            tried[path] = true
+            local open, err = package.loadlib(path, 'luaopen_lni')
+            if open then
+                local ok, mod = pcall(open)
+                if ok and type(mod) == 'function' then
+                    return mod, path
+                elseif not ok then
+                    last_error = tostring(mod)
+                else
+                    last_error = 'luaopen_lni 返回值不是解析函数: ' .. type(mod)
+                end
+            else
+                last_error = err or last_error
+            end
+        end
+    end
+    ctx.lni_load_error = last_error
+    return nil
+end
+
+-----------------------------------------------------------------------------
+-- fallback：仅当 bin/lni.dll 不可用时使用的简化 LNI 解析
 --   [section] 分段；key = value 赋值；支持嵌套 section 名（a.b）
 -----------------------------------------------------------------------------
 local function parse_lni(text)
@@ -162,7 +198,17 @@ local function parse_lni(text)
 end
 
 local function make_lni(ctx)
-    return function(text, name, options)
+    local native, path = load_native_lni(ctx)
+    if native then
+        ctx.lni_backend = 'native'
+        ctx.lni_path = path
+        ctx.lni_parse = native
+        return native
+    end
+    ctx.lni_backend = 'fallback'
+    ctx:log('warn', '[lni] 无法加载 bin/lni.dll，退回简化解析器' ..
+        (ctx.lni_load_error and ('：' .. tostring(ctx.lni_load_error)) or ''))
+    local parser = function(text, name, options)
         local ok, data = pcall(parse_lni, text)
         if not ok then
             ctx:log('error', '[lni] 解析失败: ' .. tostring(data))
@@ -170,41 +216,15 @@ local function make_lni(ctx)
         end
         return data, {}, {}
     end
+    ctx.lni_parse = parser
+    return parser
 end
 
 -----------------------------------------------------------------------------
--- jass.slk — 物编 SLK 数据（本地没有 SLK，给宽松空对象）
+-- jass.slk — 物编 SLK 数据（data/slk/ 示例数据或 --slk 指定的导出目录）
 -----------------------------------------------------------------------------
-local function make_permissive(name, ctx)
-    local proxy = {}
-    local mt
-    mt = {
-        __index = function(_, key)
-            if key == 'new' or key == '__index' then return nil end
-            local child = setmetatable({}, mt)
-            rawset(proxy, key, child)
-            return child
-        end,
-        __call = function() return nil end,
-        __tostring = function() return '' end,
-        __len = function() return 0 end,
-        __pairs = function() return function() return nil end end,
-        __metatable = false,
-        __name = name,
-    }
-    return setmetatable({}, mt)
-end
-
 local function make_slk(ctx)
-    local slk = setmetatable({}, {
-        __index = function(t, key)
-            local v = make_permissive('slk.' .. tostring(key), ctx)
-            rawset(t, key, v)
-            return v
-        end,
-        __metatable = false,
-    })
-    return slk
+    return require('sim.modules.slk').new(ctx)
 end
 
 -----------------------------------------------------------------------------

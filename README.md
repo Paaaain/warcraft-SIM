@@ -32,10 +32,13 @@ run.cmd examples\errors.lua --time 1 --verbose
 :: 5) 看“未实现 native 的自动占位对象”
 run.cmd examples\auto_objects.lua --time 0
 
-:: 6) 运行自己的地图脚本（例如用 w3x2lni 构建出来的地图 Lua）
+:: 6) 看 SLK 驱动的自动战斗（--verbose 显示武器/护甲属性与战报）
+run.cmd examples\battle.lua --time 60 --verbose
+
+:: 7) 运行自己的地图脚本（例如用 w3x2lni 构建出来的地图 Lua）
 run.cmd F:\MyMap\scripts\main.lua --path F:\MyMap\scripts --time 30 --stubs 20
 
-:: 7) 跑自测
+:: 8) 跑自测
 test.cmd
 ```
 
@@ -55,6 +58,28 @@ test.cmd
 run.cmd F:\MyMap\build\scripts\war3map.lua --path F:\MyMap\build\scripts --time 30 --sample 2
 ```
 
+### w3x2lni LNI 模式工程（读取 `table/*.ini` 物编）
+
+w3x2lni 的 LNI 模式把地图自定义物编写成只含差异的 `table/unit.ini`、`ability.ini`、
+`item.ini`、`buff.ini`、`upgrade.ini`、`destructable.ini`、`doodad.ini`、`misc.ini`。
+测试这类工程时用 `--map` 提供地图/项目路径，模拟器会把 `table/*.ini` 叠加到 1.27a SLK 基本库
+（在 `--slk` 之后），并处理 `_parent` 继承、新对象 ID、数值与名称覆盖：
+
+```bat
+:: --map 指向含 table\ 的工程根目录；也接受 table 目录本身或 project\map 等 map 子目录
+run.cmd F:\MyMap\project\scripts\main.lua --map F:\MyMap\project --time 30 --stubs 20
+```
+
+- 支持 `table` 下 7 类对象表 + `misc.ini`；缺失的 `.ini` 会跳过，只读存在的文件；
+- 新单位（如 `[H005] _parent = "Hmkg"`）会继承父单位并注册进 `jass.slk` / `ctx.unit_types`，
+  `CreateUnit` 与 `sim.combat` 直接使用覆盖后的 HP、攻击、护甲、攻速等；
+- LNI 的 `HP`、`dmgplus1` 等会同步出 `realHP`、`mindmg1/maxdmg1/avgdmg1`；技能等级数组
+  （`Cool`/`DataA`/`targs` 等）展开为 `Cool1/Cool2...`；
+- 找不到 `table/*.ini` 或解析/继承失败会记录为加载错误（退出码 1），基础数据仍可读；
+- 加载信息在 `sim.ctx.slk_info.lni`（`table_dir`、`files`、`groups`、`errors`）。
+
+`--map-path` 与 `--lni-map` 是 `--map` 的别名。
+
 ### 直接跑 Lua-Frame / 自研框架源码
 
 工程源码按“入口 + import 相对模块”组织时，直接把入口交给虚拟机即可：
@@ -72,8 +97,10 @@ run.cmd "E:\Warcraft III\Projects\Lua-Frame\source\client\main.lua" --time 1 --s
 如果框架日志里出现“未知颜色/找不到 ini.cfg”之类警告，属于缺少地图 MPQ 数据，可以用 `--data DIR`
 把导出的地图文件（如 `table\ini.cfg`、`*.lni`）放进去，`jass.storm.load` 会从该目录读取。
 
-> 注意：本地没有 MPQ 读取与对象编辑器 SLK 数据，依赖真实物编/地形的表现与战斗计算不会完全一致；
-> 这类 API 会返回默认值并计入 stub 报告，而不是让脚本崩溃。
+> 注意：本地没有 MPQ 读取；`data/slk/` 已内置 Warcraft III 1.27a 默认 SLK 基本库（837 个单位及
+> 物品/技能/杂项等，见 [data/slk/README.md](data/slk/README.md)），地图自定义物编可用 `--slk DIR`
+> 或 w3x2lni LNI 模式的 `--map DIR`（读 `table/*.ini`）叠加覆盖。地形/W3E 等仍未实现，缺失的 API
+> 返回默认值并计入 stub 报告，而不是让脚本崩溃。
 
 ---
 
@@ -125,7 +152,9 @@ run.cmd <脚本.lua> [选项] [-- 脚本参数...]
 | `--data DIR`      | 数据目录（`jass.storm.load/save`、日志）                               |
 | `--fixtures DIR`  | 只读数据目录（storm.load 找不到时回退）                                |
 | `--data-path DIR` | storm.load 额外搜索目录（可重复）                                      |
-| `--players N`     | 在线玩家数（默认 4，其余槽位为电脑/空）                                |
+| `--slk DIR`       | 额外 SLK 数据目录（`units/*.slk`、`misc.slk`；覆盖 `data/slk` 同名记录） |
+| `--map DIR`       | w3x2lni LNI 模式地图路径（读取 `table/*.ini` 物编；叠加在 `--slk` 之后；别名 `--map-path` / `--lni-map`） |
+| `--players N`     | 在线用户数（默认 4；其余非中立槽位为电脑，12..15 为中立玩家）          |
 | `--seed N`        | 随机种子（默认当前时间）                                               |
 | `--name NAME`     | `MAPNAME`（默认 SimMap）                                               |
 | `--war-version V` | `WARVERSION`（默认 1.27a）                                             |
@@ -265,27 +294,35 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 
 已经实现（持续扩充中）：
 
-- **触发器/事件**：`TriggerRegister*` 系列（单位事件、玩家事件、聊天、区域进入/离开、死亡、计时器到期）、条件、动作、`TriggerEvaluate/Execute`、`TriggerSleepAction` 协程等待；
+- **触发器/事件**：`TriggerRegister*` 系列（单位事件、玩家事件、聊天、区域进入/离开、死亡、计时器到期、玩家/游戏状态阈值、单位进入范围、过滤单位事件、全局变量）、`And/Or/Not` 组合条件、条件、动作、`TriggerEvaluate/Execute`、`ExecuteFunc`、`TriggerSleepAction` 协程等待；
 - **计时器**：单次/周期、暂停/恢复、剩余时间、回调内销毁；
 - **单位/物品/可破坏物**：创建、位置、血量、所有者、命令、伤害、死亡事件、物品栏、技能等级；
 - **单位组/玩家组/点/矩形/区域**：枚举、过滤回调（`GetFilterUnit`/`GetEnumUnit`/`GetFilterPlayer`）、`ForGroup`/`ForForce`；
-- **玩家**：名称、颜色、队伍、联盟、资源、科技、单位数量、聊天、选择；
+- **玩家**：名称、颜色、队伍、联盟、资源、科技、单位数量、聊天、选择、观察者、税率、单位所有者转移、RemovePlayer；
+- **世界/环境**：地形/通行/枯化、地形变形、战争迷雾状态、雾效、水体、天空/昼夜模型、doodad 动画、镜头噪声、音量组、商店库存、Preload、随机物编选择；
+- **SLK 数据/战斗模拟**：`jass.slk` 解析 `data/slk` 内置的 Warcraft III 1.27a 默认 SLK 基本库（837 单位 + 物品/技能/buff/科技/可破坏物/doodad/misc，`--slk` 可叠加覆盖）；`CreateUnit` 自动读取 SLK 的 HP/名称/速度/攻击属性；`sim.combat` 提供基于 SLK 护甲、攻防类型、骰子伤害、攻速与射程的自动对战；
 - **UI/表现**：对话框、任务、排行榜、多面板、飘字、特效、音效、图片、闪电、天气、计时器窗口；
+- **地图/战役**：地图名/说明/标志、战役/任务/按钮、开始位置与优先级、DefeatCondition、版本/难度、作弊、AI 启动/暂停/命令状态记录；
 - **平台接口**：`jass.japi` 的 Frame 系列、鼠标/键盘、md5 等常用接口；
-- **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（简化解析）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
+- **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（原生 `bin/lni.dll`，actboy168/lni 解析器）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
 - **Blizzard.j（jass.code）**：常用包装函数（`BJDebugMsg`、`PolledWait`、`GetTimeOfDay`、`CountUnitsInGroup`、`GetUnitsInRectAll` 等）。
 
 运行结束后报告会给出 native 覆盖率；`--stubs` 会列出仍走“通用层”的函数，按调用次数排序，方便决定下一步补什么。
-当前实现进度见 [docs/native-coverage.md](docs/native-coverage.md)（自动生成：3490 个注解函数中已实现约 58%，
-其中 `jass.common` 约 87%；未覆盖的主要是 Blizzard.j 冷门包装、AI 函数和平台扩展接口）。
+当前实现进度见 [docs/native-coverage.md](docs/native-coverage.md)（自动生成：3490 个注解函数中已实现 2174 个（62%），
+其中 `jass.common` 1163/1163（100%）；文档同时列出各模块未实现函数。剩余缺口与下一步建议见
+[docs/gap-audit.md](docs/gap-audit.md)：主要是 `jass.code` 冷门包装、`jass.japi` 平台扩展和 `jass.ai`）。
 
 ### 已知限制（与真实魔兽的差异）
 
 - 句柄是 Lua **table 代理**（真实平台可能是 userdata/整数）：`type(handle)` 是 `table`，`tostring` 类似 `location:0x100018`；`GetHandleId` 返回模拟 id。
-- 没有真实渲染、寻路、战斗结算、物编 SLK 数据、MPQ 读取和网络：这些 API 返回合理默认值并计入 stub 报告。
-- `jass.slk` / `jass.lni` 只提供最小可用实现；`jass.message` 的鼠标/键盘接口返回 0。
+- 没有真实渲染、寻路、完整战斗引擎、MPQ 读取和网络；`data/slk` 是 1.27a 默认 SLK 基本库，战斗模拟是简化公式（无攻击前摇/弹道/闪避/暴击/寻路），未实现的 API 返回合理默认值并计入 stub 报告。
+- `jass.slk` 读取 `data/slk` 的 1.27a 默认数据并保留未收录对象的宽松占位；`jass.lni` 由原生 `bin/lni.dll` 提供（完整 LNI 语法，含
+  `<default>`、继承、嵌套节、长字符串；仅在 DLL 缺失时退回简化解析）；`jass.message` 的鼠标/键盘接口返回 0。
 - `lpeglabel` 是纯 Lua 的 LPeg 子集实现（支持常见构造器与捕获），不是完整 C 库；极端语法可能不兼容。
-- `jass.ai`（common.ai 的 AI 脚本接口）暂未实现，仍走通用层。
+- `jass.ai`（common.ai 的 AI 脚本接口）暂未实现，仍走通用层；`StartMeleeAI` / `StartCampaignAI` /
+  `PauseCompAI` / `CommandAI` 仅记录状态，不执行真实 AI 脚本。
+- 世界/环境与地图元数据接口大多只维护可查询的本地状态（无渲染、无 W3E/MPQ 数据）；具体默认值与差异见
+  `src/sim/natives/common_world_ext.lua` 与 `common_meta_ext.lua` 文件头。
 - 随机数使用内置可复现 PRNG（`--seed`），与游戏引擎的随机序列不同。
 - 游戏内一天默认 480 秒、开场时间 08:00，可用 `--day-length` 调整。
 - 运行时是 64 位整数；若地图依赖 32 位整数溢出行为（`FourCC` 高位、`math.maxinteger`），结果可能不同。
@@ -310,6 +347,41 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 | `sim.stubs(sortByCount)`                                    | 未实现 native 列表                                                  |
 | `sim.errors()`                                              | 错误列表                                                            |
 | `sim.fire_event(family, id, data)`                          | 手动触发事件（测试触发器用）                                        |
+| `sim.combat.stats(unit)`                                    | 读取单位当前战斗属性（来自 SLK + 运行时生命/魔法）                  |
+| `sim.combat.attack(attacker, target, opts)`                 | 立即攻击一次，按 SLK 算护甲/克制/伤害并走 `UnitDamageTarget`        |
+| `sim.combat.duel(a, b, opts)`                               | 推进一场自动对战（接近/射程/攻速/死亡），返回 battle 对象           |
+
+---
+
+## SLK 数据与战斗模拟
+
+`jass.slk` 由 `src/sim/modules/slk.lua` 解析 `data/slk/`（Warcraft III 1.27a 默认 SLK 基本库）：
+
+- 单位：`unitbalance.slk`（HP/护甲/速度/费用等）+ `unitui.slk`（名称/模型/说明）+
+  `unitweapons.slk`（射程/攻速/伤害骰子/攻防类型）+ `unitdata.slk`（种族/碰撞等）+
+  `unitabilities.slk`（`abilList` / `heroAbilList`）按 ID 合并，共 837 个单位；
+- 物品 273、技能 799、buff 237、科技 89、可破坏物 247、doodad 469，均为同版本默认数据；
+- `misc.slk` 提供 283 项默认杂项数据，含 `Misc.DefenseArmor=0.06`、`Misc.DamageBonus*` 攻防倍率表等公式常量。
+
+加载后，`require 'jass.slk'` 的 `unit[id]` 可直接读取（`id` 支持 `fourCC('hfoo')` 或 `'hfoo'`），
+同时单位数据会在启动时写入 `ctx.unit_types`：`CreateUnit` 得到的 HP、名称、等级、速度、攻击范围等
+自动来自 SLK。用 `--slk DIR` 可叠加自定义/地图导出的 SLK（同名字段覆盖 `data/slk` 默认基本库）。
+来源、数量与格式说明见 [data/slk/README.md](data/slk/README.md)。
+
+战斗模拟（`src/sim/combat.lua`）：
+
+- `sim.combat.stats(unit)` 返回装备/数值快照：`hp`、`armor`、`armor_type`、`attack_min/max/avg`、
+  `attack_cooldown`、`attack_range`、`attack_type`、`move_speed`、`has_attack` 等；
+- `sim.combat.attack(a, b, {average=true, check_range=true})`：按 `dice/sides/dmgplus` 掷伤害（或期望值），
+  乘 `DamageBonus*` 攻防类型倍率与 `DefenseArmor` 护甲减伤，再调用真实 `UnitDamageTarget`，
+  因此 `EVENT_UNIT_DAMAGED`、`EVENT_UNIT_DEATH` 与触发器动作都会正常触发；
+- `sim.combat.duel(a, b, {average=false, approach=true, tick=0.05, max_time=60, on_done=fn})`：
+  用调度器让双方按 `spd` 接近、进入 `rangeN1` 后按 `cool1` 冷却出手，直到一方死亡或超时，
+  返回的 battle 对象包含 `done / winner / loser / reason / attacks / log / damage_done`；
+- 示例：`run.cmd examples\battle.lua --time 60 --verbose`（`footman` vs `grunt`，默认用期望伤害，结果稳定）。
+
+注意：这是演示级战斗模拟，没有攻击前摇/弹道/闪避/暴击/命令队列/寻路；伤害骰子与护甲公式参考
+1.27 常见规则。默认对象数据已是 1.27a SLK 基本库；地图自定义改动可通过 `--slk` 覆盖。
 
 ---
 
@@ -319,7 +391,7 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 run.cmd / run.lua           命令行入口
 setup.cmd / setup.ps1       检查/安装 Lua 5.3 运行时
 test.cmd / tests/           自测（核心用例 + tests/manual 模块全量自测 + 集成测试）
-bin/                        lua53.exe + lua53.dll（Lua 5.3.5）
+bin/                        lua53.exe + lua53.dll（Lua 5.3.5）+ lni.dll（原生 LNI）
 src/sim/
   handle.lua                句柄注册表（创建位置、GC 标记、销毁追踪）
   sched.lua                 虚拟时钟 + 协程线程（TriggerSleepAction）
@@ -329,19 +401,23 @@ src/sim/
   errors.lua                错误收集/去重
   report.lua                控制台/JSON/Markdown 报告
   api.lua                   注解函数表 + 通用层（未实现统计/返回默认值）
+  combat.lua                SLK 驱动的简化战斗模拟（attack / duel）
   globals.lua               import / jass / japi / log / 常量 / 全局函数
   compat.lua                --compat 5.1 兼容层
   natives/                  各 API 模块实现（common_*.lua / japi.lua / bj.lua）
-  modules/                  jass.log/storm/lni/ffi 等宿主模块
+  modules/                  jass.log/storm/lni/slk/ffi 等宿主模块（slk.lua = SYLK 解析/合并；
+                            lni_objects.lua = w3x2lni LNI table/*.ini 物编叠加）
 data/
   api_db.lua                由 .meta 注解生成的函数/常量数据库（3490 函数、1237 常量）
   meta/                     注解源文件（来自 Lua-Frame .meta，可重新生成）
+  slk/                      Warcraft III 1.27a 默认 SLK 基本库（units/、doodads/、misc.slk）
 tools/
   gen_api.lua               重新生成 data/api_db.lua
   gen_coverage.lua          生成 docs/native-coverage.md
   lint.lua                  全项目语法检查
-examples/                   干净/泄漏/错误/自动占位对象示例 + demo_map 多文件示例
-docs/                       架构、泄漏指南、错误指南、覆盖情况、native 开发契约
+examples/                   干净/泄漏/错误/自动占位对象/战斗模拟示例 + demo_map 多文件示例
+docs/                       架构、泄漏指南、错误指南、覆盖情况、查漏补缺审计、native 开发契约
+third_party/lni/            vendored actboy168/lni 源码与许可证（bin/lni.dll 的来源）
 ```
 
 ---
@@ -370,11 +446,15 @@ return R
 ## 测试
 
 ```
-test.cmd                 # 全部（66+ 用例：核心 61 + 各 native 模块集成自测 5）
+test.cmd                 # 全部（151 用例：核心/扩展 + 各 native 模块集成自测 5）
 test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 ```
 
-- 核心用例：句柄/调度/触发器/单位组/玩家/哈希表/泄漏/错误/import/自动占位对象。
+- 核心用例：句柄/调度/触发器/单位组/玩家/哈希表/泄漏/错误/import/自动占位对象；
+  扩展用例另覆盖 boolexpr/事件阈值/进入范围/变量事件、世界环境与库存、地图/玩家元数据、存档辅助和全 common 覆盖守卫。
+- SLK/战斗用例：`test_slk.lua`（SYLK 解析/合并/自动属性）与 `test_combat.lua`（伤害公式/事件/自动对战）。
+- LNI 物编用例：`test_lni_objects.lua`（`--map` 读取 `table/*.ini`、`_parent` 继承、新对象、
+  misc/技能数组覆盖与错误路径；fixture 在 `tests/fixtures/lni_map/`）。
 - 集成用例：`tests/manual/{units,ui,japi,bj}.lua` 是各 native 模块的全量自测脚本，
   `tests/test_integration.lua` 会把它们再跑一遍并断言 0 错误 / 0 泄漏。
 - `bin\lua53.exe tools\lint.lua`：全项目 Lua 语法检查。
@@ -386,7 +466,8 @@ test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 - [docs/leak-guide.md](docs/leak-guide.md) — 泄漏报告逐项解释与排查手法
 - [docs/error-guide.md](docs/error-guide.md) — 错误诊断与死循环排查
 - [docs/architecture.md](docs/architecture.md) — 运行时/调度器/句柄/事件架构
-- [docs/native-coverage.md](docs/native-coverage.md) — 已实现 native 一览
+- [docs/native-coverage.md](docs/native-coverage.md) — 已实现 / 未实现 native 全量清单
+- [docs/gap-audit.md](docs/gap-audit.md) — 查漏补缺审计与下一批可制作项
 - [docs/native-module-contract.md](docs/native-module-contract.md) — 扩展 native 的契约
 
 ---
@@ -397,4 +478,3 @@ test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 - 内置 Lua 5.3.5 解释器：LuaBinaries / Lua.org，MIT License（见 `THIRD_PARTY_NOTICES.md`）。
 - `data/api_db.lua` 与 `data/meta/` 由图鉴注解生成，函数/常量命名与语义来自 Warcraft III 的
   common.j / Blizzard.j 及各对战平台 JAPI 文档；相关名称版权归 Blizzard Entertainment 及平台方所有。
-

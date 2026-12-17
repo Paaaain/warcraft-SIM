@@ -41,6 +41,7 @@ local CONVERT_NAMES = {
 
 function R.install(ctx, api)
     local common = {}
+    local C = api.modules['jass.common'] or {}
 
     for _, name in ipairs(CONVERT_NAMES) do
         common[name] = function(_, i)
@@ -189,9 +190,14 @@ function R.install(ctx, api)
     common.SetTimeOfDay = function(_, value)
         local v = H.real(value, 'SetTimeOfDay')
         local g = ctx.game
+        local old = g.time_of_day
         local day_length = ctx.cfg.day_length or 480.0
         g.time_of_day_start = (v - ctx.sched.now * (g.time_scale or 1.0) / day_length * 24.0) % 24.0
         g.time_of_day = v % 24.0
+        -- 游戏状态事件：TIME_OF_DAY 边沿触发（比较结果由假变真才算“进入”该状态）
+        if g.time_of_day ~= old and C.GAME_STATE_TIME_OF_DAY ~= nil then
+            ctx:check_game_state_event(C.GAME_STATE_TIME_OF_DAY, old, g.time_of_day)
+        end
     end
     common.GetTimeOfDayScale = function() return ctx.game.time_scale or 1.0 end
     common.SetTimeOfDayScale = function(_, scale)
@@ -226,16 +232,38 @@ function R.install(ctx, api)
         return (ctx.game.int_state and ctx.game.int_state[state]) or 0
     end
     common.SetIntegerGameState = function(_, state, value)
+        local id = H.integer(state, 'SetIntegerGameState')
+        local new_value = H.integer(value, 'SetIntegerGameState')
         ctx.game.int_state = ctx.game.int_state or {}
-        ctx.game.int_state[H.integer(state, 'SetIntegerGameState')] = H.integer(value, 'SetIntegerGameState')
+        local old_value = ctx.game.int_state[id] or 0
+        ctx.game.int_state[id] = new_value
+        -- IGameState 事件（DIVINE_INTERVENTION / DISCONNECTED）：边沿触发
+        if new_value ~= old_value then
+            ctx:check_game_state_event(id, old_value, new_value)
+        end
     end
     common.GetFloatGameState = function(_, state)
         state = H.integer(state, 'GetFloatGameState')
+        -- GAME_STATE_TIME_OF_DAY 是 FGameState，直接返回真实昼夜时钟
+        if C.GAME_STATE_TIME_OF_DAY ~= nil and state == C.GAME_STATE_TIME_OF_DAY then
+            return ctx.game.time_of_day
+        end
         return (ctx.game.float_state and ctx.game.float_state[state]) or 0.0
     end
     common.SetFloatGameState = function(_, state, value)
+        local id = H.integer(state, 'SetFloatGameState')
+        local new_value = H.real(value, 'SetFloatGameState')
+        -- FGameState TIME_OF_DAY 复用 SetTimeOfDay 的时钟推进/事件挂钩
+        if C.GAME_STATE_TIME_OF_DAY ~= nil and id == C.GAME_STATE_TIME_OF_DAY then
+            common.SetTimeOfDay(_, new_value)
+            return
+        end
         ctx.game.float_state = ctx.game.float_state or {}
-        ctx.game.float_state[H.integer(state, 'SetFloatGameState')] = H.real(value, 'SetFloatGameState')
+        local old_value = ctx.game.float_state[id] or 0.0
+        ctx.game.float_state[id] = new_value
+        if new_value ~= old_value then
+            ctx:check_game_state_event(id, old_value, new_value)
+        end
     end
     common.GetTournamentFinishSoonTimeRemaining = function() return 0.0 end
 

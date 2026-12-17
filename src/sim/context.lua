@@ -38,6 +38,7 @@ function Ctx.new(opts)
         imports = {},      -- import 缓存：绝对路径 -> 模块
         event_index = {},  -- family -> eventid -> registration list
         region_index = {}, -- 区域 id -> registration list
+        range_index = {},  -- TriggerRegisterUnitInRange 的登记列表（按注册顺序）
         callback_stack = {},
         current_origin = nil,
         current_event = nil,
@@ -78,12 +79,23 @@ function Ctx:init_players(count)
         else
             name = '中立被动'
         end
+        -- common.j 枚举值：MAP_CONTROL_USER=0 / COMPUTER=1 / NEUTRAL=3；
+        -- PLAYER_SLOT_STATE_EMPTY=0 / PLAYING=1 / LEFT=2。
+        -- 0..11 是非中立玩家槽位：--players 指定的前 N 个是用户，其余为电脑（同样处于 PLAYING）；
+        -- 12..15 是四个中立玩家（同样属于在世界中活动的玩家，只是 controller=NEUTRAL）。
+        local controller = 1
+        local slot_state = 1
+        if i < 12 then
+            controller = (i < self.online_players) and 0 or 1
+        else
+            controller = 3
+        end
         local state = {
             index = i,
             name = name,
             color = i,
-            controller = (i < self.online_players) and 2 or 1, -- 2=用户 1=电脑
-            slot_state = (i < self.online_players) and 2 or 1, -- 2=使用中 1=空
+            controller = controller,
+            slot_state = slot_state,
             race = 1,
             team = (i < 12) and (i // 4) or 0,
             online = i < self.online_players,
@@ -312,10 +324,19 @@ function Ctx:on_time_changed(now)
     self.game.game_time = now
     local day_length = self.cfg.day_length or 480.0
     local g = self.game
+    local old_tod = g.time_of_day
     g.time_scale = g.time_scale or 1.0
     g.time_of_day_start = g.time_of_day_start or 8.0
     if not g.tod_suspended then
         g.time_of_day = (g.time_of_day_start + now * g.time_scale / day_length * 24.0) % 24.0
+    end
+    -- 时间推进引起 TIME_OF_DAY 变化时评估游戏状态事件（边沿触发，避免每 tick 重复）
+    if g.time_of_day ~= old_tod then
+        local C = self.api and self.api.modules and self.api.modules['jass.common']
+        local state_id = C and C.GAME_STATE_TIME_OF_DAY
+        if state_id ~= nil then
+            self:check_game_state_event(state_id, old_tod, g.time_of_day)
+        end
     end
     if self.leak and self.leak.sampling then
         self.leak:maybe_sample(now)
@@ -438,6 +459,23 @@ function Ctx:run_conditions(trigger_state, ev)
     for _, condition in ipairs(conditions) do
         self.stats.conditions = self.stats.conditions + 1
         local fn = condition.fn
+        local handle = condition.handle
+        -- 挂在触发器上的 boolexpr 句柄如果已经被 DestroyBoolExpr 销毁，
+        -- 不能继续执行添加条件时缓存的旧闭包：记录 use_after_destroy 并报运行期错误。
+        if handle ~= nil and type(handle) ~= 'function' then
+            local hrec = self.handle:rec_of(handle)
+            if hrec and hrec.destroyed then
+                self.handle:record_use_after_destroy(hrec, 'TriggerEvaluate')
+                self.errors:capture('runtime',
+                    '条件求值: 使用的 boolexpr 已销毁，触发器条件无法执行',
+                    { origin = ev.origin .. ' 的条件' })
+                result = false
+                break
+            end
+            if hrec and hrec.state and type(hrec.state.fn) == 'function' then
+                fn = hrec.state.fn
+            end
+        end
         if type(fn) == 'function' then
             local ok, value = xpcall(fn, function(e)
                 return debug.traceback(tostring(e), 2)
@@ -518,16 +556,11 @@ function Ctx:fire_registration(registration, data)
     end
     local state = rec.state
     if not state.enabled then return 0 end
-    if registration.filter then
-        local filter_state = registration.filter
-        if filter_state and type(filter_state.fn) == 'function' then
-            local ok, pass = xpcall(filter_state.fn, function(e) return tostring(e) end)
-            if not ok or not pass then return 0 end
-        end
-    end
     local ev = {
         family = registration.family,
-        id = registration.event,
+        -- trigger_event_id 用于把内部索引键（如 playerstate 枚举值）映射成
+        -- GetTriggerEventId() 应返回的 EVENT_*_LIMIT 常量
+        id = registration.trigger_event_id or registration.event,
         trigger = trigger_proxy,
         unit = data.unit,
         player = data.player or (data.unit and self:owner_of(data.unit)),
@@ -535,11 +568,238 @@ function Ctx:fire_registration(registration, data)
         data = data,
         origin = string.format('触发器#%#x 的事件响应', rec.id),
     }
+    if registration.filter then
+        local filter_state = registration.filter
+        if filter_state and type(filter_state.fn) == 'function' then
+            -- 过滤回调运行在事件上下文里：GetTriggerUnit / GetFilterUnit 都指向事件单位，
+            -- 嵌套触发时会保存并恢复外层上下文与过滤单位。
+            local saved_event, saved_origin = self.current_event, self.current_origin
+            local saved_filter_unit = self.filter_unit
+            self.current_event = ev
+            self.current_origin = ev.origin
+            if data.unit then self.filter_unit = data.unit end
+            local ok, pass = xpcall(filter_state.fn, function(e)
+                return debug.traceback(tostring(e), 2)
+            end)
+            self.current_event, self.current_origin = saved_event, saved_origin
+            self.filter_unit = saved_filter_unit
+            if not ok then
+                self.errors:capture('runtime', pass, { origin = ev.origin .. ' 的过滤回调' })
+                return 0
+            end
+            if not pass then return 0 end
+        end
+    end
     local pass = self:run_conditions(state, ev)
     if not pass then return 0 end
     self:start_trigger_actions(trigger_proxy, ev)
     self.stats.events = self.stats.events + 1
     return 1
+end
+
+-----------------------------------------------------------------------------
+-- 状态事件 / 全局变量事件 / 单位进入范围事件
+--
+-- 这些事件不是由 fire_event 的 (family, eventid) 索引直接派发，而是由
+-- SetPlayerState / SetTimeOfDay / Sched:advance / 单位移动等位置主动调用下面的
+-- check_* 方法；登记本身仍走 register_event，因此 DestroyTrigger 能统一失效。
+-----------------------------------------------------------------------------
+
+--- limitop 比较。比较函数由 common_event_ext 安装时注入（context 不硬编码操作符数值）。
+function Ctx:limit_holds(op, value, limit, where)
+    local compare = self.limit_compare
+    if type(compare) ~= 'function' then
+        error((where or '状态事件') .. ': limitop 比较器未安装（common_event_ext 未加载？）', 0)
+    end
+    return compare(op, value, limit, where or '状态事件')
+end
+
+--- SetPlayerState 之后：真实引擎把每次状态写入都作为事件源，新值满足 limitop 即触发。
+--- 不要求“由假变真”，因此可以用 GREATER_THAN_OR_EQUAL 0 之类恒真比较当“状态变化”事件。
+function Ctx:check_player_state_event(player, state_id, old_value, new_value)
+    local index = self.event_index['playerstateevent']
+    local list = index and index[state_id]
+    if not list or #list == 0 then return 0 end
+    local pid = self.handle:id_of(player)
+    local fired = 0
+    for _, registration in ipairs(list) do
+        if registration.active and (not registration.player_id or registration.player_id == pid) then
+            if self:limit_holds(registration.op, new_value, registration.limit,
+                'TriggerRegisterPlayerStateEvent') then
+                fired = fired + self:fire_registration(registration, {
+                    player = player,
+                    player_state = state_id,
+                    old_value = old_value,
+                    new_value = new_value,
+                    state_value = new_value,
+                })
+            end
+        end
+    end
+    return fired
+end
+
+--- 游戏状态变化（时间推进 / SetTimeOfDay / SetFloatGameState / SetIntegerGameState 后调用）。
+--- 采用边沿触发：比较结果由假变真才触发，避免 TIME_OF_DAY 每 tick 重复触发。
+function Ctx:check_game_state_event(state_id, old_value, new_value)
+    local index = self.event_index['gamestateevent']
+    local list = index and index[state_id]
+    if not list or #list == 0 then return 0 end
+    local fired = 0
+    for _, registration in ipairs(list) do
+        if registration.active then
+            local was = self:limit_holds(registration.op, old_value, registration.limit,
+                'TriggerRegisterGameStateEvent')
+            local now = self:limit_holds(registration.op, new_value, registration.limit,
+                'TriggerRegisterGameStateEvent')
+            if now and not was then
+                fired = fired + self:fire_registration(registration, {
+                    game_state = state_id,
+                    old_value = old_value,
+                    new_value = new_value,
+                    state_value = new_value,
+                })
+            end
+        end
+    end
+    return fired
+end
+
+--- 全局变量事件：轮询 _G 中同名全局变量。只有值发生变化且新数值满足 limitop 才触发；
+--- 真实引擎是每次对全局变量赋值时即时评估，这里由 Sched:advance 在事件派发后和推进结束时检查。
+function Ctx:check_variable_events()
+    local index = self.event_index['variableevent']
+    if not index then return 0 end
+    local names = {}
+    for name in pairs(index) do names[#names + 1] = name end
+    table.sort(names)
+    local fired = 0
+    for _, name in ipairs(names) do
+        local list = index[name]
+        local value = rawget(_G, name)
+        local numeric = (type(value) == 'number') and value or nil
+        for _, registration in ipairs(list) do
+            if registration.active and value ~= registration.last_value then
+                local previous = registration.last_value
+                registration.last_value = value
+                if numeric and self:limit_holds(registration.op, numeric, registration.limit,
+                    'TriggerRegisterVariableEvent') then
+                    fired = fired + self:fire_registration(registration, {
+                        variable = name,
+                        variable_name = name,
+                        old_value = previous,
+                        new_value = numeric,
+                        value = numeric,
+                    })
+                end
+            end
+        end
+    end
+    return fired
+end
+
+--- 登记“单位进入某单位范围”事件（TriggerRegisterUnitInRange）。
+--- 注册时已在范围内的存活单位会被标记为 inside，不立即触发；之后需要先离开再进入。
+--- 过滤回调允许为 nil；返回的 registration 会挂到触发器 registrations 上，DestroyTrigger 时失效。
+function Ctx:register_unit_in_range(trigger, target, range, filter)
+    local target_rec = self.handle:rec_of(target)
+    local target_state = target_rec and target_rec.state or {}
+    local registration = {
+        trigger = trigger,
+        trigger_id = self.handle:id_of(trigger),
+        family = 'unitinrange',
+        event = 'unitinrange',
+        trigger_event_id = 0, -- 真实引擎没有公开的 EVENT_UNIT_IN_RANGE 常量；GetTriggerEventId 返回 0
+        unit = target,
+        unit_id = self.handle:id_of(target),
+        target = target,
+        target_id = self.handle:id_of(target),
+        range = range,
+        op = nil,
+        limit = nil,
+        filter = filter,
+        active = true,
+        inside = {},
+    }
+    self.range_index[#self.range_index + 1] = registration
+    local rec = self.handle:rec_of(trigger)
+    if rec and rec.state then
+        rec.state.registrations[#rec.state.registrations + 1] = registration
+    end
+    -- 注册时快照：已经在范围内的单位视为“原本就在里面”，不立即触发
+    local r2 = range * range
+    for unit, urec in self.handle:iter_alive 'unit' do
+        if urec.id ~= registration.target_id and urec.state.alive ~= false then
+            local dx = urec.state.x - target_state.x
+            local dy = urec.state.y - target_state.y
+            if dx * dx + dy * dy <= r2 then
+                registration.inside[urec.id] = true
+            end
+        end
+    end
+    return registration
+end
+
+--- 单位位置变化（或创建）时检查所有“进入范围”登记。
+--- 两种情况都会处理：移动者进入别人的范围；范围中心单位移动导致别的单位进入/离开。
+function Ctx:check_unit_in_range(unit, old_x, old_y, new_x, new_y)
+    local count = #self.range_index
+    if count == 0 then return end
+    local urec = self.handle:rec_of(unit)
+    if not urec or urec.destroyed then return end
+    local uid = urec.id
+    local ust = urec.state
+    if ust.alive == false then return end -- 死亡单位不触发（复活后走正常移动再判断）
+    for i = 1, count do
+        local registration = self.range_index[i]
+        if registration.active then
+            local trec = self.handle:rec_of(registration.target)
+            if not trec or trec.destroyed then
+                registration.active = false
+            else
+                local tst = trec.state
+                local range = registration.range
+                local r2 = range * range
+                -- A) 当前单位作为“进入者”：只比较它自己的 inside 状态
+                if trec.id ~= uid and tst.alive ~= false then
+                    local dx, dy = new_x - tst.x, new_y - tst.y
+                    local now_inside = (dx * dx + dy * dy) <= r2
+                    local was_inside = registration.inside[uid] == true
+                    if now_inside and not was_inside then
+                        registration.inside[uid] = true
+                        self:fire_registration(registration, {
+                            unit = unit,
+                            player = ust.owner,
+                            range_unit = registration.target,
+                        })
+                    elseif was_inside and not now_inside then
+                        registration.inside[uid] = nil
+                    end
+                end
+                -- B) 当前单位作为“范围中心”：中心移动时重新评估所有存活单位
+                if trec.id == uid then
+                    for other, orec in self.handle:iter_alive 'unit' do
+                        if orec.id ~= uid and orec.state.alive ~= false then
+                            local dx = orec.state.x - new_x
+                            local dy = orec.state.y - new_y
+                            local now_inside = (dx * dx + dy * dy) <= r2
+                            local was_inside = registration.inside[orec.id] == true
+                            if now_inside and not was_inside then
+                                registration.inside[orec.id] = true
+                                self:fire_registration(registration, {
+                                    unit = other,
+                                    player = orec.state.owner,
+                                    range_unit = registration.target,
+                                })
+                            elseif was_inside and not now_inside then
+                                registration.inside[orec.id] = nil
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
 end
 
 --- 触发器条件求值（TriggerEvaluate）
@@ -583,6 +843,17 @@ function Ctx:on_destroy(rec)
     if rec.type == 'trigger' then
         if rec.state and rec.state.registrations then
             self:unregister_trigger(self.handle:wrap(rec))
+        end
+    elseif rec.type == 'unit' then
+        -- 目标单位被移除（RemoveUnit）后，围绕它的“进入范围”登记失效；
+        -- 其他单位作为进入者被移除时，清掉它在各登记里的 inside 记录。
+        for _, registration in ipairs(self.range_index) do
+            if registration.active then
+                if registration.target_id == rec.id then
+                    registration.active = false
+                end
+                registration.inside[rec.id] = nil
+            end
         end
     end
 end
@@ -637,6 +908,10 @@ function Ctx:create_unit(owner, type_id, x, y, facing)
     }
     local unit = self.handle:create('unit', state)
     -- 区域进入事件由移动接口触发；创建单位时同步检查一次
+    -- 单位进入范围事件：新建单位若落在某个注册范围内，视为“进入”并触发一次
+    if #self.range_index > 0 then
+        self:check_unit_in_range(unit, state.x, state.y, state.x, state.y)
+    end
     return unit
 end
 
@@ -658,6 +933,8 @@ function Ctx:check_regions(unit, old_x, old_y, new_x, new_y)
             self:fire_event('leaveregion', 'leave', { unit = unit, region = region })
         end
     end
+    -- TriggerRegisterUnitInRange 的进入检测与区域进入/离开共用同一个移动钩子
+    self:check_unit_in_range(unit, old_x, old_y, new_x, new_y)
 end
 
 function Ctx:region_contains(region_state, x, y)

@@ -8,6 +8,15 @@
 
 `setup.ps1` 在缺少运行时时会从 LuaBinaries 下载 5.3.6（同为 MIT 许可）。
 
+## LNI 原生 INI 解析器（bin/lni.dll、third_party/lni/）
+
+- 来源：[actboy168/lni](https://github.com/actboy168/lni.git)，提交
+  `8222dc4faa62183a594f44466ebcd39ab91632c7`。
+- 版权：Copyright (c) 2016 actboy168，MIT License（见 `third_party/lni/LICENSE`）。
+- `bin/lni.dll` 使用该提交的 `src/` 源码、以 MSVC x86 /MT 针对项目自带的
+  `bin/lua53.dll`（Lua 5.3.5）编译，仅导出 `luaopen_lni`；构建与文件说明见
+  `third_party/lni/README.md`。
+
 ## API 注解（data/meta/、data/api_db.lua）
 
 - `data/meta/jass/*.lua`、`data/meta/native/*.lua` 是从作者本机的 `Lua-Frame/.meta` 复制而来的
@@ -20,5 +29,17 @@
 
 - 项目内的 native 语义参考了魔兽 JASS/Lua 社区文档与公开资料，以及作者此前的
   `warcraft-SIM` 实验项目（同作者，未直接复制其代码）。
-- 没有包含任何 Warcraft III 游戏资源文件（模型、贴图、音频、地图数据）。
+- 除 `data/slk/` 下按需求内置的 Warcraft III 1.27a 默认 SLK 对象数据外，没有包含任何
+  Warcraft III 模型、贴图、音频、地图等游戏资源文件。
 
+## Warcraft III 1.27a 默认 SLK 数据（data/slk/）
+
+- 来源：作者本机 w3x2lni 的 Warcraft III `zhCN-1.27.0` 数据——`mpq/Units/*.slk`、
+  `mpq/Doodads/doodads.slk`，以及据 `prebuilt/Melee/misc.ini`、`MiscData.txt`、
+  `MiscGame.txt` 与 `MiscMetaData.slk` 整理的 `misc.slk`（数值均为 1.27a 默认游戏数据）。
+- 这些对象表/数值的版权归 Blizzard Entertainment 所有；仅用于本机模拟、测试与兼容性研究，
+  **不适用本项目的 MIT 许可**。目录中不包含模型、贴图、音频或地图文件。
+- 字段名与单位类型 ID 沿用 Warcraft III 物编表的约定；地图自定义物编可在启动时通过
+  `--slk DIR` 叠加覆盖，相关数据版权归其原权利人所有。
+- `--map DIR` 读取的 w3x2lni LNI 模式 `table/*.ini` 是用户地图工程自己的物编数据，
+  不随本仓库分发，版权归该地图作者/原权利人所有。

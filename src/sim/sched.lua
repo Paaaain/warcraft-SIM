@@ -234,11 +234,24 @@ function Sched:advance(seconds)
         if self.processed % 1024 == 0 then
             self:check_limits()
         end
+        -- 全局变量事件（TriggerRegisterVariableEvent）轮询：每条事件派发后检查一次，
+        -- 让“在计时器/触发器回调里修改全局变量”能在同一虚拟时刻被后续事件看到。
+        if not ctx.aborted and ctx.check_variable_events then
+            ctx:check_variable_events()
+        end
     end
 
     if self.now < target then
         self.now = target
         ctx:on_time_changed(self.now)
+    end
+    -- 推进结束再检查一次（覆盖脚本顶层赋值后直接 tick 的场景，以及时间推进/连锁赋值）。
+    -- 最多 16 轮，防止变量事件动作反复修改同一变量造成自激死循环。
+    if not ctx.aborted and ctx.check_variable_events then
+        local rounds = 0
+        while ctx:check_variable_events() > 0 and rounds < 16 do
+            rounds = rounds + 1
+        end
     end
     self.advance_clock = nil
     return processed

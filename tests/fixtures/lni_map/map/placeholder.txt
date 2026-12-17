@@ -1,0 +1,1 @@
+-- Placeholder so tests can pass .../lni_map/map as --map and exercise parent table lookup.

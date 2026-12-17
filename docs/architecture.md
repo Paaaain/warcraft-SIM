@@ -9,12 +9,15 @@ run.lua
        │    ├─ sim/sched.lua      虚拟时钟、最小堆事件队列、协程线程
        │    ├─ sim/errors.lua     错误收集/去重
        │    └─ sim/leak.lua       泄漏判定/采样
-       ├─ sim/api.lua         从 data/api_db.lua 生成模块函数表；未实现的走通用层
-       │    └─ sim/natives/*  各 native 实现（注册到 api.impls）
-       ├─ sim/object_types.lua 句柄对象类型注册表：泄漏分类 + 各类型默认工厂（自动占位对象）
-       ├─ sim/globals.lua     import / jass / japi / log / 常量 / 全局函数 / 兼容层
-       ├─ sim/modules/*       jass.log/storm/lni/slk/runtime/debug/message/ffi 等宿主模块
-       └─ sim/report.lua      控制台/JSON/Markdown 报告
+        ├─ sim/api.lua         从 data/api_db.lua 生成模块函数表；未实现的走通用层
+        │    └─ sim/natives/*  各 native 实现（注册到 api.impls）
+        ├─ sim/object_types.lua 句柄对象类型注册表：泄漏分类 + 各类型默认工厂（自动占位对象）
+        ├─ sim/combat.lua      SLK 驱动的简化战斗模拟（伤害公式 / attack / 自动 duel）
+        ├─ sim/globals.lua     import / jass / japi / log / 常量 / 全局函数 / 兼容层
+        ├─ sim/modules/*       jass.log/storm/lni/slk/runtime/debug/message/ffi 等宿主模块
+        │    ├─ slk.lua        SYLK 解析、data/slk + --slk 合并、单位属性注册
+        │    └─ lni_objects.lua w3x2lni LNI 模式 table/*.ini 物编叠加（_parent 继承/新对象）
+        └─ sim/report.lua      控制台/JSON/Markdown 报告
 ```
 
 ## 句柄
@@ -33,6 +36,22 @@ run.lua
   - 事件上下文（`GetTriggerUnit` 等）保存在线程上下文里，等待后仍然有效；
   - 事件/`TriggerExecute` 采用“立即执行到第一次等待”的语义。
 - 同一时刻的事件按入队顺序执行；`--cpu-limit`/`--event-limit` 防止死循环。
+
+## 状态事件 / 进入范围 / 全局变量事件（`common_event_ext.lua`）
+
+除了 `fire_event(family, id, data)` 的索引派发，以下事件由现有写操作主动挂钩：
+
+- `SetPlayerState` 写入后按 `limitop` 比较新值并触发 `TriggerRegisterPlayerStateEvent`；
+- `SetTimeOfDay`、时间推进（`on_time_changed`）、`SetFloat/SetIntegerGameState` 触发
+  `TriggerRegisterGameStateEvent`（边沿触发，比较由假变真才触发一次）；
+- 单位移动/创建调用 `Ctx:check_unit_in_range`，维护 `range_index` 和每登记 `inside` 表，
+  实现 `TriggerRegisterUnitInRange` 的进入/离开再进入语义；
+- 全局变量无法拦截 Lua 赋值，`Sched:advance` 在事件后和推进结束时轮询 `_G` 中的同名变量，
+  变化且满足 `limitop` 才触发 `TriggerRegisterVariableEvent`（同值重复赋值不可见）。
+
+事件过滤回调在事件上下文中执行（`GetTriggerUnit` / `GetFilterUnit` 可见），抛错会被错误系统记录。
+`TriggerRegisterUnitInRange` 的登记是 `trigger.registrations` 的一部分，`DestroyTrigger` 会统一失效；
+目标单位被移除时对应登记也会失效。
 
 ## API 数据库与通用层
 
@@ -57,16 +76,42 @@ run.lua
 
 扩展方式：`ObjectTypes.register(type_name, fn)`，脚本侧也可 `sim.register_object_type(type, fn)`。
 
+## SLK 数据与战斗模拟
+
+- `src/sim/modules/slk.lua` 读取 `data/slk/` 内置的 Warcraft III 1.27a 默认 SLK 基本库
+  （以及 `--slk DIR` 覆盖层）的 SYLK 子集：`unitbalance.slk` / `unitui.slk` /
+  `unitweapons.slk` / `unitdata.slk` / `unitabilities.slk` 按 ID 合并成 `jass.slk.unit`；
+  另有 273 物品 / 799 技能 / 237 buff / 89 科技 / 247 可破坏物 / 469 doodad / 283 misc。
+  `jass.slk.unit` 同时支持 4CC 整数与 4 字符字符串键，未知 ID 返回宽松占位记录。
+- 加载时把单位数据写入 `ctx.unit_types`（`hp`、`name`、`attack_min/max`、`attack_cooldown`、
+  `attack_range`、`attack_type`、`armor_type`、`move_speed` 等），因此 `CreateUnit` 的
+  初始生命/名称/速度与 `sim.combat` 的属性都来自 SLK。
+- `src/sim/modules/lni_objects.lua`：`--map DIR` 时读取 w3x2lni LNI 模式工程的
+  `table/{unit,ability,item,buff,upgrade,destructable,doodad,misc}.ini`，在 1.27a 默认库
+  和 `--slk` 之上叠加。对象段按 `_parent` 解析修改/新建及继承链；技能等级数组展开为
+  `Cool1/Cool2...`；单位 `HP`、`dmgplus1` 等同步派生列（`realHP`、`min/max/avgdmg1`）
+  后重新注册 `ctx.unit_types`。`--map` 接受项目根（含 `table/`）、`table` 目录本身或
+  `project/map` 等可回找父级 `table/` 的子目录；找不到/解析失败记入 `ctx.errors` 与
+  `ctx.slk_info.lni`。
+- `src/sim/combat.lua`：伤害 = 骰子伤害 × 攻防类型倍率（`Misc.DamageBonus*`）×
+  护甲减伤（`Misc.DefenseArmor` / 负护甲表）；`attack` 走真实 `UnitDamageTarget` 所以会派发
+  `EVENT_UNIT_DAMAGED`、死亡事件；`duel` 用调度器按 `spd` 直线接近、`rangeN1` 判断射程、
+  `cool1` 控制攻速。它是演示级模拟，不含前摇/弹道/闪避/暴击/寻路。
+
 ## 扩展点
 
 - 新增 native：`src/sim/natives/<name>.lua`，返回 `{ install = function(ctx, api) ... end }`，
   在 `natives/init.lua` 的 `MODULES` 里注册。
-- 地图专用桩：设置 `package.path`（`--path`）或 `--data` 目录，让 `require`/`storm.load` 找到数据。
+- `common_event_ext.lua` / `common_world_ext.lua` / `common_meta_ext.lua` / `common_data_ext.lua`
+  补齐了 `jass.common` 的最后 154 个函数（事件、世界环境、地图/玩家元数据、存档辅助）。
+- 地图专用桩：设置 `package.path`（`--path`）或 `--data` 目录，让 `require`/`storm.load` 找到数据；
+  w3x2lni LNI 模式物编用 `--map` 读取 `table/*.ini`。
 - 新平台 API：把注解放进 `data/meta/`，重新运行 `bin\lua53.exe tools\gen_api.lua`。
 
 ## 与真实引擎的边界
 
-- 无渲染/寻路/战斗结算/物理/MPQ/SLK/网络；相关 API 返回默认值并进入 stub 报告。
+- 无渲染/寻路/完整战斗引擎/物理/MPQ/网络；`data/slk/` 是 1.27a 默认数据，战斗模拟见上节。
+  未实现的 API 返回默认值并进入 stub 报告。
 - 句柄代理是 table（真实平台可能是 userdata/整数），`type()` 和序列化行为不同。
 - 虚拟时钟是离散事件驱动的，与游戏帧循环（0.03s 一帧）不完全一致；
   `TriggerSleepAction` 按精确秒数计算，不额外取整到帧。

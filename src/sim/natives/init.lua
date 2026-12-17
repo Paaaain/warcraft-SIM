@@ -13,6 +13,10 @@ local MODULES = {
     'sim.natives.common_unit',
     'sim.natives.common_ui',
     'sim.natives.common_data',
+    'sim.natives.common_event_ext',
+    'sim.natives.common_world_ext',
+    'sim.natives.common_meta_ext',
+    'sim.natives.common_data_ext',
     'sim.natives.japi',
     'sim.natives.bj',
 }

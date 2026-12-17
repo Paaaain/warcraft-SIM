@@ -24,6 +24,8 @@ local DEFAULT_CFG = {
     data_dir        = '',
     fixtures        = '',
     data_paths      = {},
+    slk_dir         = '',
+    map_dir         = '',
     path            = '',
     paths           = {},
     players         = 4,
@@ -149,6 +151,25 @@ function Runtime:make_helper()
     local ctx = self.ctx
     local helper = { ctx = ctx }
     helper.cfg = self.cfg
+    -- SLK 数据驱动的战斗模拟（依赖 make_slk 已经挂好的 ctx.slk / ctx.unit_types）
+    local Combat = require 'sim.combat'
+    local combat = Combat.new(ctx)
+    ctx.combat = combat
+    -- 对外暴露的 sim.combat 同时支持 sim.combat.duel(a,b) 与 sim.combat:duel(a,b)
+    local combat_api = {}
+    setmetatable(combat_api, { __index = function(_, k) return combat[k] end })
+    for _, name in ipairs({
+        'stats', 'roll_damage', 'attack', 'duel', 'armor_multiplier',
+        'damage_multiplier', 'stop_all', 'active_battles',
+    }) do
+        combat_api[name] = function(...)
+            if select(1, ...) == combat_api then
+                return combat[name](combat, select(2, ...))
+            end
+            return combat[name](combat, ...)
+        end
+    end
+    helper.combat = combat_api
 
     function helper.tick(seconds)
         ctx.sched:advance(seconds or 0)

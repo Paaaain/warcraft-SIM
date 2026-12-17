@@ -38,6 +38,8 @@ CLI.USAGE = [[
   --data DIR        数据目录（storm 读取/保存、日志），默认空
   --fixtures DIR    只读数据目录（storm.load 回退目录）
   --data-path DIR   storm.load 额外搜索目录（可重复）
+  --slk DIR         额外 SLK 数据目录（units/*.slk、misc.slk；覆盖 data/slk 同名记录）
+  --map DIR         w3x2lni LNI 模式地图/项目路径（读取 table/*.ini 物编，叠加到 SLK 之上）
   --players N       在线玩家数量（默认 4）
   --seed N          随机种子（省略时使用当前时间）
   --name NAME       地图名（MAPNAME，默认 SimMap）
@@ -168,6 +170,10 @@ function CLI.parse(argv)
         elseif a == '--data-path' then
             local v = next_arg()
             if v then opts.data_paths[#opts.data_paths + 1] = v end
+        elseif a == '--slk' then
+            opts.slk_dir = next_arg() or ''
+        elseif a == '--map' or a == '--map-path' or a == '--lni-map' then
+            opts.map_dir = next_arg() or ''
         elseif a == '--players' then
             opts.players = parse_number(next_arg(), '--players', errs)
         elseif a == '--seed' then

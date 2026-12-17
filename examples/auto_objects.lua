@@ -8,7 +8,8 @@
 local sim = require 'sim'
 
 -- 1) 未实现 native 返回 location：拿到一个真实的 location 句柄
-local start_loc = GetStartLocationLoc(0)          -- jass.common 里未实现
+--    jass.common 已全部实现；这里改用 jass.code 里仍未实现的 LoadLocationHandleBJ
+local start_loc = jass.LoadLocationHandleBJ(nil, 0, 0)
 print('自动 location =', tostring(start_loc), 'x =', GetLocationX(start_loc))
 RemoveLocation(start_loc)                          -- 用标准 API 正常销毁
 
@@ -18,8 +19,8 @@ print('自动 unit =', tostring(ai_unit), 'x =', GetUnitX(ai_unit),
     'life =', GetUnitState(ai_unit, UNIT_STATE_LIFE))
 
 -- 3) 同一个函数多次调用返回缓存对象，可以比较引用
-local a = GetStartLocationLoc(0)
-local b = GetStartLocationLoc(0)
+local a = jass.LoadLocationHandleBJ(nil, 0, 0)
+local b = jass.LoadLocationHandleBJ(nil, 0, 0)
 print('缓存复用:', a == b)
 RemoveLocation(a)
 
