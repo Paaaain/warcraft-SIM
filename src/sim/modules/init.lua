@@ -144,25 +144,66 @@ end
 
 -----------------------------------------------------------------------------
 -- fallback：仅当 bin/lni.dll 不可用时使用的简化 LNI 解析
---   [section] 分段；key = value 赋值；支持嵌套 section 名（a.b）
+--   [section] 分段；key = value 赋值；支持嵌套 [.section]（按前导点计层级）、
+--   顶层 [root] 扁平化与重复 [[section]] 数组（与经典 LNI 语义一致）。
 -----------------------------------------------------------------------------
 local function parse_lni(text)
     local root = {}
     local cur = root
-    local function nested(path)
-        local t = root
-        for part in path:gmatch '[^%.]+' do
-            if type(t[part]) ~= 'table' then t[part] = {} end
-            t = t[part]
+    local stack = { [0] = root }
+    local split_arrays = setmetatable({}, { __mode = 'k' })
+    local function trim(s) return (s:gsub('^%s+', ''):gsub('%s+$', '')) end
+    local function clear_below(level)
+        for i = level + 1, 64 do stack[i] = nil end
+    end
+    local function open_section(level, name)
+        local parent = stack[level - 1] or root
+        local t = parent
+        for part in name:gmatch '[^%.]+' do
+            local child = rawget(t, part)
+            if type(child) ~= 'table' or split_arrays[child] then
+                child = {}
+                rawset(t, part, child)
+            end
+            t = child
         end
-        return t
+        cur = t
+        stack[level] = t
+        clear_below(level)
+    end
+    local function open_split(level, name)
+        local parent = stack[level - 1] or root
+        local arr = rawget(parent, name)
+        if type(arr) ~= 'table' or not split_arrays[arr] then
+            arr = {}
+            rawset(parent, name, arr)
+            split_arrays[arr] = true
+        end
+        local element = {}
+        arr[#arr + 1] = element
+        cur = element
+        stack[level] = element
+        clear_below(level)
     end
     for raw in tostring(text):gmatch '[^\r\n]+' do
         local line = raw:gsub('%s+%-%-.*$', '')
         if not line:match '^%s*$' and not line:match '^%s*[#;]' then
-            local section = line:match '^%s*%[([^%]]+)%]%s*$'
+            local split = line:match '^%s*%[%[(.-)%]%]%s*$'
+            local section = split or line:match '^%s*%[(.-)%]%s*$'
             if section then
-                cur = nested(section)
+                section = trim(section)
+                local dots = section:match '^%.*' or ''
+                local name = trim(section:sub(#dots + 1))
+                local level = #dots + 1
+                if not split and level == 1 and name == 'root' then
+                    cur = root
+                    stack[1] = root
+                    clear_below(1)
+                elseif split then
+                    open_split(level, name)
+                else
+                    open_section(level, name)
+                end
             else
                 local key, value = line:match '^%s*([%w_%.%-]+)%s*=%s*(.-)%s*$'
                 if key then

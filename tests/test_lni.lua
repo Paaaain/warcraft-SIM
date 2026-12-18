@@ -103,19 +103,28 @@ c = 3
         h.match(tostring(err), '2', '错误信息包含行号')
     end)
 
-    h.test('LNI: 可解析 Lua-Frame / w3x2lni 风格的 [[.args]] 配置', function()
+    h.test('LNI: [root] 作为根对象，重复 [[.arg]] 追加为数组，其他 [*] 保持嵌套', function()
         local rt = h.runtime()
         local lni = native(rt)
         local root = lni([==[
 [root]
-[[.args]]
-type = string
-[[.args]]
-type = unit
+GameMode = 'a'
+[[.arg]]
+type = 'string'
+[[.arg]]
+type = 'integer'
+
+[orther]
+Version = '1.0.0'
 ]==], 'config[root].ini')
-        h.eq(type(root.root), 'table')
-        h.eq(type(root.root.args), 'table')
-        h.eq(root.root.args[1].type, 'unit')
+        h.eq(root.GameMode, 'a')
+        h.eq(root.root, nil, '[root] 不应在结果里留下同名嵌套表')
+        h.eq(type(root.arg), 'table')
+        h.eq(#root.arg, 2)
+        h.eq(root.arg[1].type, 'string')
+        h.eq(root.arg[2].type, 'integer')
+        h.eq(type(root.orther), 'table')
+        h.eq(root.orther.Version, '1.0.0')
 
         local colors = lni([==[
 [color]
@@ -124,6 +133,75 @@ blue = "#0000FF"
 ]==], 'config[color].ini')
         h.eq(colors.color.black, '#000000')
         h.eq(colors.color.blue, '#0000FF')
+        h.eq(colors.black, nil, '普通 [color] 节仍保持嵌套')
+    end)
+
+    h.test('LNI: 重复 [[...]] 数组、重复 [root] 与嵌套 [.root] 的兼容语义', function()
+        local rt = h.runtime()
+        local lni = native(rt)
+
+        local arr = lni([==[
+[[A]]
+a = 1
+[[A]]
+b = 2
+[B]
+c = 3
+]==], 'repeat-array.ini')
+        h.eq(#arr.A, 2, '重复 [[A]] 头应追加数组元素')
+        h.eq(arr.A[1].a, 1)
+        h.eq(arr.A[2].b, 2)
+        h.eq(arr.B.c, 3)
+
+        local interleaved = lni([==[
+[[A]]
+a = 1
+[B]
+c = 3
+[[A]]
+b = 2
+]==], 'interleaved-array.ini')
+        h.eq(#interleaved.A, 2, '重复 [[A]] 被其他节隔开后仍应追加')
+        h.eq(interleaved.A[1].a, 1)
+        h.eq(interleaved.A[2].b, 2)
+        h.eq(interleaved.B.c, 3)
+
+        local nested = lni([==[
+[root]
+x = 1
+[A]
+y = 2
+[root]
+z = 3
+[.child]
+w = 4
+]==], 'repeat-root.ini')
+        h.eq(nested.x, 1, '重复 [root] 的字段应合并到根表')
+        h.eq(nested.z, 3)
+        h.eq(type(nested.A), 'table')
+        h.eq(nested.A.y, 2)
+        h.eq(type(nested.child), 'table')
+        h.eq(nested.child.w, 4)
+        h.eq(nested.root, nil)
+
+        local childroot = lni([==[
+[O]
+v = 1
+[.root]
+q = 2
+]==], 'nested-root.ini')
+        h.eq(childroot.O.v, 1)
+        h.eq(type(childroot.O.root), 'table', '[.root] 是普通嵌套节，不应被扁平化')
+        h.eq(childroot.O.root.q, 2)
+        h.eq(childroot.root, nil)
+
+        local env = { { keep = 1 } }
+        local merged = lni('[root]\nGameMode = "a"\n[orther]\nVersion = "1"\n', 'root-env.ini', env)
+        h.truthy(merged == env[1], '[root] 的合并应复用 env[1]')
+        h.eq(merged.keep, 1)
+        h.eq(merged.GameMode, 'a')
+        h.eq(merged.orther.Version, '1')
+        h.eq(merged.root, nil)
     end)
 end
 

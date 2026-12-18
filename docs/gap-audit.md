@@ -14,13 +14,14 @@ native，达到 **3490 / 3490（100%）** 独立实现；最后按“还缺什�
 | 玩家控制器/槽位默认值用了自定义编号（用户=2、使用中=2） | 改为 common.j 枚举：USER=0 / COMPUTER=1 / NEUTRAL=3，PLAYING=1 / LEFT=2 | 与 `GetPlayerController`/`GetPlayerSlotState` 常量一致 |
 | 一次测试里 boot 多个 Runtime 时，按正序 dispose 会把 `print` 恢复成已释放 Runtime 的包装，汇总被吞 | `tests/helper.lua` 改为 LIFO 释放 | 测试汇总恢复；多 Runtime 用例安全 |
 | `ffi.new('OVERLAPPED[1]')[0].hEvent` 返回数字而不是结构体，真实 Lua-Frame 的 `filewatch.lua` 加载即崩 | `src/sim/modules/ffi.lua` 支持结构体数组（字段读写 + `ffi.fill` 清空），标量缓冲行为保持不变 | 真实 Lua-Frame（配合其 `simdata`）`--time 1` smoke：已加载、0 错误、0 泄漏、退出码 0 |
-| `jass.lni` 靠手写简化解析（不支持 `<default>`、继承、`[[...]]` 数组等完整语义） | 从 [actboy168/lni](https://github.com/actboy168/lni.git) 源码编译 `bin/lni.dll`（Lua 5.3 x86，/MT，仅依赖 lua53.dll），`make_lni` 优先调用原生 `luaopen_lni`，DLL 缺失时才 fallback | 原生 LNI 语义与报错行为接入；`tests/test_lni.lua` 4 个用例通过；真实 Lua-Frame 继续 0 错误/0 泄漏 |
+| `jass.lni` 靠手写简化解析（不支持 `<default>`、继承、`[[...]]` 数组等完整语义） | 从 [actboy168/lni](https://github.com/actboy168/lni.git) 源码编译 `bin/lni.dll`（Lua 5.3 x86，/MT，仅依赖 lua53.dll），`make_lni` 优先调用原生 `luaopen_lni`，DLL 缺失时才 fallback | 原生 LNI 语义与报错行为接入；当轮 `tests/test_lni.lua` 4 个用例通过（后续补到 5 个）；真实 Lua-Frame 继续 0 错误/0 泄漏 |
+| LNI 的 `[root]` 与经典重复 `[[.arg]]` 语义不一致：`[root]` 被当成普通节嵌套，重复数组头只保留最后一个元素 | 给 vendored `third_party/lni` 的 C handler 加兼容补丁：顶层 `[root]` 扁平化到结果根表（重复 `[root]` 合并，`[.root]` 不扁平化）；重复 `[[section]]` 头追加数组元素（保留现代反引号数组）；重建 `bin/lni.dll`；fallback 同步 | `tests/test_lni.lua` 5 个用例通过（含 `[root]` + 重复 `[[.arg]]` 示例）；真实 Lua-Frame `config[root].ini` 解析出 `args[1]=string, args[2]=unit`；绿色循环圈 root 配置字段提升到根表 |
 | 没有物编 SLK 数据，`jass.slk` 只是宽松空对象，无法做基于真实属性的战斗演示 | 新增 SYLK 解析/合并模块 `src/sim/modules/slk.lua`，并内置 Warcraft III 1.27a 默认 SLK 基本库 `data/slk/`（837 单位、273 物品、799 技能、237 buff、89 科技、247 可破坏物、469 doodad、283 misc，含 unitabilities）；`CreateUnit` 自动获得 SLK 属性；新增 `sim.combat`（护甲/攻防类型/骰子伤害/攻速/射程/移速）与 `examples/battle.lua`；`--slk DIR` 可叠加自定义数据 | `tests/test_slk.lua` 4 个 + `tests/test_combat.lua` 4 个通过；footman vs grunt 自动对战 38.75s、54 次攻击、0 泄漏 |
 | w3x2lni LNI 模式地图的自定义物编在 `table/*.ini`，只看默认 SLK 会得到旧属性/缺少新单位 | 新增 `src/sim/modules/lni_objects.lua` 与 `--map DIR`（`--map-path`/`--lni-map` 别名）：读取 7 类对象表 + misc，按 `_parent` 做修改/新建/继承链；单位 HP/realHP、伤害派生列同步，技能等级数组展开；misc 在 Combat 构造前覆盖；`slk_info.lni` 记录诊断 | `tests/test_lni_objects.lua` 4 个通过；真实 `map-project01`（849 单位/0 错误）与 Green-TD Source2（1541 单位、1814 技能/0 错误）LNI 表 smoke 通过 |
 | `jass.code` 剩余 582 个 Blizzard.j 包装缺失 | 新增 `src/sim/natives/code_ext_a.lua`（291）与 `code_ext_b.lua`（291）：Leaderboard/Multiboard/Dialog/TimerDialog/Stock/Queue/Camera/Cinematic/Sound/Melee 起手、`Save*/Load*HandleBJ` 等；多数转发 common/japi 或维护 `bj_` 全局 | `jass.code` **925/925（100%）**；`test_code_ext_a/b.lua` 各 23 个用例通过 |
 | `jass.japi` 剩余 491 个平台接口缺失 | 新增 `japi_unit_ext.lua`（270：DzUnitAddBuff*、单位/技能字段、英雄属性、Orders）与 `japi_misc_ext.lua`（221：DzBit/DzString、Effect/EffectGroup、Item、XLSX、队列、定时器与脚本 helper 等）；可读回状态优先，C 内存/渲染类为安全默认 | `jass.japi` **1159/1159（100%）**；`test_japi_unit_ext.lua` 10 个 + `test_japi_misc_ext.lua` 16 个用例通过 |
 | `jass.ai` 243 个 common.ai 函数全部未实现 | 新增 `src/sim/natives/ai.lua`：`ctx.ai` 状态层（AI 启动/难度、攻击波、建造顺序、船长、城镇/扩张、资源/人口、显示文本与命令队列）；`BuildLoop`/`CampaignBasics` 在线程内按虚拟时钟 Sleep | `jass.ai` **243/243（100%）**；`test_ai.lua` 23 个用例通过；全库 `3490/3490` |
-| 全量覆盖后旧测试依赖“仍有未实现函数”作样本 | `test_auto_objects.lua` 与 `test_errors.lua` 在四模块全覆盖时用 `api:register_japi` 动态声明一个测试专用未实现 native；`test_common_coverage.lua` 改为断言四模块 100% 与新增模块已装载 | 当轮 246/246 通过（连同后续 frame 用例现为 249/249）；未来新增注解函数/动态声明的通用层兜底仍被测试覆盖 |
+| 全量覆盖后旧测试依赖“仍有未实现函数”作样本 | `test_auto_objects.lua` 与 `test_errors.lua` 在四模块全覆盖时用 `api:register_japi` 动态声明一个测试专用未实现 native；`test_common_coverage.lua` 改为断言四模块 100% 与新增模块已装载 | 当轮 246/246 通过（连同后续 frame/LNI 用例现为 250/250）；未来新增注解函数/动态声明的通用层兜底仍被测试覆盖 |
 | `common_data.kind_of_suffix` 生成 camelCase 句柄 kind（textTag 等），复合句柄 `Save/Load` 失败 | 改为小写 kind（texttag/timerdialog/multiboarditem 等） | 33 类复合句柄 `Load*HandleBJ` 往返测试通过 |
 | `CreateBlightedGoldmine` 实现误带 unitId 参数（common.j 是 4 参），且旧测试用错金矿 ID | 按标准 4 参创建 `ugol`（Haunted Gold Mine），兼容旧 5 参探测；`BlightGoldMineForPlayerBJ` 按真实语义验证 | `BlightGoldMineForPlayer` 往返与手动单位自测通过 |
 | JAPI 的 frame 参数/返回值元数据全是 `integer`，类型表里没有 `frame` | 在 `data/meta/jass/common.lua` 增加 `frame : handle`；扫描 278 个帧相关函数，把其中 215 个参数/85 个返回值改为 `frame`（保留控件类型字符串、索引、颜色、flag 等 integer）；重新生成 `data/api_db.lua` | `types.frame.super == "handle"`；`test_frame_handle.lua` 3 个用例通过；修复 `frame_key` 缓存与 `CreateFrameByTagName` 名称传递 |
@@ -60,7 +61,7 @@ native，达到 **3490 / 3490（100%）** 独立实现；最后按“还缺什�
 
 ### 1.3 测试与覆盖（当前）
 
-- `test.cmd`：**249 / 249 通过**（101 个既有/扩展/SLK/战斗等用例 + 23 个 code A + 23 个 code B + 10 个 JAPI 单位 + 16 个 JAPI 其他 + 23 个 AI + 3 个 frame 句柄；早先 151 用例继续通过）。
+- `test.cmd`：**250 / 250 通过**（含 3 个 frame 句柄、5 个 LNI 解析用例；早先 151 用例继续通过）。
 - `bin\lua53.exe tools\lint.lua`：**109 个文件，0 语法错误**。
 - native 覆盖：**3490 / 3490（100%）**，无通用层缺口。
 
@@ -123,5 +124,5 @@ native，达到 **3490 / 3490（100%）** 独立实现；最后按“还缺什�
 
 - 静态清单：[native-coverage.md](native-coverage.md) 按模块列出了全部已实现函数；当前未实现清单为空。
 - 运行期：`run.cmd <map.lua> --stubs 50` 会按调用次数列出真实卡点；`--warn-stubs` 首次调用即警告。
-- 测试：`test.cmd`（全量 249）；`test.cmd 覆盖`（四模块 100% 实现守卫）、
+- 测试：`test.cmd`（全量 250）；`test.cmd 覆盖`（四模块 100% 实现守卫）、
   `test.cmd 扩展`（事件 + 世界扩展）；code/japi/ai 扩展行为用例也都在全量测试里。

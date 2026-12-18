@@ -478,8 +478,18 @@ namespace lni {
             if (!parse_section_key(h)) {
                 return false;
             }
+            if (split && h.accept_repeated_split(level)) {
+                parse_whitespace();
+                if (!consume(z, ']') || !consume(z, ']')) {
+                    return error(h, "']' expected near '%c'", *z);
+                }
+                // 保留与首次 section 相同的栈帧（重复头不经过 accept_section）。
+                h.accept_section_sub();
+                h.accept_split();
+                return true;
+            }
             unsigned int last;
-            if (!h.accept_section(level, last)) {
+            if (!h.accept_section(level, last, split)) {
                 return error(h, "The previous section is Lv.%d, but current is Lv.%d.", last, level);
             }
             parse_whitespace();

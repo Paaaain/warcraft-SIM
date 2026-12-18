@@ -75,6 +75,8 @@ run.cmd F:\MyMap\project\scripts\main.lua --map F:\MyMap\project --time 30 --stu
   `CreateUnit` 与 `sim.combat` 直接使用覆盖后的 HP、攻击、护甲、攻速等；
 - LNI 的 `HP`、`dmgplus1` 等会同步出 `realHP`、`mindmg1/maxdmg1/avgdmg1`；技能等级数组
   （`Cool`/`DataA`/`targs` 等）展开为 `Cool1/Cool2...`；
+- LNI 配置兼容旧版 w3x2lni/YDWE 语义：`[root]` 字段提升到结果根表（`[.root]` 仍是普通嵌套节），
+  重复的 `[[.args]]` / `[[...]]` 头追加为数组元素，其他 `[section]` 保持嵌套；
 - 找不到 `table/*.ini` 或解析/继承失败会记录为加载错误（退出码 1），基础数据仍可读；
 - 加载信息在 `sim.ctx.slk_info.lni`（`table_dir`、`files`、`groups`、`errors`）。
 
@@ -314,7 +316,7 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - **UI/表现**：对话框、任务、排行榜、多面板、飘字、特效、音效、图片、闪电、天气、计时器窗口；
 - **地图/战役**：地图名/说明/标志、战役/任务/按钮、开始位置与优先级、DefeatCondition、版本/难度、作弊、AI 启动/暂停/命令状态记录；
 - **平台接口**：`jass.japi` 全部 1159 个接口（Frame 系列、鼠标/键盘、md5、Dz 单位/技能/特效扩展等；UI/内存编辑类为状态建模或安全默认）；`frame` 已作为 `handle` 子类加入类型表，`Frame*/DzFrame*` 的帧句柄参数/返回值元数据使用 `frame`（索引、颜色、flag 等仍为 integer）；
-- **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（原生 `bin/lni.dll`，actboy168/lni 解析器）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
+- **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（原生 `bin/lni.dll`，actboy168/lni 解析器 + `[root]`/经典重复数组兼容补丁）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
 - **Blizzard.j（jass.code）**：全部 925 个包装函数（`BJDebugMsg`、`PolledWait`、Melee 初始化、排行榜/多面板/对话框/库存/镜头/声音包装等；多数转发 `jass.common` 或维护 `bj_` 全局，复杂 UI/电影等用合理简化）；
 - **AI 脚本（jass.ai）**：全部 243 个 `common.ai` 函数（`ctx.ai` 状态建模：AI 启动/暂停、攻击波、建造顺序、船长、资源查询、显示文本等；不是真实战术 AI）。
 
@@ -328,7 +330,7 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - 句柄是 Lua **table 代理**（真实平台可能是 userdata/整数）：`type(handle)` 是 `table`，`tostring` 类似 `location:0x100018`；`GetHandleId` 返回模拟 id。
 - 没有真实渲染、寻路、完整战斗引擎、MPQ 读取和网络；`data/slk` 是 1.27a 默认 SLK 基本库，战斗模拟是简化公式（无攻击前摇/弹道/闪避/暴击/寻路），未实现的 API 返回合理默认值并计入 stub 报告。
 - `jass.slk` 读取 `data/slk` 的 1.27a 默认数据并保留未收录对象的宽松占位；`jass.lni` 由原生 `bin/lni.dll` 提供（完整 LNI 语法，含
-  `<default>`、继承、嵌套节、长字符串；仅在 DLL 缺失时退回简化解析）；`jass.message` 的鼠标/键盘接口返回 0。
+  `<default>`、继承、嵌套节、长字符串，并兼容 `[root]` 根对象与经典重复 `[[...]]` 数组；仅在 DLL 缺失时退回简化解析）；`jass.message` 的鼠标/键盘接口返回 0。
 - `lpeglabel` 是纯 Lua 的 LPeg 子集实现（支持常见构造器与捕获），不是完整 C 库；极端语法可能不兼容。
 - `jass.ai` 已全部实现，但做的是简化状态层（攻击波、建造顺序、船长、资源、显示文本等），不执行真实战术 AI；
   `StartMeleeAI` / `StartCampaignAI` / `PauseCompAI` / `CommandAI` 只记录 AI 模式/状态。
@@ -459,7 +461,7 @@ return R
 ## 测试
 
 ```
-test.cmd                 # 全部（249 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
+test.cmd                 # 全部（250 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
 test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 ```
 
@@ -468,6 +470,8 @@ test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 - SLK/战斗用例：`test_slk.lua`（SYLK 解析/合并/自动属性）与 `test_combat.lua`（伤害公式/事件/自动对战）。
 - LNI 物编用例：`test_lni_objects.lua`（`--map` 读取 `table/*.ini`、`_parent` 继承、新对象、
   misc/技能数组覆盖与错误路径；fixture 在 `tests/fixtures/lni_map/`）。
+- LNI 解析用例：`test_lni.lua`（原生 C 解析器；`[root]` 根对象、重复 `[[.arg]]`/`[[A]]` 数组、
+  普通 `[*]` 嵌套、`[.root]` 嵌套、`<default>`/继承/长字符串与错误行号）。
 - 帧句柄用例：`test_frame_handle.lua`（`types.frame.super == "handle"`、Frame/DzFrame 签名、
   句柄父子/查找/销毁与命令按钮子控件按 frame 句柄缓存）。
 - native 全覆盖用例：`test_code_ext_a/b.lua`（Blizzard.j 包装/Melee/排行榜/对话框/存档句柄等）、

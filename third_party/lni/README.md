@@ -5,10 +5,32 @@
 
 - 上游提交：`8222dc4faa62183a594f44466ebcd39ab91632c7`（2019-11-19）
 - 许可证：MIT（见同目录 `LICENSE`；原始 README 见 `README.upstream.md`）
-- `src/` 为上游 `src/main.cpp`、`lni_handler.h`、`lni_parser.h` 的原样副本。
+- `src/` 基于上游 `src/main.cpp`、`lni_handler.h`、`lni_parser.h`；`lni_handler.h` 与
+  `lni_parser.h` 含下面的本地兼容补丁，`main.cpp` 与上游一致。
 - 运行时二进制：`bin/lni.dll`（Windows x86，Lua 5.3 ABI），导出的入口为 `luaopen_lni`；
   与项目自带的 `bin/lua53.dll`（32 位 Lua 5.3.5）配套。
 - 依赖：仅 `lua53.dll`、`KERNEL32.dll`（C/C++ 运行库用 `/MT` 静态链接，不需要额外 VC runtime DLL）。
+
+## 本地兼容补丁（相对上游 8222dc4）
+
+真实地图仍在使用旧版 w3x2lni / YDWE 的 LNI 写法，因此在本项目 vendored 的 C 解析器中补了两点
+（不改语法本身，只改节对象的挂载方式）：
+
+1. **顶层 `[root]` 是根对象**：它里面直接写的字段会提升到结果根表，而不是生成 `root = {...}`；
+   重复出现的 `[root]` 会合并字段；嵌套 `[.root]` 及其他 `[section]` 仍是普通嵌套表。
+2. **重复的 `[[section]]` 头追加数组元素**：例如
+   ```ini
+   [root]
+   [[.arg]]
+   type = 'string'
+   [[.arg]]
+   type = 'integer'
+   ```
+   应得到 `{ arg = { { type = 'string' }, { type = 'integer' } } }`，而不是只保留最后一个元素。
+   现代写法中单个 `[[section]]` 内用反引号分隔元素仍保持支持。
+
+`bin/lni.dll` 已按本目录带补丁的源码重新编译；`src/sim/modules/init.lua` 的纯 Lua fallback
+也同步了 `[root]` 与重复 `[[section]]` 的基本兼容行为。
 
 ## 重新构建
 

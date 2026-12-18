@@ -91,11 +91,14 @@ run.lua
   初始生命/名称/速度与 `sim.combat` 的属性都来自 SLK。
 - `src/sim/modules/lni_objects.lua`：`--map DIR` 时读取 w3x2lni LNI 模式工程的
   `table/{unit,ability,item,buff,upgrade,destructable,doodad,misc}.ini`，在 1.27a 默认库
-  和 `--slk` 之上叠加。对象段按 `_parent` 解析修改/新建及继承链；技能等级数组展开为
+ 和 `--slk` 之上叠加。对象段按 `_parent` 解析修改/新建及继承链；技能等级数组展开为
   `Cool1/Cool2...`；单位 `HP`、`dmgplus1` 等同步派生列（`realHP`、`min/max/avgdmg1`）
   后重新注册 `ctx.unit_types`。`--map` 接受项目根（含 `table/`）、`table` 目录本身或
   `project/map` 等可回找父级 `table/` 的子目录；找不到/解析失败记入 `ctx.errors` 与
   `ctx.slk_info.lni`。
+- `jass.lni`：原生 `third_party/lni` C 解析器（vendored，带 `[root]`/重复 `[[...]]` 数组
+  兼容补丁）；`ctx.lni_parser` 返回 Lua 表，配置中的 `[root]` 字段提升到结果根表，其他
+  `[section]` 保持嵌套；DLL 不可用时用 `sim.modules.init` 的简化 fallback。
 - `src/sim/combat.lua`：伤害 = 骰子伤害 × 攻防类型倍率（`Misc.DamageBonus*`）×
   护甲减伤（`Misc.DefenseArmor` / 负护甲表）；`attack` 走真实 `UnitDamageTarget` 所以会派发
   `EVENT_UNIT_DAMAGED`、死亡事件；`duel` 用调度器按 `spd` 直线接近、`rangeN1` 判断射程、

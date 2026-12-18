@@ -3,6 +3,8 @@
 #include <lua.hpp>
 #include <stack>
 #include <limits>
+#include <string>
+#include <set>
 
 namespace lni {
     inline void copytable(lua_State* L, int src, int dst) {
@@ -22,6 +24,13 @@ namespace lni {
         int t_default = 0;
         bool split = false;
         std::stack<unsigned int> levels;
+        std::string current_section_name;
+        unsigned int current_section_level = 0;
+        std::string split_section_name;
+        unsigned int split_section_level = 0;
+        bool split_section_active = false;
+        bool has_root_section = false;
+        std::set<const void*> split_arrays;
 
         handler(lua_State* L)
             : L(L)
@@ -81,14 +90,31 @@ namespace lni {
             lua_pushvalue(L, t_root);
             levels.push(0);
         }
+        // 把 [root] 节的临时表合并到结果根表；重复 [root] 也按经典语义合并。
+        void merge_root_section() {
+            lua_pushliteral(L, "\1lni.root");
+            lua_rawget(L, t_root);
+            if (lua_istable(L, -1)) {
+                copytable(L, -1, t_root);
+            }
+            lua_pop(L, 1);
+            lua_pushliteral(L, "\1lni.root");
+            lua_pushnil(L);
+            lua_rawset(L, t_root);
+        }
         void accept_root_end() {
             accept_split_end();
+            if (has_root_section) {
+                merge_root_section();
+            }
+            split_section_active = false;
             for (;!levels.empty();) {
                 lua_pop(L, 1);
                 levels.pop();
             }
         }
         bool accept_internal_section() {
+            split_section_active = false;
             const char* name = luaL_checkstring(L, -1);
             if (0 == strcmp(name, "default")) {
                 lua_pop(L, 1);
@@ -108,7 +134,23 @@ namespace lni {
         void accept_section_sub() {
             lua_pushvalue(L, -1);
         }
-        bool accept_section(unsigned int level, unsigned int& last) {
+        bool accept_section(unsigned int level, unsigned int& last, bool is_split) {
+            split_section_active = false;
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                current_section_name = lua_tostring(L, -1);
+            }
+            else {
+                current_section_name.clear();
+            }
+            current_section_level = level;
+            // 兼容旧版 LNI：顶层 [root] 是根对象本身，字段提升到结果根表。
+            if (!is_split && level == 1 && current_section_name == "root") {
+                has_root_section = true;
+                lua_pop(L, 1);
+                lua_pushliteral(L, "\1lni.root");
+                // 上次 [root] 的字段先落回根表，再开始本次的临时表。
+                merge_root_section();
+            }
             for (;;) {
                 if (level <= levels.top()) {
                     lua_remove(L, -2);
@@ -122,11 +164,54 @@ namespace lni {
                 levels.push(level);
                 break;
             }
+            lua_Integer old_ref = LUA_NOREF;
+            if (is_split) {
+                // 重复的 [[section]] 数组可能被其他节隔开；若目标已是我们建过的
+                // split 数组，就把旧元素搬到新数组里，再交给 accept_split 追加。
+                lua_pushvalue(L, -1);
+                lua_gettable(L, -3);
+                if (lua_istable(L, -1)
+                    && split_arrays.count(lua_topointer(L, -1))) {
+                    old_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+                }
+                else {
+                    lua_pop(L, 1);
+                }
+            }
             lua_newtable(L);
             lua_pushvalue(L, -1);
             lua_insert(L, -3);
             lua_settable(L, -4);
             lua_pushvalue(L, -1);
+            if (is_split) {
+                int new_idx = lua_gettop(L);
+                if (old_ref != LUA_NOREF) {
+                    lua_rawgeti(L, LUA_REGISTRYINDEX, old_ref);
+                    int old_idx = lua_gettop(L);
+                    lua_Integer n = luaL_len(L, old_idx);
+                    for (lua_Integer i = 1; i <= n; i++) {
+                        lua_rawgeti(L, old_idx, i);
+                        lua_rawseti(L, new_idx, i);
+                    }
+                    lua_pop(L, 1);
+                    luaL_unref(L, LUA_REGISTRYINDEX, old_ref);
+                }
+                split_arrays.insert(lua_topointer(L, new_idx));
+            }
+            return true;
+        }
+        // 兼容旧版 LNI：重复的 [[section]] 头是同一数组的下一个元素，
+        // 而不是覆盖前一个数组。调用前 parser 已 accept_split_end() 且 key 在栈顶。
+        bool accept_repeated_split(unsigned int level) {
+            if (!split_section_active || split_section_level != level) return false;
+            if (lua_type(L, -1) != LUA_TSTRING) return false;
+            size_t len = 0;
+            const char* name = lua_tolstring(L, -1, &len);
+            if (!name || split_section_name.size() != len
+                || split_section_name.compare(0, len, name, len) != 0) {
+                return false;
+            }
+            lua_pop(L, 1);
             return true;
         }
         void accept_section_child() {
@@ -174,6 +259,9 @@ namespace lni {
             lua_newtable(L);
             lua_pushvalue(L, -1);
             lua_seti(L, -3, n + 1);
+            split_section_active = true;
+            split_section_level = current_section_level;
+            split_section_name = current_section_name;
         }
     };
 }
