@@ -43,6 +43,12 @@ local TEST_FILES = {
     'test_slk',
     'test_lni_objects',
     'test_combat',
+    'test_code_ext_a',
+    'test_code_ext_b',
+    'test_ai',
+    'test_japi_unit_ext',
+    'test_japi_misc_ext',
+    'test_frame_handle',
 }
 
 local filter = arg and arg[1] or nil

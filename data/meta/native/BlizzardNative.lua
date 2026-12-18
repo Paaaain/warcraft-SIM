@@ -194,51 +194,51 @@ function mt.DzFrameHideInterface() end
 ---@param bottomHeight real
 function mt.DzFrameEditBlackBorders(upperHeight, bottomHeight) end
 
----@return integer
+---@return frame
 function mt.DzFrameGetPortrait() end
 
----@return integer
+---@return frame
 function mt.DzFrameGetMinimap() end
 
 ---@param row    integer
 ---@param column integer
----@return integer
+---@return frame
 function mt.DzFrameGetCommandBarButton(row, column) end
 
 ---@param buttonId integer
----@return integer
+---@return frame
 function mt.DzFrameGetHeroBarButton(buttonId) end
 
 ---@param buttonId integer
----@return integer
+---@return frame
 function mt.DzFrameGetHeroHPBar(buttonId) end
 
 ---@param buttonId integer
----@return integer
+---@return frame
 function mt.DzFrameGetHeroManaBar(buttonId) end
 
 ---@param buttonId integer
----@return integer
+---@return frame
 function mt.DzFrameGetItemBarButton(buttonId) end
 
 ---@param buttonId integer
----@return integer
+---@return frame
 function mt.DzFrameGetMinimapButton(buttonId) end
 
 ---@param buttonId integer
----@return integer
+---@return frame
 function mt.DzFrameGetUpperButtonBarButton(buttonId) end
 
----@return integer
+---@return frame
 function mt.DzFrameGetTooltip() end
 
----@return integer
+---@return frame
 function mt.DzFrameGetChatMessage() end
 
----@return integer
+---@return frame
 function mt.DzFrameGetUnitMessage() end
 
----@return integer
+---@return frame
 function mt.DzFrameGetTopMessage() end
 
 ---@param r integer
@@ -254,78 +254,78 @@ function mt.DzFrameSetUpdateCallback(func) end
 ---@param funcHandle code
 function mt.DzFrameSetUpdateCallbackByCode(funcHandle) end
 
----@param frame  integer
+---@param frame frame
 ---@param enable boolean
 function mt.DzFrameShow(frame, enable) end
 
 ---@param frame  string
----@param parent integer
+---@param parent frame
 ---@param id     integer
----@return integer
+---@return frame
 function mt.DzCreateFrame(frame, parent, id) end
 
 ---@param frame  string
----@param parent integer
+---@param parent frame
 ---@param id     integer
----@return integer
+---@return frame
 function mt.DzCreateSimpleFrame(frame, parent, id) end
 
----@param frame integer
+---@param frame frame
 function mt.DzDestroyFrame(frame) end
 
 ---@param fileName string
 function mt.DzLoadToc(fileName) end
 
----@param frame         integer
+---@param frame frame
 ---@param point         integer
----@param relativeFrame integer
+---@param relativeFrame frame
 ---@param relativePoint integer
 ---@param x             real
 ---@param y             real
 function mt.DzFrameSetPoint(frame, point, relativeFrame, relativePoint, x, y) end
 
----@param frame integer
+---@param frame frame
 ---@param point integer
 ---@param x     real
 ---@param y     real
 function mt.DzFrameSetAbsolutePoint(frame, point, x, y) end
 
----@param frame integer
+---@param frame frame
 function mt.DzFrameClearAllPoints(frame) end
 
----@param name   integer
+---@param name frame
 ---@param enable boolean
 function mt.DzFrameSetEnable(name, enable) end
 
----@param frame   integer
+---@param frame frame
 ---@param eventId integer
 ---@param func    string
 ---@param sync    boolean
 function mt.DzFrameSetScript(frame, eventId, func, sync) end
 
----@param frame      integer
+---@param frame frame
 ---@param eventId    integer
 ---@param funcHandle code
 ---@param sync       boolean
 function mt.DzFrameSetScriptByCode(frame, eventId, funcHandle, sync) end
 
----@param frame      integer
+---@param frame frame
 ---@param eventId    integer
 ---@param funcHandle code
 ---@param sync       boolean
 function mt.DzFrameSetScriptBlock(frame, eventId, funcHandle, sync) end
 
----@param frame    integer
+---@param frame frame
 ---@param eventId  integer
 ---@param funcName string
 function mt.DzFrameSetScriptAsync(frame, eventId, funcName) end
 
----@param frame   integer
+---@param frame frame
 ---@param eventId integer
 ---@param func    code
 function mt.DzFrameSetScriptByCodeAsync(frame, eventId, func) end
 
----@param frame   integer
+---@param frame frame
 ---@param eventId integer
 ---@param func    code
 function mt.DzFrameSetScriptBlockAsync(frame, eventId, func) end
@@ -333,12 +333,12 @@ function mt.DzFrameSetScriptBlockAsync(frame, eventId, func) end
 ---@return player
 function mt.DzGetTriggerUIEventPlayer() end
 
----@return integer
+---@return frame
 function mt.DzGetTriggerUIEventFrame() end
 
 ---@param name string
 ---@param id   integer
----@return integer
+---@return frame
 function mt.DzFrameFindByName(name, id) end
 
 ---@param name string
@@ -356,10 +356,10 @@ function mt.DzSimpleFontStringFindByName(name, id) end
 ---@return integer
 function mt.DzSimpleTextureFindByName(name, id) end
 
----@return integer
+---@return frame
 function mt.DzGetGameUI() end
 
----@param frame integer
+---@param frame frame
 function mt.DzClickFrame(frame) end
 
 ---@param value real
@@ -368,147 +368,147 @@ function mt.DzSetCustomFovFix(value) end
 ---@param enable boolean
 function mt.DzEnableWideScreen(enable) end
 
----@param frame integer
+---@param frame frame
 ---@param text  string
 function mt.DzFrameSetText(frame, text) end
 
----@param frame integer
+---@param frame frame
 ---@return string
 function mt.DzFrameGetText(frame) end
 
----@param frame integer
+---@param frame frame
 ---@param size  integer
 function mt.DzFrameSetTextSizeLimit(frame, size) end
 
----@param frame integer
+---@param frame frame
 ---@return integer
 function mt.DzFrameGetTextSizeLimit(frame) end
 
----@param frame integer
+---@param frame frame
 ---@param color integer
 function mt.DzFrameSetTextColor(frame, color) end
 
----@return integer
+---@return frame
 function mt.DzGetMouseFocus() end
 
----@param frame         integer
----@param relativeFrame integer
+---@param frame frame
+---@param relativeFrame frame
 ---@return boolean
 function mt.DzFrameSetAllPoints(frame, relativeFrame) end
 
----@param frame  integer
+---@param frame frame
 ---@param enable boolean
 ---@return boolean
 function mt.DzFrameSetFocus(frame, enable) end
 
----@param frame     integer
+---@param frame frame
 ---@param modelFile string
 ---@param modelType integer
 ---@param flag      integer
 function mt.DzFrameSetModel(frame, modelFile, modelType, flag) end
 
----@param frame integer
+---@param frame frame
 ---@return boolean
 function mt.DzFrameGetEnable(frame) end
 
----@param frame integer
+---@param frame frame
 ---@param alpha integer
 function mt.DzFrameSetAlpha(frame, alpha) end
 
----@param frame integer
+---@param frame frame
 ---@return integer
 function mt.DzFrameGetAlpha(frame) end
 
----@param frame    integer
+---@param frame frame
 ---@param animId   integer
 ---@param autocast boolean
 function mt.DzFrameSetAnimate(frame, animId, autocast) end
 
----@param frame  integer
+---@param frame frame
 ---@param offset real
 function mt.DzFrameSetAnimateOffset(frame, offset) end
 
----@param frame   integer
+---@param frame frame
 ---@param texture string
 ---@param flag    integer
 function mt.DzFrameSetTexture(frame, texture, flag) end
 
----@param frame integer
+---@param frame frame
 ---@param scale real
 function mt.DzFrameSetScale(frame, scale) end
 
----@param frame   integer
----@param tooltip integer
+---@param frame frame
+---@param tooltip frame
 function mt.DzFrameSetTooltip(frame, tooltip) end
 
----@param frame  integer
+---@param frame frame
 ---@param enable boolean
 function mt.DzFrameCageMouse(frame, enable) end
 
----@param frame integer
+---@param frame frame
 ---@return real
 function mt.DzFrameGetValue(frame) end
 
----@param frame    integer
+---@param frame frame
 ---@param minValue real
 ---@param maxValue real
 function mt.DzFrameSetMinMaxValue(frame, minValue, maxValue) end
 
----@param frame integer
+---@param frame frame
 ---@param step  real
 function mt.DzFrameSetStepValue(frame, step) end
 
----@param frame integer
+---@param frame frame
 ---@param value real
 function mt.DzFrameSetValue(frame, value) end
 
----@param frame integer
+---@param frame frame
 ---@param w     real
 ---@param h     real
 function mt.DzFrameSetSize(frame, w, h) end
 
 ---@param frameType string
 ---@param name      string
----@param parent    integer
+---@param parent frame
 ---@param template  string
 ---@param id        integer
----@return integer
+---@return frame
 function mt.DzCreateFrameByTagName(frameType, name, parent, template, id) end
 
----@param frame integer
+---@param frame frame
 ---@param color integer
 function mt.DzFrameSetVertexColor(frame, color) end
 
 ---@param enable boolean
 function mt.DzOriginalUIAutoResetPoint(enable) end
 
----@param frame    integer
+---@param frame frame
 ---@param priority integer
 function mt.DzFrameSetPriority(frame, priority) end
 
----@param frame  integer
----@param parent integer
+---@param frame frame
+---@param parent frame
 function mt.DzFrameSetParent(frame, parent) end
 
----@param frame integer
+---@param frame frame
 ---@return real
 function mt.DzFrameGetHeight(frame) end
 
----@param frame    integer
+---@param frame frame
 ---@param fileName string
 ---@param height   real
 ---@param flag     integer
 function mt.DzFrameSetFont(frame, fileName, height, flag) end
 
----@param frame integer
----@return integer
+---@param frame frame
+---@return frame
 function mt.DzFrameGetParent(frame) end
 
----@param frame integer
+---@param frame frame
 ---@param align integer
 function mt.DzFrameSetTextAlignment(frame, align) end
 
----@param frame integer
+---@param frame frame
 ---@return string
 function mt.DzFrameGetName(frame) end
 
@@ -518,15 +518,15 @@ function mt.DzGetClientWidth() end
 ---@return integer
 function mt.DzGetClientHeight() end
 
----@param frame integer
+---@param frame frame
 ---@return boolean
 function mt.DzFrameIsVisible(frame) end
 
----@param frame  integer
+---@param frame frame
 ---@param enable boolean
 function mt.DzSimpleFrameShow(frame, enable) end
 
----@param frame integer
+---@param frame frame
 ---@param text  string
 function mt.DzFrameAddText(frame, text) end
 
@@ -579,11 +579,11 @@ function mt.DzGetConvertWorldPositionX() end
 ---@return real
 function mt.DzGetConvertWorldPositionY() end
 
----@param parent integer
+---@param parent frame
 ---@param icon   string
 ---@param name   string
 ---@param desc   string
----@return integer
+---@return frame
 function mt.DzCreateCommandButton(parent, icon, name, desc) end
 
 return mt

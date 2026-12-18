@@ -70,6 +70,11 @@ local function define(h)
             end
             if target then break end
         end
+        if not target then
+            -- 四个模块都已 100% 覆盖：动态注册一个仅测试用的无实现声明，继续验证通用层 stub 统计。
+            target, target_module = 'SimStubProbe', 'jass.japi'
+            rt.api:register_japi('native SimStubProbe takes nothing returns integer')
+        end
         h.truthy(target, '应存在未实现函数')
         local wrapper = rt.api.modules[target_module][target]
         h.truthy(wrapper, 'wrapper 应存在')

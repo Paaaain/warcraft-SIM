@@ -20,6 +20,17 @@ local function define(h)
                 end
             end
         end
+        -- 四个模块都已 100% 覆盖后，用 jass.japi 的 register_japi 动态注册一个
+        -- 仅测试用的未实现 native，继续验证通用层的自动占位对象逻辑。
+        local name = 'SimAuto' .. (want_type:gsub('[^%w]', '_'))
+        local existing = rt.api.modules['jass.japi'][name]
+        if existing and not rt.api:impl_of('jass.japi', name) then
+            local sig = rt.api.db.modules['jass.japi'].functions[name]
+            if sig then return name, sig, 'jass.japi' end
+        end
+        rt.api:register_japi(('native %s takes nothing returns %s'):format(name, want_type))
+        local sig = rt.api.db.modules['jass.japi'].functions[name]
+        if sig then return name, sig, 'jass.japi' end
     end
 
     h.test('自动占位: 未实现 native 返回 unit 时得到可用的 unit 对象', function()

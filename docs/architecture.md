@@ -27,6 +27,9 @@ run.lua
 - 代理本身不被注册表强引用（`proxies` 是弱表），所以 Lua GC 能回收；`__gc` 时标记 `collected`。
 - 状态放在 `rec.state`，销毁时置空，同时保留 `state_backup` 供泄漏报告使用。
 - `Handle:expect` 统一做类型/存活校验：`GetUnitX(nil)` 会得到带 native 名的明确错误。
+- 类型继承来自 `data/api_db.types`：`frame` 是 `handle` 的子类（`types.frame.super == "handle"`），
+  `Frame*` / `DzFrame*` 的帧句柄参数和返回值元数据使用 `frame` 句柄（索引/颜色/flag 等仍为 `integer`）；
+  JAPI 帧缓存键使用句柄 id（`frame_key`），不能用 `tonumber(frame)`。
 
 ## 虚拟时钟与线程
 
@@ -104,6 +107,9 @@ run.lua
   在 `natives/init.lua` 的 `MODULES` 里注册。
 - `common_event_ext.lua` / `common_world_ext.lua` / `common_meta_ext.lua` / `common_data_ext.lua`
   补齐了 `jass.common` 的最后 154 个函数（事件、世界环境、地图/玩家元数据、存档辅助）。
+- `code_ext_a/b.lua` 补齐 `jass.code` 的 582 个 Blizzard.j 函数；`japi_unit_ext.lua` +
+  `japi_misc_ext.lua` 补齐 `jass.japi` 的 491 个平台接口；`ai.lua` 补齐 `jass.ai` 的 243 个
+  common.ai 函数。四模块合计 3490/3490 有独立实现；复杂渲染/C 内存/AI 策略仍是状态建模或安全默认。
 - 地图专用桩：设置 `package.path`（`--path`）或 `--data` 目录，让 `require`/`storm.load` 找到数据；
   w3x2lni LNI 模式物编用 `--map` 读取 `table/*.ini`。
 - 新平台 API：把注解放进 `data/meta/`，重新运行 `bin\lua53.exe tools\gen_api.lua`。
@@ -111,7 +117,7 @@ run.lua
 ## 与真实引擎的边界
 
 - 无渲染/寻路/完整战斗引擎/物理/MPQ/网络；`data/slk/` 是 1.27a 默认数据，战斗模拟见上节。
-  未实现的 API 返回默认值并进入 stub 报告。
+  将来新增的未实现注解函数仍会返回默认值并进入 stub 报告。
 - 句柄代理是 table（真实平台可能是 userdata/整数），`type()` 和序列化行为不同。
 - 虚拟时钟是离散事件驱动的，与游戏帧循环（0.03s 一帧）不完全一致；
   `TriggerSleepAction` 按精确秒数计算，不额外取整到帧。

@@ -41,7 +41,7 @@ function mt.DzSetEffectModel(whichEffect, model) end
 ---@param playerId    integer
 function mt.DzSetEffectTeamColor(whichHandle, playerId) end
 
----@param whichframe integer
+---@param whichframe frame
 ---@param enable     boolean
 function mt.DzFrameSetClip(whichframe, enable) end
 
@@ -84,13 +84,13 @@ function mt.DzGetEffectVertexAlpha(whichEffect) end
 ---@return ability
 function mt.DzGetItemAbility(whichEffect, index) end
 
----@param whichframe integer
+---@param whichframe frame
 ---@return integer
 function mt.DzFrameGetChildrenCount(whichframe) end
 
----@param whichframe integer
+---@param whichframe frame
 ---@param index      integer
----@return integer
+---@return frame
 function mt.DzFrameGetChild(whichframe, index) end
 
 ---@param enable boolean
@@ -117,30 +117,30 @@ function mt.DzModelRemoveFromCache(path) end
 function mt.DzModelRemoveAllFromCache() end
 
 ---@param index integer
----@return integer
+---@return frame
 function mt.DzFrameGetInfoPanelSelectButton(index) end
 
 ---@param index integer
----@return integer
+---@return frame
 function mt.DzFrameGetInfoPanelBuffButton(index) end
 
----@return integer
+---@return frame
 function mt.DzFrameGetPeonBar() end
 
----@param whichframe integer
----@return integer
+---@param whichframe frame
+---@return frame
 function mt.DzFrameGetCommandBarButtonNumberText(whichframe) end
 
----@param whichframe integer
----@return integer
+---@param whichframe frame
+---@return frame
 function mt.DzFrameGetCommandBarButtonNumberOverlay(whichframe) end
 
----@param whichframe integer
----@return integer
+---@param whichframe frame
+---@return frame
 function mt.DzFrameGetCommandBarButtonCooldownIndicator(whichframe) end
 
----@param whichframe integer
----@return integer
+---@param whichframe frame
+---@return frame
 function mt.DzFrameGetCommandBarButtonAutoCastIndicator(whichframe) end
 
 ---@param show boolean
@@ -167,17 +167,17 @@ function mt.DzWidgetSetMinimapIcon(whichunit, path) end
 ---@param enable    boolean
 function mt.DzWidgetSetMinimapIconEnable(whichunit, enable) end
 
----@return integer
+---@return frame
 function mt.DzFrameGetWorldFrameMessage() end
 
----@param whichframe integer
+---@param whichframe frame
 ---@param text       string
 ---@param color      integer
 ---@param duration   real
 ---@param permanent  boolean
 function mt.DzSimpleMessageFrameAddMessage(whichframe, text, color, duration, permanent) end
 
----@param whichframe integer
+---@param whichframe frame
 function mt.DzSimpleMessageFrameClear(whichframe) end
 
 ---@param x real
@@ -420,11 +420,11 @@ function mt.DzAbilitySetEnable(whichAbility, enable, hideUI) end
 ---@param moveType  string
 function mt.DzUnitSetMoveType(whichUnit, moveType) end
 
----@param frame integer
+---@param frame frame
 ---@return real
 function mt.DzFrameGetWidth(frame) end
 
----@param frame integer
+---@param frame frame
 ---@param index integer
 ---@param flag  integer
 function mt.DzFrameSetAnimateByIndex(frame, index, flag) end
@@ -761,7 +761,7 @@ function mt.DzXlsxWorksheetGetCellBoolean(docHandle, sheetName, row, column) end
 ---@return real
 function mt.DzXlsxWorksheetGetCellFloat(docHandle, sheetName, row, column) end
 
----@param frame  integer
+---@param frame frame
 ---@param left   real
 ---@param top    real
 ---@param right  real
@@ -950,13 +950,13 @@ function mt.DzSetUnitAbilityBuildModel(Unit, abil_code, model_path, model_scale)
 ---@return boolean
 function mt.DzUnitHasAbility(Unit, abil_code) end
 
----@return integer
+---@return frame
 function mt.KKCreateCommandButton() end
 
----@param btn integer
+---@param btn frame
 function mt.KKDestroyCommandButton(btn) end
 
----@param btn        integer
+---@param btn frame
 ---@param mouse_type integer
 function mt.KKCommandButtonClick(btn, mouse_type) end
 
@@ -972,7 +972,7 @@ function mt.KKCommandTargetClick(mouse_type, target) end
 ---@return boolean
 function mt.KKCommandTerrainClick(mouse_type, x, y, z) end
 
----@param btn       integer
+---@param btn frame
 ---@param Unit      unit
 ---@param abil_code integer
 function mt.KKSetCommandUnitAbility(btn, Unit, abil_code) end
@@ -1043,165 +1043,165 @@ function mt.DzSetUnitHitIgnore(Unit, ignore) end
 ---@param eff        effect
 function mt.DzEffectBindEffect(Handle, AttachName, eff) end
 
----@param frame  integer
+---@param frame frame
 ---@param ignore boolean
 function mt.DzFrameSetIgnoreTrackEvents(frame, ignore) end
 
----@param parent_frame integer
----@return integer
+---@param parent_frame frame
+---@return frame
 function mt.DzFrameAddModel(parent_frame) end
 
----@param model_frame   integer
+---@param model_frame frame
 ---@param model_file    string
 ---@param team_color_id integer
 function mt.DzFrameSetModel2(model_frame, model_file, team_color_id) end
 
----@param model_frame  integer
+---@param model_frame frame
 ---@param attach_point string
 ---@param model_file   string
----@return integer
+---@return frame
 function mt.DzFrameAddModelEffect(model_frame, attach_point, model_file) end
 
----@param model_frame  integer
----@param effect_frame integer
+---@param model_frame frame
+---@param effect_frame frame
 function mt.DzFrameRemoveModelEffect(model_frame, effect_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param anim_index  integer
 function mt.DzFrameSetModelAnimationByIndex(model_frame, anim_index) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param animation   string
 function mt.DzFrameSetModelAnimation(model_frame, animation) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param x           real
 ---@param y           real
 ---@param z           real
 function mt.DzFrameSetModelCameraSource(model_frame, x, y, z) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param x           real
 ---@param y           real
 ---@param z           real
 function mt.DzFrameSetModelCameraTarget(model_frame, x, y, z) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param size        real
 function mt.DzFrameSetModelSize(model_frame, size) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@return real
 function mt.DzFrameGetModelSize(model_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param x           real
 ---@param y           real
 ---@param z           real
 function mt.DzFrameSetModelPosition(model_frame, x, y, z) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param x           real
 function mt.DzFrameSetModelX(model_frame, x) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@return real
 function mt.DzFrameGetModelX(model_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param y           real
 function mt.DzFrameSetModelY(model_frame, y) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@return real
 function mt.DzFrameGetModelY(model_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param z           real
 function mt.DzFrameSetModelZ(model_frame, z) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@return real
 function mt.DzFrameGetModelZ(model_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param speed       real
 function mt.DzFrameSetModelSpeed(model_frame, speed) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@return real
 function mt.DzFrameGetModelSpeed(model_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param x           real
 ---@param y           real
 ---@param z           real
 function mt.DzFrameSetModelScale(model_frame, x, y, z) end
 
----@param model_frame integer
+---@param model_frame frame
 function mt.DzFrameSetModelMatReset(model_frame) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param x           real
 function mt.DzFrameSetModelRotateX(model_frame, x) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param y           real
 function mt.DzFrameSetModelRotateY(model_frame, y) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param z           real
 function mt.DzFrameSetModelRotateZ(model_frame, z) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param color       integer
 function mt.DzFrameSetModelColor(model_frame, color) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@return integer
 function mt.DzFrameGetModelColor(model_frame) end
 
----@param model_frame        integer
+---@param model_frame frame
 ---@param texture_file       string
 ---@param replace_texutre_id integer
 function mt.DzFrameSetModelTexture(model_frame, texture_file, replace_texutre_id) end
 
----@param model_frame integer
+---@param model_frame frame
 ---@param scale       real
 function mt.DzFrameSetModelParticle2Size(model_frame, scale) end
 
----@return integer
+---@return frame
 function mt.DzGetGlueUI() end
 
----@return integer
+---@return frame
 function mt.DzFrameGetMouse() end
 
----@param frame integer
+---@param frame frame
 ---@return integer
 function mt.DzFrameGetContext(frame) end
 
----@param frame integer
+---@param frame frame
 ---@return string
 function mt.DzFrameGetName(frame) end
 
----@param frame   integer
+---@param frame frame
 ---@param name    string
 ---@param context integer
 function mt.DzFrameSetNameContext(frame, name, context) end
 
----@param text_frame integer
+---@param text_frame frame
 ---@param spacing    real
 function mt.DzFrameSetTextFontSpacing(text_frame, spacing) end
 
----@param cmd_btn integer
----@return integer
+---@param cmd_btn frame
+---@return frame
 function mt.KKCommandGetCooldownModel(cmd_btn) end
 
----@param cmd_btn integer
+---@param cmd_btn frame
 ---@param size    real
 function mt.KKCommandSetCooldownModelSize(cmd_btn, size) end
 
----@param cmd_btn integer
+---@param cmd_btn frame
 ---@param width   real
 ---@param height  real
 function mt.KKCommandSetCooldownModelSize2(cmd_btn, width, height) end
@@ -1232,7 +1232,7 @@ function mt.DzSetEffectFogVisible(eff, is_visible) end
 ---@param is_visible boolean
 function mt.DzSetEffectMaskVisible(eff, is_visible) end
 
----@param frame        integer
+---@param frame frame
 ---@param u            widget
 ---@param world_x      real
 ---@param world_y      real
@@ -1244,7 +1244,7 @@ function mt.DzSetEffectMaskVisible(eff, is_visible) end
 ---@param dead_visible boolean
 function mt.DzFrameBindWidget(frame, u, world_x, world_y, world_z, screen_x, screen_y, fog_visible, unit_visible, dead_visible) end
 
----@param frame       integer
+---@param frame frame
 ---@param world_x     real
 ---@param world_y     real
 ---@param world_z     real
@@ -1253,33 +1253,33 @@ function mt.DzFrameBindWidget(frame, u, world_x, world_y, world_z, screen_x, scr
 ---@param fog_visible boolean
 function mt.DzFrameBindWorldPos(frame, world_x, world_y, world_z, screen_x, screen_y, fog_visible) end
 
----@param frame integer
+---@param frame frame
 function mt.DzFrameUnBind(frame) end
 
 function mt.DzDisableUnitPreselectUi() end
 
 function mt.DzDisableItemPreselectUi() end
 
----@return integer
+---@return frame
 function mt.DzFrameGetLowerLevelFrame() end
 
----@param check_box_frame integer
+---@param check_box_frame frame
 ---@param checked         boolean
 function mt.DzFrameSetCheckBoxState(check_box_frame, checked) end
 
----@param check_box_frame integer
+---@param check_box_frame frame
 ---@return boolean
 function mt.DzFrameGetCheckBoxState(check_box_frame) end
 
----@param frame integer
+---@param frame frame
 ---@return boolean
 function mt.DzFrameIsFocus(frame) end
 
----@param frame     integer
+---@param frame frame
 ---@param is_active boolean
 function mt.DzFrameSetEditBoxActive(frame, is_active) end
 
----@param frame      integer
+---@param frame frame
 ---@param is_disable boolean
 function mt.DzFrameSetEditBoxDisableIme(frame, is_disable) end
 
@@ -1506,7 +1506,7 @@ function mt.DzGetUnitZ(u) end
 ---@return real
 function mt.DzGetUnitOverheadOffset(u) end
 
----@param frame     integer
+---@param frame frame
 ---@param is_enable boolean
 function mt.DzFrameSetModelEnableWideScreen(frame, is_enable) end
 
@@ -1556,11 +1556,11 @@ function mt.DzAsyncGetCurrentBuildingUnitId() end
 ---@param is_unlock boolean
 function mt.DzFrameUnlockMouseRectLimit(is_unlock) end
 
----@param simple_frame integer
+---@param simple_frame frame
 ---@return boolean
 function mt.KKSimpleFrameIsVisible(simple_frame) end
 
----@return integer
+---@return frame
 function mt.DzFrameGetChatEditBar() end
 
 ---@return integer
@@ -1622,7 +1622,7 @@ function mt.DzSetUnitAsAttackTargetType(u, target_type) end
 ---@return integer
 function mt.DzGetUnitAsAttackTargetType(u) end
 
----@param frame  integer
+---@param frame frame
 ---@param left   real
 ---@param bottom real
 ---@param right  real
@@ -1631,11 +1631,11 @@ function mt.DzGetUnitAsAttackTargetType(u) end
 ---@param height real
 function mt.DzFrameBindAddHideRect(frame, left, bottom, right, top, width, height) end
 
----@param frame integer
+---@param frame frame
 ---@return real
 function mt.DzFrameGetRealWidth(frame) end
 
----@param frame integer
+---@param frame frame
 ---@return real
 function mt.DzFrameGetRealHeight(frame) end
 
@@ -1651,11 +1651,11 @@ function mt.DzSetUnitAbilitySpellBookAddAbility(u, abil_id, add_abil_id) end
 ---@return boolean
 function mt.DzSetUnitAbilitySpellBookRemoveAbility(u, abil_id, remove_abil_id) end
 
----@param command_button integer
+---@param command_button frame
 ---@return integer
 function mt.KKCommandButtonGetAbilityId(command_button) end
 
----@param command_button integer
+---@param command_button frame
 ---@return integer
 function mt.KKCommandButtonGetOrderId(command_button) end
 
@@ -2126,21 +2126,21 @@ function mt.DzSetGameConstantFoodCeiling(value) end
 function mt.DzDisableLoadingPressAKey() end
 
 ---@param whichMultiboard multiboard
----@return integer
+---@return frame
 function mt.DzMultiboardGetFrame(whichMultiboard) end
 
 ---@param whichTimerDialog timerdialog
----@return integer
+---@return frame
 function mt.DzTimerDialogGetFrame(whichTimerDialog) end
 
----@param whichFrame integer
+---@param whichFrame frame
 ---@param offsetX    real
 ---@param offsetY    real
 ---@param color      integer
 ---@return boolean
 function mt.DzFrameAddTextShadow(whichFrame, offsetX, offsetY, color) end
 
----@param whichFrame integer
+---@param whichFrame frame
 ---@param count      integer
 ---@return boolean
 function mt.DzFrameDuplicateTextShadow(whichFrame, count) end
@@ -2269,7 +2269,7 @@ function mt.DzSetEffectGroupBlacklist(whichEffect, flag) end
 ---@return boolean
 function mt.DzSetEffectAttachedModelScale(whichEffect, scaleX, scaleY, scaleZ) end
 
----@param frame  integer
+---@param frame frame
 ---@param scaleX real
 ---@param scaleY real
 ---@param scaleZ real

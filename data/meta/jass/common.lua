@@ -1,6 +1,7 @@
 ---@meta jass.common
 
 ---@class handle             :integer|userdata -- * 句柄
+---@class frame              :handle           -- * UI 控件帧（JAPI Frame*/DzFrame*）
 ---@class integer            :number           -- * 整数
 ---@class real               :number           -- * 实数
 ---@class code               :function         -- * 代码片段

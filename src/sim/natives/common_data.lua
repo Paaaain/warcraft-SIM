@@ -36,7 +36,9 @@ local HANDLE_SUFFIX = {
 
 local function kind_of_suffix(suffix)
     if HANDLE_SUFFIX[suffix] then return HANDLE_SUFFIX[suffix] end
-    return lower_first(suffix)
+    -- 句柄 kind 一律小写：TextTag -> texttag、TimerDialog -> timerdialog、
+    -- MultiboardItem -> multiboarditem（对象注册表/ H.opt_handle 用的都是全小写）。
+    return lower_first(suffix):lower()
 end
 
 local VALUE_KIND = {

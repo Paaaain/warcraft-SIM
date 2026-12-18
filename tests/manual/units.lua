@@ -53,7 +53,7 @@ local T_FOOTMAN = four('hfoo')     -- 步兵
 local T_PALADIN = four('Hpal')     -- 圣骑士（英雄）
 local T_HOUSE = four('hhou')       -- 房屋（建筑）
 local T_SHOP = four('ntsh')        -- 商店
-local T_GOLDMILE = four('hgra')    -- 金矿
+local T_HAUNTED_MINE = four('ugol') -- 闹鬼金矿
 local T_DEST = four('LTlt')        -- 树
 local T_ITEM = four('ratc')        -- 物品
 local T_ABIL = four('Adef')        -- 技能
@@ -119,8 +119,9 @@ local function test_create_and_info()
     check(corpse ~= nil, 'CreateCorpse')
     nearly(C.GetWidgetLife(corpse), 0.0, '尸体生命为 0')
     check(C.IsUnitType(corpse, C.UNIT_TYPE_DEAD), '尸体是 DEAD')
-    local mine = C.CreateBlightedGoldmine(p, T_GOLDMILE, 70.0, 80.0, 0.0)
+    local mine = C.CreateBlightedGoldmine(p, 70.0, 80.0, 0.0)
     check(mine ~= nil, 'CreateBlightedGoldmine')
+    check(C.GetUnitTypeId(mine) == T_HAUNTED_MINE, 'CreateBlightedGoldmine 创建闹鬼金矿')
 
     -- 4CC 转换与单位类型判断
     check(C.UnitId('hfoo') == T_FOOTMAN, 'UnitId')

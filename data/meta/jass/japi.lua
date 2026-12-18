@@ -15,12 +15,12 @@ function japi.AddJreEnv(arg1) end
 function japi.BindEffect(arg1, arg2, arg3) end
 
 --- * CommandButtonClick
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 function japi.CommandButtonClick(arg1, arg2) end
 
 --- * CreateCommandButton
----@return integer
+---@return frame
 function japi.CreateCommandButton() end
 
 --- * CreateDoodad
@@ -36,37 +36,37 @@ function japi.CreateDoodad(arg1, arg2, arg3, arg4, arg5, arg6, arg7) end
 
 --- * CreateFrame
 ---@param  arg1 string -- *
----@param  arg2 integer -- *
+---@param  arg2 frame -- *
 ---@param  arg3 integer -- *
----@return integer
+---@return frame
 function japi.CreateFrame(arg1, arg2, arg3) end
 
 --- * CreateFrameByTagName
 ---@param  arg1 string -- *
 ---@param  arg2 string -- *
----@param  arg3 integer -- *
+---@param  arg3 frame -- *
 ---@param  arg4 string -- *
 ---@param  arg5 integer -- *
----@return integer
+---@return frame
 function japi.CreateFrameByTagName(arg1, arg2, arg3, arg4, arg5) end
 
 --- * CreateSimpleFrame
 ---@param  arg1 string -- *
----@param  arg2 integer -- *
+---@param  arg2 frame -- *
 ---@param  arg3 integer -- *
----@return integer
+---@return frame
 function japi.CreateSimpleFrame(arg1, arg2, arg3) end
 
 --- * DestroyCommandButton
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 function japi.DestroyCommandButton(arg1) end
 
 --- * DestroyFrame
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 function japi.DestroyFrame(arg1) end
 
 --- * DestroySimpleFrame
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 function japi.DestroySimpleFrame(arg1) end
 
 --- * DisableItemPreselectUi
@@ -507,24 +507,24 @@ function japi.EXSetUnitReal(arg1, arg2, arg3) end
 function japi.EXSetUnitString(arg1, arg2, arg3) end
 
 --- * FrameAddModel
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameAddModel(arg1) end
 
 --- * FrameAddModelEffect
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 string -- *
----@return integer
+---@return frame
 function japi.FrameAddModelEffect(arg1, arg2, arg3) end
 
 --- * FrameCageMouse
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameCageMouse(arg1, arg2) end
 
 --- * FrameClearAllPoints
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 function japi.FrameClearAllPoints(arg1) end
 
 --- * FrameEditBlackBorders
@@ -535,226 +535,226 @@ function japi.FrameEditBlackBorders(arg1, arg2) end
 --- * FrameFindByName
 ---@param  arg1 string -- *
 ---@param  arg2 integer -- *
----@return integer
+---@return frame
 function japi.FrameFindByName(arg1, arg2) end
 
 --- * FrameGetAlpha
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return integer
 function japi.FrameGetAlpha(arg1) end
 
 --- * FrameGetBuffButton
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetBuffButton(arg1) end
 
 --- * FrameGetButtonCooldownModel
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameGetButtonCooldownModel(arg1) end
 
 --- * FrameGetButtonSimpleFrame
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameGetButtonSimpleFrame(arg1) end
 
 --- * FrameGetButtonSimpleString
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameGetButtonSimpleString(arg1) end
 
 --- * FrameGetChatMessage
----@return integer
+---@return frame
 function japi.FrameGetChatMessage() end
 
 --- * FrameGetChilds
----@param  arg1 integer -- *
----@param  arg2 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@param  arg2 frame -- *
+---@return frame
 function japi.FrameGetChilds(arg1, arg2) end
 
 --- * FrameGetCommandBarButton
 ---@param  arg1 integer -- *
 ---@param  arg2 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetCommandBarButton(arg1, arg2) end
 
 --- * FrameGetHeight
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetHeight(arg1) end
 
 --- * FrameGetHeroBarButton
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetHeroBarButton(arg1) end
 
 --- * FrameGetHeroHPBar
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetHeroHPBar(arg1) end
 
 --- * FrameGetHeroManaBar
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetHeroManaBar(arg1) end
 
 --- * FrameGetInfoSelectButton
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetInfoSelectButton(arg1) end
 
 --- * FrameGetItemBackground
----@return integer
+---@return frame
 function japi.FrameGetItemBackground() end
 
 --- * FrameGetItemBackgroundTexture
----@return integer
+---@return frame
 function japi.FrameGetItemBackgroundTexture() end
 
 --- * FrameGetItemBar
----@return integer
+---@return frame
 function japi.FrameGetItemBar() end
 
 --- * FrameGetItemBarButton
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetItemBarButton(arg1) end
 
 --- * FrameGetMinimap
----@return integer
+---@return frame
 function japi.FrameGetMinimap() end
 
 --- * FrameGetMinimapButton
 ---@param  arg1 integer -- *
----@return integer
+---@return frame
 function japi.FrameGetMinimapButton(arg1) end
 
 --- * FrameGetModelAnimationCount
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return integer
 function japi.FrameGetModelAnimationCount(arg1) end
 
 --- * FrameGetModelAnimationName
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 ---@return string
 function japi.FrameGetModelAnimationName(arg1, arg2) end
 
 --- * FrameGetModelAnimationTime
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 ---@return integer
 function japi.FrameGetModelAnimationTime(arg1, arg2) end
 
 --- * FrameGetModelSize
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetModelSize(arg1) end
 
 --- * FrameGetModelSpeed
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetModelSpeed(arg1) end
 
 --- * FrameGetModelX
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetModelX(arg1) end
 
 --- * FrameGetModelY
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetModelY(arg1) end
 
 --- * FrameGetModelZ
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetModelZ(arg1) end
 
 --- * FrameGetMouse
----@return integer
+---@return frame
 function japi.FrameGetMouse() end
 
 --- * FrameGetMouseBorders
----@return integer
+---@return frame
 function japi.FrameGetMouseBorders() end
 
 --- * FrameGetName
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return string
 function japi.FrameGetName(arg1) end
 
 --- * FrameGetOriginButtonTexture
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return string
 function japi.FrameGetOriginButtonTexture(arg1) end
 
 --- * FrameGetParent
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameGetParent(arg1) end
 
 --- * FrameGetPortrait
----@return integer
+---@return frame
 function japi.FrameGetPortrait() end
 
 --- * FrameGetSimpleConsole
----@return integer
+---@return frame
 function japi.FrameGetSimpleConsole() end
 
 --- * FrameGetSimpleConsole2
----@return integer
+---@return frame
 function japi.FrameGetSimpleConsole2() end
 
 --- * FrameGetSimpleParent
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameGetSimpleParent(arg1) end
 
 --- * FrameGetText
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return string
 function japi.FrameGetText(arg1) end
 
 --- * FrameGetTextColor
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return integer
 function japi.FrameGetTextColor(arg1) end
 
 --- * FrameGetTextHeight
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetTextHeight(arg1) end
 
 --- * FrameGetTextWidth
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetTextWidth(arg1) end
 
 --- * FrameGetTooltip
----@return integer
+---@return frame
 function japi.FrameGetTooltip() end
 
 --- * FrameGetTopMessage
----@return integer
+---@return frame
 function japi.FrameGetTopMessage() end
 
 --- * FrameGetType
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return string
 function japi.FrameGetType(arg1) end
 
 --- * FrameGetUnitButton
----@return integer
+---@return frame
 function japi.FrameGetUnitButton() end
 
 --- * FrameGetUnitMessage
----@return integer
+---@return frame
 function japi.FrameGetUnitMessage() end
 
 --- * FrameGetWidth
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return real
 function japi.FrameGetWidth(arg1) end
 
@@ -762,261 +762,261 @@ function japi.FrameGetWidth(arg1) end
 function japi.FrameHideInterface() end
 
 --- * FrameIsShow
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@return boolean
 function japi.FrameIsShow(arg1) end
 
 --- * FramePlayAnimation
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 string -- *
 ---@return integer
 function japi.FramePlayAnimation(arg1, arg2, arg3) end
 
 --- * FrameRemoveModelEffect
----@param  arg1 integer -- *
----@param  arg2 integer -- *
+---@param  arg1 frame -- *
+---@param  arg2 frame -- *
 ---@return integer
 function japi.FrameRemoveModelEffect(arg1, arg2) end
 
 --- * FrameSetAbsolutePoint
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 ---@param  arg3 real -- *
 ---@param  arg4 real -- *
 function japi.FrameSetAbsolutePoint(arg1, arg2, arg3, arg4) end
 
 --- * FrameSetAllPoints
----@param  arg1 integer -- *
----@param  arg2 integer -- *
+---@param  arg1 frame -- *
+---@param  arg2 frame -- *
 function japi.FrameSetAllPoints(arg1, arg2) end
 
 --- * FrameSetAlpha
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 function japi.FrameSetAlpha(arg1, arg2) end
 
 --- * FrameSetAnimate
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 ---@param  arg3 boolean -- *
 function japi.FrameSetAnimate(arg1, arg2, arg3) end
 
 --- * FrameSetAnimateOffset
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetAnimateOffset(arg1, arg2) end
 
 --- * FrameSetAnimationByIndex
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 function japi.FrameSetAnimationByIndex(arg1, arg2) end
 
 --- * FrameSetButtonCooldownModelSize
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetButtonCooldownModelSize(arg1, arg2) end
 
 --- * FrameSetEditFocus
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameSetEditFocus(arg1, arg2) end
 
 --- * FrameSetEnable
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameSetEnable(arg1, arg2) end
 
 --- * FrameSetFocus
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameSetFocus(arg1, arg2) end
 
 --- * FrameSetHeight
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetHeight(arg1, arg2) end
 
 --- * FrameSetIgnoreTrackEvents
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameSetIgnoreTrackEvents(arg1, arg2) end
 
 --- * FrameSetLevel
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 function japi.FrameSetLevel(arg1, arg2) end
 
 --- * FrameSetModel
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 integer -- *
 ---@param  arg4 integer -- *
 function japi.FrameSetModel(arg1, arg2, arg3, arg4) end
 
 --- * FrameSetModel2
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 integer -- *
 function japi.FrameSetModel2(arg1, arg2, arg3) end
 
 --- * FrameSetModelCameraSource
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 ---@param  arg3 real -- *
 ---@param  arg4 real -- *
 function japi.FrameSetModelCameraSource(arg1, arg2, arg3, arg4) end
 
 --- * FrameSetModelCameraTarget
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 ---@param  arg3 real -- *
 ---@param  arg4 real -- *
 function japi.FrameSetModelCameraTarget(arg1, arg2, arg3, arg4) end
 
 --- * FrameSetModelColor
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 function japi.FrameSetModelColor(arg1, arg2) end
 
 --- * FrameSetModelPariticle2Size
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelPariticle2Size(arg1, arg2) end
 
 --- * FrameSetModelRotateX
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelRotateX(arg1, arg2) end
 
 --- * FrameSetModelRotateY
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelRotateY(arg1, arg2) end
 
 --- * FrameSetModelRotateZ
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelRotateZ(arg1, arg2) end
 
 --- * FrameSetModelScale
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 ---@param  arg3 real -- *
 ---@param  arg4 real -- *
 function japi.FrameSetModelScale(arg1, arg2, arg3, arg4) end
 
 --- * FrameSetModelSize
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelSize(arg1, arg2) end
 
 --- * FrameSetModelSpeed
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelSpeed(arg1, arg2) end
 
 --- * FrameSetModelTexture
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 integer -- *
 function japi.FrameSetModelTexture(arg1, arg2, arg3) end
 
 --- * FrameSetModelX
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelX(arg1, arg2) end
 
 --- * FrameSetModelXY
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 ---@param  arg3 real -- *
 function japi.FrameSetModelXY(arg1, arg2, arg3) end
 
 --- * FrameSetModelY
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelY(arg1, arg2) end
 
 --- * FrameSetModelZ
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetModelZ(arg1, arg2) end
 
 --- * FrameSetOriginButtonTexture
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 function japi.FrameSetOriginButtonTexture(arg1, arg2) end
 
 --- * FrameSetParent
----@param  arg1 integer -- *
----@param  arg2 integer -- *
+---@param  arg1 frame -- *
+---@param  arg2 frame -- *
 function japi.FrameSetParent(arg1, arg2) end
 
 --- * FrameSetPoint
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
----@param  arg3 integer -- *
+---@param  arg3 frame -- *
 ---@param  arg4 integer -- *
 ---@param  arg5 real -- *
 ---@param  arg6 real -- *
 function japi.FrameSetPoint(arg1, arg2, arg3, arg4, arg5, arg6) end
 
 --- * FrameSetScale
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetScale(arg1, arg2) end
 
 --- * FrameSetSimpleParent
----@param  arg1 integer -- *
----@param  arg2 integer -- *
+---@param  arg1 frame -- *
+---@param  arg2 frame -- *
 function japi.FrameSetSimpleParent(arg1, arg2) end
 
 --- * FrameSetSize
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 ---@param  arg3 real -- *
 function japi.FrameSetSize(arg1, arg2, arg3) end
 
 --- * FrameSetText
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 function japi.FrameSetText(arg1, arg2) end
 
 --- * FrameSetTextColor
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 integer -- *
 function japi.FrameSetTextColor(arg1, arg2) end
 
 --- * FrameSetTextFont
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 real -- *
 function japi.FrameSetTextFont(arg1, arg2, arg3) end
 
 --- * FrameSetTextFontSpacing
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetTextFontSpacing(arg1, arg2) end
 
 --- * FrameSetTexture
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 string -- *
 ---@param  arg3 integer -- *
 function japi.FrameSetTexture(arg1, arg2, arg3) end
 
 --- * FrameSetViewPort
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameSetViewPort(arg1, arg2) end
 
 --- * FrameSetWidth
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 real -- *
 function japi.FrameSetWidth(arg1, arg2) end
 
 --- * FrameShow
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 ---@param  arg2 boolean -- *
 function japi.FrameShow(arg1, arg2) end
 
@@ -1024,14 +1024,14 @@ function japi.FrameShow(arg1, arg2) end
 function japi.FrameShowInterface() end
 
 --- * FrameSimpleBindFrame
----@param  arg1 integer -- *
----@param  arg2 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@param  arg2 frame -- *
+---@return frame
 function japi.FrameSimpleBindFrame(arg1, arg2) end
 
 --- * FrameSimpleUnBindFrame
----@param  arg1 integer -- *
----@return integer
+---@param  arg1 frame -- *
+---@return frame
 function japi.FrameSimpleUnBindFrame(arg1) end
 
 --- * GetCacheModelCount
@@ -1115,7 +1115,7 @@ function japi.GetEventDamage() end
 function japi.GetFps() end
 
 --- * GetGameUI
----@return integer
+---@return frame
 function japi.GetGameUI() end
 
 --- * GetGameVersion
@@ -1123,7 +1123,7 @@ function japi.GetGameUI() end
 function japi.GetGameVersion() end
 
 --- * GetGlueUI
----@return integer
+---@return frame
 function japi.GetGlueUI() end
 
 --- * GetItemAbility
@@ -1150,7 +1150,7 @@ function japi.GetMapPath() end
 function japi.GetMessagePlayer() end
 
 --- * GetMouseFocus
----@return integer
+---@return frame
 function japi.GetMouseFocus() end
 
 --- * GetMouseVectorX
@@ -1320,7 +1320,7 @@ function japi.NetGetGameSpeed() end
 function japi.NetSetGameSpeed() end
 
 --- * RegisterFrameEvent
----@param  arg1 integer -- *
+---@param  arg1 frame -- *
 function japi.RegisterFrameEvent(arg1) end
 
 --- * RegisterMessageEvent
@@ -1717,7 +1717,7 @@ function japi.SimpleFontStringFindByName(arg1, arg2) end
 --- * SimpleFrameFindByName
 ---@param  arg1 string -- *
 ---@param  arg2 integer -- *
----@return integer
+---@return frame
 function japi.SimpleFrameFindByName(arg1, arg2) end
 
 --- * SimpleTextureFindByName

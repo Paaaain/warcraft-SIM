@@ -230,16 +230,17 @@ attempt to index a nil value (local 't')  [E:/MyMap/scripts/ai.lua:88]
   触发: 计时器#0x100010 到期（周期 0.10s）（重复 5 次）
   E:/MyMap/scripts/ai.lua:88: attempt to index a nil value (local 't')
 
-未实现的 native（3 种，调用 5 次）：
-  jass.common.CreateTextTag              3 次  首次: E:/MyMap/scripts/ui.lua:12
-  jass.japi.DzFrameSetText               2 次  首次: E:/MyMap/scripts/ui.lua:30
+未实现的 native（2 种，调用 4 次）：
+  jass.japi.SimAutoLocation              3 次  首次: E:/MyMap/scripts/ui.lua:12
+  jass.japi.SimAutoUnit                  1 次  首次: E:/MyMap/scripts/ui.lua:30
 ```
 
 - **调用位置 + traceback**：错误按“消息 + 位置 + 来源”去重，重复的计时器错误只占一条、显示次数。
 - **触发来源**：`计时器#0x...`、`触发器#0x...`、事件条件、`ForGroup` 回调等，一眼看出是哪个回调出的错。
 - **参数校验**：`GetUnitX(nil)` 会给出 `GetUnitX: 参数类型错误，期望 unit 句柄，实际 null/nil`，而不是内部崩掉。
 - **事件上下文**：`GetTriggerUnit` / `GetTriggerPlayer` / `GetEventDamage` 等在等待（`TriggerSleepAction`）之后仍然有效。
-- **未实现 native 统计**（`--stubs`）：本地没实现的 API 会记录首次调用位置和次数；
+- **未实现 native 统计**（`--stubs`）：3490 个注解 native 现已全部实现；若以后新增未实现的注解函数或
+  脚本动态 `register_japi`，会记录首次调用位置和次数；
   返回值按注解类型处理——对象类型（unit/ability/item/location/…）会自动生成一个**可用的占位对象**
   （见下一节），枚举返回 `0`，数组返回空 table，数字/布尔/字符串返回 `0/false/""`。
 - **死循环保护**：`--cpu-limit` / `--event-limit` 命中后报告“模拟事件数超过上限”，不会卡死。
@@ -250,15 +251,23 @@ attempt to index a nil value (local 't')  [E:/MyMap/scripts/ai.lua:88]
 
 ## 未实现 native 的返回值：自动占位对象
 
-本地不可能实现全部 3000+ native，但很多未实现函数在注解里声明了返回类型。虚拟机不会直接返回
-`nil` 让脚本在下一行崩掉，而是按**返回类型**自动生成一个可用的占位对象：
+`jass.common` / `jass.code` / `jass.japi` / `jass.ai` 的 3490 个注解函数现已全部有独立实现。
+通用层仍然保留，用于以后新增的注解函数或脚本通过 `api:register_japi` 动态声明的未实现 native：
+它不会返回 `nil` 让脚本在下一行崩掉，而是按**返回类型**自动生成一个可用的占位对象。
 
 ```lua
-local loc = GetStartLocationLoc(0)        -- 未实现，注解返回 location
+local sim = require 'sim'
+local api = sim.ctx.api
+api:register_japi([[
+native SimAutoLocation takes nothing returns location
+native SimAutoUnit takes nothing returns unit
+]])
+local japi = api.modules['jass.japi']
+local loc = japi.SimAutoLocation()        -- 未实现，注解返回 location
 print(tostring(loc), GetLocationX(loc))   -- location:0x100024  0.0
 RemoveLocation(loc)                       -- 可以用标准 API 正常销毁
 
-local u = jass.GetAllianceTarget()        -- 未实现，注解返回 unit
+local u = japi.SimAutoUnit()              -- 未实现，注解返回 unit
 print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 ```
 
@@ -277,8 +286,8 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 
 ```
 自动占位对象（2 种，1 个；由未实现 native 生成，默认不计入泄漏）：
-  jass.common.GetStartLocationLoc    -> location   调用 3 次，生成 2 个
-  jass.ai.GetAllianceTarget          -> unit       调用 1 次，生成 1 个
+  jass.japi.SimAutoLocation          -> location   调用 3 次，生成 2 个
+  jass.japi.SimAutoUnit              -> unit       调用 1 次，生成 1 个
 ```
 
 - `--count-synthetic`：把它们也计入泄漏退出码（严格模式：未实现 API 也算问题）；
@@ -286,13 +295,14 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - `sim.register_object_type('unit', function(ctx) ... end)`：覆盖某类型的默认工厂，让占位对象带上
   你需要的默认坐标/血量/所有者。
 
-可以运行 `run.cmd examples\auto_objects.lua --time 0` 查看完整效果。
+可以运行 `run.cmd examples\auto_objects.lua --time 0 --verbose` 查看完整效果
+（示例用 `register_japi` 动态声明两个测试 native）。
 
 ---
 
 ## 支持范围
 
-已经实现（持续扩充中）：
+已实现（3490 / 3490 个注解 native 均有独立实现；模拟深度与限制见下文）：
 
 - **触发器/事件**：`TriggerRegister*` 系列（单位事件、玩家事件、聊天、区域进入/离开、死亡、计时器到期、玩家/游戏状态阈值、单位进入范围、过滤单位事件、全局变量）、`And/Or/Not` 组合条件、条件、动作、`TriggerEvaluate/Execute`、`ExecuteFunc`、`TriggerSleepAction` 协程等待；
 - **计时器**：单次/周期、暂停/恢复、剩余时间、回调内销毁；
@@ -303,14 +313,15 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - **SLK 数据/战斗模拟**：`jass.slk` 解析 `data/slk` 内置的 Warcraft III 1.27a 默认 SLK 基本库（837 单位 + 物品/技能/buff/科技/可破坏物/doodad/misc，`--slk` 可叠加覆盖）；`CreateUnit` 自动读取 SLK 的 HP/名称/速度/攻击属性；`sim.combat` 提供基于 SLK 护甲、攻防类型、骰子伤害、攻速与射程的自动对战；
 - **UI/表现**：对话框、任务、排行榜、多面板、飘字、特效、音效、图片、闪电、天气、计时器窗口；
 - **地图/战役**：地图名/说明/标志、战役/任务/按钮、开始位置与优先级、DefeatCondition、版本/难度、作弊、AI 启动/暂停/命令状态记录；
-- **平台接口**：`jass.japi` 的 Frame 系列、鼠标/键盘、md5 等常用接口；
+- **平台接口**：`jass.japi` 全部 1159 个接口（Frame 系列、鼠标/键盘、md5、Dz 单位/技能/特效扩展等；UI/内存编辑类为状态建模或安全默认）；`frame` 已作为 `handle` 子类加入类型表，`Frame*/DzFrame*` 的帧句柄参数/返回值元数据使用 `frame`（索引、颜色、flag 等仍为 integer）；
 - **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（原生 `bin/lni.dll`，actboy168/lni 解析器）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
-- **Blizzard.j（jass.code）**：常用包装函数（`BJDebugMsg`、`PolledWait`、`GetTimeOfDay`、`CountUnitsInGroup`、`GetUnitsInRectAll` 等）。
+- **Blizzard.j（jass.code）**：全部 925 个包装函数（`BJDebugMsg`、`PolledWait`、Melee 初始化、排行榜/多面板/对话框/库存/镜头/声音包装等；多数转发 `jass.common` 或维护 `bj_` 全局，复杂 UI/电影等用合理简化）；
+- **AI 脚本（jass.ai）**：全部 243 个 `common.ai` 函数（`ctx.ai` 状态建模：AI 启动/暂停、攻击波、建造顺序、船长、资源查询、显示文本等；不是真实战术 AI）。
 
 运行结束后报告会给出 native 覆盖率；`--stubs` 会列出仍走“通用层”的函数，按调用次数排序，方便决定下一步补什么。
-当前实现进度见 [docs/native-coverage.md](docs/native-coverage.md)（自动生成：3490 个注解函数中已实现 2174 个（62%），
-其中 `jass.common` 1163/1163（100%）；文档同时列出各模块未实现函数。剩余缺口与下一步建议见
-[docs/gap-audit.md](docs/gap-audit.md)：主要是 `jass.code` 冷门包装、`jass.japi` 平台扩展和 `jass.ai`）。
+当前实现进度见 [docs/native-coverage.md](docs/native-coverage.md)（自动生成：3490 / 3490 个注解函数已全部有独立实现（100%）：
+`jass.common` 1163/1163、`jass.code` 925/925、`jass.japi` 1159/1159、`jass.ai` 243/243）。
+“有独立实现”不等于完整引擎等价，各模块的模拟深度与下一步质量提升见 [docs/gap-audit.md](docs/gap-audit.md)。
 
 ### 已知限制（与真实魔兽的差异）
 
@@ -319,8 +330,10 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - `jass.slk` 读取 `data/slk` 的 1.27a 默认数据并保留未收录对象的宽松占位；`jass.lni` 由原生 `bin/lni.dll` 提供（完整 LNI 语法，含
   `<default>`、继承、嵌套节、长字符串；仅在 DLL 缺失时退回简化解析）；`jass.message` 的鼠标/键盘接口返回 0。
 - `lpeglabel` 是纯 Lua 的 LPeg 子集实现（支持常见构造器与捕获），不是完整 C 库；极端语法可能不兼容。
-- `jass.ai`（common.ai 的 AI 脚本接口）暂未实现，仍走通用层；`StartMeleeAI` / `StartCampaignAI` /
-  `PauseCompAI` / `CommandAI` 仅记录状态，不执行真实 AI 脚本。
+- `jass.ai` 已全部实现，但做的是简化状态层（攻击波、建造顺序、船长、资源、显示文本等），不执行真实战术 AI；
+  `StartMeleeAI` / `StartCampaignAI` / `PauseCompAI` / `CommandAI` 只记录 AI 模式/状态。
+- `jass.code` 的 Melee 初始化、电影、镜头、对话框等多为转发/简化状态（无渲染、无真实游戏初始化）；
+  `jass.japi` 的 C 内存编辑、UI 渲染、Excel/BLP 等平台能力为状态建模或明确的安全默认值。
 - 世界/环境与地图元数据接口大多只维护可查询的本地状态（无渲染、无 W3E/MPQ 数据）；具体默认值与差异见
   `src/sim/natives/common_world_ext.lua` 与 `common_meta_ext.lua` 文件头。
 - 随机数使用内置可复现 PRNG（`--seed`），与游戏引擎的随机序列不同。
@@ -446,15 +459,21 @@ return R
 ## 测试
 
 ```
-test.cmd                 # 全部（151 用例：核心/扩展 + 各 native 模块集成自测 5）
+test.cmd                 # 全部（249 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
 test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 ```
 
 - 核心用例：句柄/调度/触发器/单位组/玩家/哈希表/泄漏/错误/import/自动占位对象；
-  扩展用例另覆盖 boolexpr/事件阈值/进入范围/变量事件、世界环境与库存、地图/玩家元数据、存档辅助和全 common 覆盖守卫。
+  扩展用例另覆盖 boolexpr/事件阈值/进入范围/变量事件、世界环境与库存、地图/玩家元数据、存档辅助和四模块覆盖守卫。
 - SLK/战斗用例：`test_slk.lua`（SYLK 解析/合并/自动属性）与 `test_combat.lua`（伤害公式/事件/自动对战）。
 - LNI 物编用例：`test_lni_objects.lua`（`--map` 读取 `table/*.ini`、`_parent` 继承、新对象、
   misc/技能数组覆盖与错误路径；fixture 在 `tests/fixtures/lni_map/`）。
+- 帧句柄用例：`test_frame_handle.lua`（`types.frame.super == "handle"`、Frame/DzFrame 签名、
+  句柄父子/查找/销毁与命令按钮子控件按 frame 句柄缓存）。
+- native 全覆盖用例：`test_code_ext_a/b.lua`（Blizzard.j 包装/Melee/排行榜/对话框/存档句柄等）、
+  `test_japi_unit_ext.lua` + `test_japi_misc_ext.lua`（单位/技能字段、buff、位/字符串、EffectGroup、
+  XLSX、队列/定时器等）与 `test_ai.lua`（AI 状态/建造/攻击波/船长/命令队列），共 95 个新增用例；
+  `test_common_coverage.lua` 断言四模块 `3490/3490` 全部独立实现。
 - 集成用例：`tests/manual/{units,ui,japi,bj}.lua` 是各 native 模块的全量自测脚本，
   `tests/test_integration.lua` 会把它们再跑一遍并断言 0 错误 / 0 泄漏。
 - `bin\lua53.exe tools\lint.lua`：全项目 Lua 语法检查。

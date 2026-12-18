@@ -17,16 +17,16 @@
 
 ## 内容与数量
 
-| 类别 | 文件 | 记录数 |
-| ---- | ---- | ------ |
-| 单位 | `unitbalance` / `unitui` / `unitweapons` / `unitdata` / `unitabilities` | 837 |
-| 物品 | `itemdata.slk` | 273 |
-| 技能 | `abilitydata.slk` | 799 |
-| Buff | `abilitybuffdata.slk` | 237 |
-| 科技 | `upgradedata.slk` | 89 |
-| 可破坏物 | `destructabledata.slk` | 247 |
-| Doodad | `doodads.slk` | 469 |
-| 杂项 | `misc.slk`（section / key / value） | 283 |
+| 类别     | 文件                                                                    | 记录数 |
+| -------- | ----------------------------------------------------------------------- | ------ |
+| 单位     | `unitbalance` / `unitui` / `unitweapons` / `unitdata` / `unitabilities` | 837    |
+| 物品     | `itemdata.slk`                                                          | 273    |
+| 技能     | `abilitydata.slk`                                                       | 799    |
+| Buff     | `abilitybuffdata.slk`                                                   | 237    |
+| 科技     | `upgradedata.slk`                                                       | 89     |
+| 可破坏物 | `destructabledata.slk`                                                  | 247    |
+| Doodad   | `doodads.slk`                                                           | 469    |
+| 杂项     | `misc.slk`（section / key / value）                                     | 283    |
 
 单位按 ID 合并以下表：`unitbalance`（HP/防御/速度/等级/费用/属性）、`unitui`（名称/模型/说明）、
 `unitweapons`（射程/攻速/骰子/攻防类型）、`unitdata`（种族/碰撞/分数等）、`unitabilities`

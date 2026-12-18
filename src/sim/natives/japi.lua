@@ -1,7 +1,7 @@
 -- sim/natives/japi.lua — jass.japi 平台接口：帧 / 简化帧 / 鼠标键盘 / 平台扩展
 --
 -- 真实魔兽里 jass.japi 由平台插件（11 平台、KK、DZ、Merkava 等）在 C 层实现：
---   * 帧 / 简化帧 / 命令按钮是游戏 UI 对象，句柄是不透明整数；
+--   * 帧 / 简化帧 / 命令按钮是游戏 UI 对象，元数据里是 `frame` 句柄类型；
 --   * 大量 Set*/Get* 直接读写控件属性（文本、贴图、坐标、可见性、脚本回调）；
 --   * 单位 / 技能 / 物品 / 特效扩展接口是内存数据编辑（EX* / Set*Field*）；
 --   * 鼠标键盘火焰（DzGetMouseX / DzIsKeyDown 等）直接查询 Windows 输入状态。
@@ -213,6 +213,14 @@ local function install_frames(ctx, api, S, impls)
         return i and tostring(i) or tostring(n)
     end
 
+    --- 帧句柄的唯一缓存键。frame 现在是 handle（table 代理），不能再 tonumber(frame)；
+    --- 用句柄 id 区分，空值/旧整数入参仍回退到数值键。
+    local function frame_key(value)
+        local rec = handle:rec_of(value)
+        if rec then return tostring(rec.id) end
+        return tostring(c_int(value))
+    end
+
     local function log_once(key, text, level)
         if S.logged[key] then return end
         S.logged[key] = true
@@ -406,7 +414,7 @@ local function install_frames(ctx, api, S, impls)
     end
     impls.CreateFrameByTagName = function(_, frame_type, name, parent, template, id)
         -- template（FDF 模板名）本地不解析，只按控件类型补出真实平台会自带的子控件
-        return create_frame(frame_type, parent, nil, id, true)
+        return create_frame(frame_type, parent, name, id, true)
     end
     impls.CreateSimpleFrame = function(_, class_name, parent, id)
         local kid = id_key(id) or '0'
@@ -650,7 +658,7 @@ local function install_frames(ctx, api, S, impls)
         local st = frame_state(frame, 'DzClickFrame')
         if not st then return end
         -- 真实平台会向控件派发点击事件；本地没有事件循环，只记一笔，不主动回调脚本
-        log_once('click:' .. tostring(c_int(frame)), '[japi] DzClickFrame: 已记录点击（本地不派发 UI 事件）')
+        log_once('click:' .. frame_key(frame), '[japi] DzClickFrame: 已记录点击（本地不派发 UI 事件）')
     end
     impls.FrameEditBlackBorders = function(_, upper, bottom)
         S.black_borders = { upper = c_real(upper), bottom = c_real(bottom) }
@@ -1296,20 +1304,20 @@ local function install_frames(ctx, api, S, impls)
     end
     impls.DzFrameGetCommandBarButton = impls.FrameGetCommandBarButton
     impls.DzFrameGetCommandBarButtonAutoCastIndicator = function(_, frame)
-        return ui_frame('CommandBarAutoCast#' .. tostring(c_int(frame)), 'TEXTURE', game_ui())
+        return ui_frame('CommandBarAutoCast#' .. frame_key(frame), 'TEXTURE', game_ui())
     end
     impls.DzFrameGetCommandBarButtonCooldownIndicator = function(_, frame)
-        return ui_frame('CommandBarCooldown#' .. tostring(c_int(frame)), 'TEXTURE', game_ui())
+        return ui_frame('CommandBarCooldown#' .. frame_key(frame), 'TEXTURE', game_ui())
     end
     impls.DzFrameGetCommandBarButtonNumberOverlay = function(_, frame)
-        return ui_frame('CommandBarNumberOverlay#' .. tostring(c_int(frame)), 'TEXT', game_ui())
+        return ui_frame('CommandBarNumberOverlay#' .. frame_key(frame), 'TEXT', game_ui())
     end
     impls.DzFrameGetCommandBarButtonNumberText = function(_, frame)
-        return ui_frame('CommandBarNumberText#' .. tostring(c_int(frame)), 'TEXT', game_ui())
+        return ui_frame('CommandBarNumberText#' .. frame_key(frame), 'TEXT', game_ui())
     end
     local function ui_child_get(name, prefix, kind)
         impls[name] = function(_, frame)
-            return ui_frame(prefix .. '#' .. tostring(c_int(frame)), kind or 'FRAME', game_ui())
+            return ui_frame(prefix .. '#' .. frame_key(frame), kind or 'FRAME', game_ui())
         end
     end
     ui_child_get('FrameGetButtonCooldownModel', 'ButtonCooldownModel', 'MODEL')

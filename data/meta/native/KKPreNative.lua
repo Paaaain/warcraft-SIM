@@ -2,12 +2,12 @@
 
 ---@class jass.japi
 local mt = {}
----@return integer
+---@return frame
 function mt.DzGetBuffBar() end
 
 ---@param row integer
 ---@param col integer
----@return integer
+---@return frame
 function mt.DzGetBuffBarButton(row, col) end
 
 ---@param row integer
@@ -594,7 +594,7 @@ function mt.DzGetInventoryDropSlotOrderID(slot) end
 function mt.DzGetInventoryUseSlotOrderID(slot) end
 
 ---@param slot integer
----@return integer
+---@return frame
 function mt.DzGetInventoryBarButton(slot) end
 
 ---@param whichTrigger trigger

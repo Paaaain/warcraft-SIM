@@ -57,10 +57,13 @@ E:/Map/scripts/ai.lua:88: in function <E:/Map/scripts/ai.lua:85>
 
 ## 3. 未实现 API
 
+当前 `jass.common` / `code` / `japi` / `ai` 的 3490 个注解函数已全部有独立实现；此报告只在
+以后新增注解函数，或脚本用 `api:register_japi` 动态声明了未实现 native 时出现。
+
 ```
-未实现的 native（3 种，调用 5 次）：
-  jass.common.CreateMIDISound            1 次  首次: E:/Map/ui.lua:12
-  jass.japi.DzFrameSetText               2 次  首次: E:/Map/ui.lua:30
+未实现的 native（2 种，调用 4 次）：
+  jass.japi.SimAutoLocation              3 次  首次: E:/Map/ui.lua:12
+  jass.japi.SimAutoUnit                  1 次  首次: E:/Map/ui.lua:30
 ```
 
 - 通用层会按注解返回类型给默认值：

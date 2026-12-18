@@ -88,9 +88,10 @@ end
 add '## 说明'
 add ''
 add '- “已实现”只统计有独立实现的函数；由通用层兜底的函数列在“未实现”里。'
-add '- `jass.code` 是 Blizzard.j 包装层，数量多但很多只是转发；按需补充即可。'
+add '- 当前 `jass.common` / `jass.code` / `jass.japi` / `jass.ai` 已全部实现；有独立实现不等于完整引擎等价，'
+add '  复杂 UI/C 内存/AI 策略等多为状态建模或安全默认，差异见各模块文件头与 [gap-audit.md](gap-audit.md)。'
 add '- 给 `docs/native-module-contract.md` 的模块新增实现后，重新运行本工具即可更新本页。'
-add '- 剩余缺口的优先级与下一批可制作项见 [gap-audit.md](gap-audit.md)。'
+add '- 通用层的自动占位仍保留给将来新增的注解函数或脚本动态 `register_japi` 声明，并会记入 `--stubs`。'
 
 local out = table.concat(lines, '\n') .. '\n'
 local path = ROOT .. '/docs/native-coverage.md'

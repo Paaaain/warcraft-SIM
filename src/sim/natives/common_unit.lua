@@ -577,9 +577,26 @@ function R.install(ctx, api)
         return unit
     end)
 
-    reg('CreateBlightedGoldmine', function(_, player, unit_id, x, y, facing)
+    reg('CreateBlightedGoldmine', function(_, ...)
+        -- common.j 标准签名是 (player, x, y, face)，固定创建 'ugol'（Haunted Gold Mine）。
+        -- 旧实现误加了 unitId 参数；为兼容旧调用仍接受 5 参
+        -- (player, unitId, x, y, face)，但标准 4 参路径必须与 common.j 一致。
+        local args = table.pack(...)
+        local player = args[1]
+        local unit_id, x, y, facing
+        if args.n >= 5 then
+            unit_id = H.integer(args[2], 'CreateBlightedGoldmine')
+            x = args[3]
+            y = args[4]
+            facing = args[5]
+        else
+            unit_id = fourcc('ugol')
+            x = args[2]
+            y = args[3]
+            facing = args[4]
+        end
         local _, proxy = player_st(player, 'CreateBlightedGoldmine')
-        return ctx:create_unit(proxy, H.integer(unit_id, 'CreateBlightedGoldmine'),
+        return ctx:create_unit(proxy, unit_id,
             H.real(x, 'CreateBlightedGoldmine'), H.real(y, 'CreateBlightedGoldmine'),
             H.real(facing, 'CreateBlightedGoldmine'))
     end)
