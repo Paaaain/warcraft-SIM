@@ -75,6 +75,8 @@ local function copy_record(rec)
     for k, v in pairs(rec) do
         if k ~= '_sources' then copy[k] = v end
     end
+    local mt = getmetatable(rec)
+    if type(mt) == 'table' then setmetatable(copy, mt) end
     return copy
 end
 
@@ -447,5 +449,7 @@ end
 M.OBJECT_FILES = OBJECT_FILES
 M.GROUP_ORDER = GROUP_ORDER
 M.locate_table = locate_table
+M.sync_unit_derived = sync_unit_derived
+M.ci_map = ci_map
 
 return M

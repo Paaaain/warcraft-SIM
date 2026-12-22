@@ -12,10 +12,10 @@ run.lua
         ├─ sim/api.lua         从 data/api_db.lua 生成模块函数表；未实现的走通用层
         │    └─ sim/natives/*  各 native 实现（注册到 api.impls）
         ├─ sim/object_types.lua 句柄对象类型注册表：泄漏分类 + 各类型默认工厂（自动占位对象）
-        ├─ sim/combat.lua      SLK 驱动的简化战斗模拟（伤害公式 / attack / 自动 duel）
+        ├─ sim/combat.lua      LNI 物编驱动的简化战斗模拟（伤害公式 / attack / 自动 duel）
         ├─ sim/globals.lua     import / jass / japi / log / 常量 / 全局函数 / 兼容层
         ├─ sim/modules/*       jass.log/storm/lni/slk/runtime/debug/message/ffi 等宿主模块
-        │    ├─ slk.lua        SYLK 解析、data/slk + --slk 合并、单位属性注册
+        │    ├─ slk.lua        data/lni/Custom 等 INI 基础物编、--slk/--map 合并、单位属性注册
         │    └─ lni_objects.lua w3x2lni LNI 模式 table/*.ini 物编叠加（_parent 继承/新对象）
         └─ sim/report.lua      控制台/JSON/Markdown 报告
 ```
@@ -79,19 +79,20 @@ run.lua
 
 扩展方式：`ObjectTypes.register(type_name, fn)`，脚本侧也可 `sim.register_object_type(type, fn)`。
 
-## SLK 数据与战斗模拟
+## LNI 物编数据与战斗模拟
 
-- `src/sim/modules/slk.lua` 读取 `data/slk/` 内置的 Warcraft III 1.27a 默认 SLK 基本库
-  （以及 `--slk DIR` 覆盖层）的 SYLK 子集：`unitbalance.slk` / `unitui.slk` /
-  `unitweapons.slk` / `unitdata.slk` / `unitabilities.slk` 按 ID 合并成 `jass.slk.unit`；
-  另有 273 物品 / 799 技能 / 237 buff / 89 科技 / 247 可破坏物 / 469 doodad / 283 misc。
+- `src/sim/modules/slk.lua` 与 YDWE 的 jass.slk 原理一致，只读取 LNI INI、不再运行时解析 SLK：
+  默认读取 `data/lni/Custom/` 的 `unit.ini` / `item.ini` / `ability.ini` / `buff.ini` /
+  `upgrade.ini` / `destructable.ini` / `doodad.ini` / `misc.ini`（836 单位、273 物品、799 技能、
+  245 buff、89 科技、247 可破坏物、469 doodad），也可通过 `lni_data_dir` 选用 `Melee`。
+  记录保留 LNI 原始小写字段与数组，并提供旧驼峰/`Cool1` 等访问别名。
   `jass.slk.unit` 同时支持 4CC 整数与 4 字符字符串键，未知 ID 返回宽松占位记录。
-- 加载时把单位数据写入 `ctx.unit_types`（`hp`、`name`、`attack_min/max`、`attack_cooldown`、
-  `attack_range`、`attack_type`、`armor_type`、`move_speed` 等），因此 `CreateUnit` 的
-  初始生命/名称/速度与 `sim.combat` 的属性都来自 SLK。
+- 加载时把单位数据写入 `ctx.unit_types`（`hp`、`name`、`internal_name`、`attack_min/max`、
+  `attack_cooldown`、`attack_range`、`attack_type`、`armor_type`、`move_speed` 等），
+  因此 `CreateUnit` 的初始生命/名称/速度与 `sim.combat` 的属性都来自 LNI 基础物编。
 - `src/sim/modules/lni_objects.lua`：`--map DIR` 时读取 w3x2lni LNI 模式工程的
-  `table/{unit,ability,item,buff,upgrade,destructable,doodad,misc}.ini`，在 1.27a 默认库
- 和 `--slk` 之上叠加。对象段按 `_parent` 解析修改/新建及继承链；技能等级数组展开为
+  `table/{unit,ability,item,buff,upgrade,destructable,doodad,misc}.ini`，在 data/lni 基础库
+  和 `--slk`（额外 INI 覆盖目录）之上叠加，地图数据优先级最高。对象段按 `_parent` 解析修改/新建及继承链；技能等级数组展开为
   `Cool1/Cool2...`；单位 `HP`、`dmgplus1` 等同步派生列（`realHP`、`min/max/avgdmg1`）
   后重新注册 `ctx.unit_types`。`--map` 接受项目根（含 `table/`）、`table` 目录本身或
   `project/map` 等可回找父级 `table/` 的子目录；找不到/解析失败记入 `ctx.errors` 与
@@ -99,6 +100,18 @@ run.lua
 - `jass.lni`：原生 `third_party/lni` C 解析器（vendored，带 `[root]`/重复 `[[...]]` 数组
   兼容补丁）；`ctx.lni_parser` 返回 Lua 表，配置中的 `[root]` 字段提升到结果根表，其他
   `[section]` 保持嵌套；DLL 不可用时用 `sim.modules.init` 的简化 fallback。
+- `src/sim/modules/globals.lua`：`jass.globals` 离线版。没有原生 JASS VM，改为读取工程中的
+  `war3map.j`（`--map`/脚本目录自动发现或 `--war3map-j`），解析 `globals ... endglobals`，
+  并内置轻量 JASS 子集解释器，按引擎顺序执行 `config` → `main` 的完整初始化调用链：
+  自定义函数/参数/返回值、局部变量、`if/elseif/else`、`loop/exitwhen`、数组、`set`/`call`、
+  `ExecuteFunc`、`function Func` 回调引用（触发器 JASS action/condition 也会桥接回调）。
+  涉及 `Player(0)`/`CreateUnit()`/`SetUnitState()` 等调用的初始化延迟到 `ctx:init_players`
+  之后执行，避免生成与正式玩家槽位不同的临时句柄；无 `main` 时回退 `InitGlobals`。
+  `ctx.globals_info` 记录入口、定义、执行的赋值/调用计数、错误和无法求值的警告。
+- `src/sim/natives/japi_compat_ext.lua` 与 `src/sim/modules/libxl_excel.lua`：真实
+  Lua-Frame/YDWE 地图仍在使用的宿主依赖补丁（`GetUnitTargs`、`SetStatbarShow`、
+  `SetTextTagFont`、`FixLocust` 等兼容字段，以及 `libxl.excel` 的 `excel_data.lua`
+  回退 searcher；工程自带 `libxl/excel.lua` 仍优先）。完整清单见 `docs/jass-dependencies.md`。
 - `src/sim/combat.lua`：伤害 = 骰子伤害 × 攻防类型倍率（`Misc.DamageBonus*`）×
   护甲减伤（`Misc.DefenseArmor` / 负护甲表）；`attack` 走真实 `UnitDamageTarget` 所以会派发
   `EVENT_UNIT_DAMAGED`、死亡事件；`duel` 用调度器按 `spd` 直线接近、`rangeN1` 判断射程、
@@ -119,7 +132,7 @@ run.lua
 
 ## 与真实引擎的边界
 
-- 无渲染/寻路/完整战斗引擎/物理/MPQ/网络；`data/slk/` 是 1.27a 默认数据，战斗模拟见上节。
+- 无渲染/寻路/完整战斗引擎/物理/MPQ/网络；`data/lni/` 是 INI 物编基础数据，战斗模拟见上节。
   将来新增的未实现注解函数仍会返回默认值并进入 stub 报告。
 - 句柄代理是 table（真实平台可能是 userdata/整数），`type()` 和序列化行为不同。
 - 虚拟时钟是离散事件驱动的，与游戏帧循环（0.03s 一帧）不完全一致；

@@ -21,6 +21,7 @@ local MODULES = {
     'sim.natives.bj',
     'sim.natives.japi_unit_ext',
     'sim.natives.japi_misc_ext',
+    'sim.natives.japi_compat_ext',
     'sim.natives.code_ext_a',
     'sim.natives.code_ext_b',
     'sim.natives.ai',

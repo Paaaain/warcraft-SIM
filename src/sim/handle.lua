@@ -97,6 +97,7 @@ function Handle:create(type_name, state, meta)
         seq = self.created_total,
         destroyed = false,
         collected = false,
+        refcount = 0, -- 显式引用计数（jass.debug.handle_ref / handle_unref），不影响泄漏判定
         ctx = ctx,
     }
     if self.trace_handles then
@@ -129,6 +130,44 @@ end
 function Handle:id_of(value)
     local rec = self:rec_of(value)
     return rec and rec.id or 0
+end
+
+--- 增加句柄的显式引用计数；返回新计数，无效句柄返回 nil。
+--- 该计数用于模拟 handle_ref 对底层句柄的保护，不改变生命周期登记；
+--- 因此仍需正常 Destroy 句柄，泄漏报告仍以是否销毁为准。
+function Handle:ref(value)
+    local rec = self:rec_of(value)
+    if not rec then return nil end
+    rec.refcount = (rec.refcount or 0) + 1
+    return rec.refcount
+end
+
+--- 减少句柄的显式引用计数；不会减到负数，返回新计数，无效句柄返回 nil。
+function Handle:unref(value)
+    local rec = self:rec_of(value)
+    if not rec then return nil end
+    local count = rec.refcount or 0
+    if count > 0 then
+        count = count - 1
+        rec.refcount = count
+    end
+    return count
+end
+
+--- 读取显式引用计数；无效句柄返回 nil。
+function Handle:ref_count(value)
+    local rec = self:rec_of(value)
+    return rec and (rec.refcount or 0) or nil
+end
+
+--- 当前已经分配过的最大句柄 ID（SIM 不回收、不复用 ID）。
+function Handle:max_id()
+    return self.next_id - 1
+end
+
+--- 当前未销毁的句柄数量。
+function Handle:alive_count()
+    return self.created_total - self.destroyed_total
 end
 
 function Handle:is_valid(value)

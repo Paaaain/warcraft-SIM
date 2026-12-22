@@ -1,7 +1,7 @@
 -- sim/combat.lua — SLK 驱动的简化战斗模拟
 --
 -- 定位：给触发器/伤害事件/泄漏检查提供一个“能真的打起来”的演示级战斗循环。
--- 规则用 data/slk 里的单位/武器/杂项数据：
+-- 规则用 data/lni 的 INI 物编（单位/武器/杂项）数据：
 --   * 伤害 = 骰子掷出的原始伤害 × 攻防类型克制倍率 × 护甲减伤；
 --   * 护甲减伤/克制矩阵读取 slk.misc.Misc.DefenseArmor 与 DamageBonus*；
 --   * `sim.combat.attack(unit, target)` 立即结算一次攻击（走真实 UnitDamageTarget，

@@ -825,7 +825,23 @@ function R.install(ctx, api)
     end)
 
     reg('SetUnitUserData', function(_, unit, data)
-        unit_st(unit, 'SetUnitUserData').user_data = H.integer(data, 'SetUnitUserData')
+        local st = unit_st(unit, 'SetUnitUserData')
+        -- JASS 的 integer 在真实 Lua 引擎 handle_level=0 下可以携带句柄值；部分
+        -- Lua-Frame/YDWE 地图会把单位句柄本身写进 user data。SIM 的句柄是 table 代理，
+        -- 因此这里接受数字与句柄代理（存其整数句柄 id），避免兼容地图报参数类型错误。
+        if type(data) == 'number' then
+            st.user_data = H.integer(data, 'SetUnitUserData')
+        elseif data == nil or data == 0 then
+            st.user_data = 0
+        else
+            local rec = ctx.handle:rec_of(data)
+            if rec then
+                st.user_data = rec.id
+            else
+                local n = tonumber(data)
+                st.user_data = n and (math.tointeger(n) or math.floor(n)) or 1
+            end
+        end
     end)
 
     reg('GetUnitCurrentOrder', function(_, unit)

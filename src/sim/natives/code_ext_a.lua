@@ -206,8 +206,11 @@ function R.install(ctx, api)
             local st = rec.state
             if st.alive ~= false and st.owner and ctx.handle:id_of(st.owner) == id then
                 local info = ctx:unit_type_info(st.type_id)
-                local name = tostring(info.name or ''):lower()
-                if KEY_STRUCTURE_NAMES[name] then n = n + 1 end
+                local display_name = tostring(info.name or ''):lower()
+                local internal_name = tostring(info.internal_name or ''):lower()
+                if KEY_STRUCTURE_NAMES[internal_name] or KEY_STRUCTURE_NAMES[display_name] then
+                    n = n + 1
+                end
             end
         end
         return n

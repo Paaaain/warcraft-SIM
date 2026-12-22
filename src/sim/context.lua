@@ -113,6 +113,7 @@ function Ctx:init_players(count)
         self.player_by_id[i] = state
         self.players[i] = self.handle:create('player', state)
     end
+    self.players_initialized = true
 end
 
 function Ctx:now()

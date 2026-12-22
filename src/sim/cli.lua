@@ -38,8 +38,10 @@ CLI.USAGE = [[
   --data DIR        数据目录（storm 读取/保存、日志），默认空
   --fixtures DIR    只读数据目录（storm.load 回退目录）
   --data-path DIR   storm.load 额外搜索目录（可重复）
-  --slk DIR         额外 SLK 数据目录（units/*.slk、misc.slk；覆盖 data/slk 同名记录）
-  --map DIR         w3x2lni LNI 模式地图/项目路径（读取 table/*.ini 物编，叠加到 SLK 之上）
+  --lni-data DIR    基础 LNI 数据目录（默认 data/lni/Custom；也可指向 data/lni 或 Melee 目录）
+  --slk DIR         额外 LNI 覆盖目录（unit.ini/item.ini/...；覆盖基础 LNI，低于地图物编）
+  --map DIR         地图/项目目录：读取 LNI table/*.ini 物编并叠加，地图数据最高优先
+  --war3map-j FILE  指定要读取 JASS 全局变量的 war3map.j（默认从 --map/脚本目录自动查找）
   --players N       在线玩家数量（默认 4）
   --seed N          随机种子（省略时使用当前时间）
   --name NAME       地图名（MAPNAME，默认 SimMap）
@@ -172,8 +174,12 @@ function CLI.parse(argv)
             if v then opts.data_paths[#opts.data_paths + 1] = v end
         elseif a == '--slk' then
             opts.slk_dir = next_arg() or ''
+        elseif a == '--lni-data' or a == '--lni-base' then
+            opts.lni_data_dir = next_arg() or ''
         elseif a == '--map' or a == '--map-path' or a == '--lni-map' then
             opts.map_dir = next_arg() or ''
+        elseif a == '--war3map-j' or a == '--globals-file' then
+            opts.war3map_j = next_arg() or ''
         elseif a == '--players' then
             opts.players = parse_number(next_arg(), '--players', errs)
         elseif a == '--seed' then

@@ -26,8 +26,9 @@ local function define(h)
         h.eq(#si.lni.errors, 0)
         h.eq(si.lni.groups.unit.created, 3, 'h001 / h002 / H005 为新对象')
         h.eq(si.lni.groups.unit.modified, 2, 'hfoo / ogru 为修改已有对象')
-        h.eq(si.counts.units, 840, '837 个默认单位 + 3 个新单位')
-        h.eq(#si.files, 20, '12 个基本库文件 + 8 个 LNI table 文件')
+        h.eq(si.counts.units, 839, '836 个基础 LNI 单位 + 3 个新单位')
+        h.eq(#si.files, 16, '8 个基础 LNI 文件 + 8 个地图 LNI table 文件')
+        for i = 1, #si.files do h.match(si.files[i], '%.ini$', '只读 INI 数据') end
 
         -- 已有对象：HP 同步 realHP；dmgplus1 变化后重算 min/max/avg；LNI Name 成为显示名
         local hfoo = rt.ctx:unit_type_info(fourcc('hfoo'))
@@ -87,10 +88,10 @@ local function define(h)
         local slk = rt.ctx.slk
         h.eq(si.lni.table_dir, FIX .. '/table', '--map 可直接指向 table 目录')
         h.eq(#si.lni.errors, 0)
-        h.eq(si.counts.units, 840)
+        h.eq(si.counts.units, 839)
         h.eq(si.counts.ability, 800)
         h.eq(si.counts.item, 274)
-        h.eq(si.counts.buff, 238)
+        h.eq(si.counts.buff, 246)
         h.eq(si.counts.upgrade, 90)
         h.eq(si.counts.destructable, 248)
         h.eq(si.counts.doodad, 470)
@@ -113,15 +114,15 @@ local function define(h)
         h.eq(a001.name, '测试圣光')
         h.eq(a001.alias, 'A001')
         h.eq(a001.code, 'AHhb', '新技能保留父技能的 code')
-        h.eq(a001.comments, 'Paladin - Holy Light')
         h.eq(a001.levels, 2)
         h.near(a001.Cool1, 2.5)
         h.near(a001.Cool2, 3.5)
         h.near(a001.DataA1, 100)
         h.near(a001.DataA2, 200)
-        h.eq(a001.ubertip, '一级说明')
-        h.eq(type(a001.ubertip_levels), 'table')
-        h.eq(a001.ubertip_levels[2], '二级说明')
+        -- 基础 LNI 的 Ubertip 本来就是等级数组；直接覆盖后仍保持数组形态。
+        h.eq(type(a001.ubertip), 'table')
+        h.eq(a001.ubertip[1], '一级说明')
+        h.eq(a001.ubertip[2], '二级说明')
 
         -- 物品
         h.eq(slk.item[fourcc('phea')].goldcost, 999)
@@ -154,34 +155,30 @@ local function define(h)
         h.eq(q001.doodID, 'Q001')
     end)
 
-    h.test('LNI物编: --map 指向 map 子目录可回找 table；--slk 在 LNI 之前叠加', function()
+    h.test('LNI物编: --map 指向 map 子目录可回找 table；--slk 读取 INI 且在 LNI 之前叠加', function()
         local dir = SIM_ROOT .. '/tests/tmp/lni_slk_override'
-        local path = h.write_tmp('lni_slk_override/units/unitbalance.slk', [==[
-ID;PWXL;N;E
-B;X4;Y2;D0
-C;X1;Y1;K"unitBalanceID"
-C;X2;K"HP"
-C;X3;K"realHP"
-C;X4;K"level"
-C;X1;Y2;K"hfoo"
-C;X2;K4321
-C;X3;K4321
-C;X4;K8
+        local path = h.write_tmp('lni_slk_override/unit.ini', [==[
+[hfoo]
+_parent = "hfoo"
+HP = 4321
+level = 8
 ]==])
         local rt = h.runtime({ slk_dir = dir, map_dir = FIX .. '/map' })
         local si = rt.ctx.slk_info
         h.eq(si.lni.table_dir, FIX .. '/table', '应能由 map 子目录回找父级 table')
         h.eq(#si.lni.errors, 0)
+        h.eq(#si.slk_override.errors, 0)
         local info = rt.ctx:unit_type_info(fourcc('hfoo'))
         h.eq(info.hp, 1234, 'LNI 的 HP 覆盖应晚于 --slk')
         h.eq(info.level, 8, 'LNI 未覆盖的 level 仍来自 --slk')
         h.eq(info.name, '测试步兵', 'LNI 的 Name 生效')
-        h.eq(si.dirs[2], dir)
-        h.eq(#si.files, 21, '12 基本库 + 1 --slk 文件 + 8 LNI 文件')
+        h.eq(si.dirs[2], dir:gsub('^%./', ''))
+        h.eq(#si.files, 17, '8 基础 INI + 1 --slk INI + 8 地图 LNI 文件')
+        for i = 1, #si.files do h.match(si.files[i], '%.ini$') end
         os.remove(path)
     end)
 
-    h.test('LNI物编: 找不到 table/*.ini 时记录加载错误，基础 1.27a 数据仍可用', function()
+    h.test('LNI物编: 找不到 table/*.ini 时记录加载错误，基础 LNI 数据仍可用', function()
         local rt = h.runtime({ map_dir = SIM_ROOT .. '/tests/fixtures/no_such_lni_map' })
         local si = rt.ctx.slk_info
         h.truthy(si.lni)
@@ -190,8 +187,8 @@ C;X4;K8
         local errs = rt.ctx.errors.list
         h.eq(#errs, 1)
         h.truthy(string.find(tostring(errs[1].message), 'table/*.ini', 1, true))
-        h.eq(si.counts.units, 837)
-        h.eq(rt.ctx:unit_type_info(fourcc('hfoo')).name, 'footman')
+        h.eq(si.counts.units, 836)
+        h.eq(rt.ctx:unit_type_info(fourcc('hfoo')).name, '步兵')
         h.eq(rt.ctx:unit_type_info(fourcc('hfoo')).hp, 420)
     end)
 end

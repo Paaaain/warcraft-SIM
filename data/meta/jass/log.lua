@@ -9,9 +9,10 @@
 ---| 'fatal' -- @ 6 输出 `fatal` 及以上的日志
 
 ---@class jass.log
----@field path  string    -- @ default: nil , 如果定义了则启动日志系统,并将日志保存到指定文件
+---@field path  string?   -- @ default: nil , 如果定义了则启动日志系统,并将日志保存到指定文件；赋 nil 关闭
 local log = {}
 
+--- 过滤级别；赋值未知字符串会被忽略。达到级别的日志函数返回完整格式化行（含时间戳）。
 ---@type log.level
 log.level = 'trace'
 

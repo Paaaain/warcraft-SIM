@@ -120,6 +120,7 @@ function Errors:capture(kind, message, opts)
         existing.count = existing.count + 1
         existing.last_time = now
         self.total = self.total + 1
+        require('sim.modules.runtime').notify(self.ctx, existing)
         return existing
     end
 
@@ -142,6 +143,7 @@ function Errors:capture(kind, message, opts)
     self.total = self.total + 1
     self.list[#self.list + 1] = rec
     self.dedupe[key] = rec
+    require('sim.modules.runtime').notify(self.ctx, rec)
 
     if self.unique >= self.max and not self.truncated then
         self.truncated = true

@@ -109,7 +109,7 @@
 
 ---@class message.orderhook
 ---@field [1] 'order_immediate'|'order_point'|'order_target'|'order_smart'|'order_discard'
----@field [integer] integer
+---@field [integer] integer|number|handle
 
 ---@class message.info
 ---@field title string
@@ -117,17 +117,18 @@
 
 ---@class jass.message
 ---@field keyboard           message.keyboard
----@field order_enable_debug boolean
----@field hook               fun(msg:message.hook):boolean
----@field order_hook         fun(msg:message.orderhook):boolean
+---@field order_enable_debug boolean -- 默认 false；开启后把本地命令记录到日志
+---@field hook               fun(msg:message.hook):boolean? -- 异步输入回调；返回 nil/false 屏蔽，可改写事件字段
+---@field order_hook         fun(msg:message.orderhook):boolean? -- 本地命令回调；返回 nil/false 屏蔽，可改写数组字段
 local message = {}
 
---- 获取鼠标在屏幕上的坐标
+--- 获取鼠标所指的世界坐标（会与 ctx.japi.input 的鼠标/地形坐标同步）
 ---@return number x
 ---@return number y
 function message.mouse() end
 
 --- 屏幕坐标转换为世界坐标
+--- 屏幕坐标采用归一化范围：x 从左到右 0~0.8，y 从上到下 0~0.6
 ---@param x number
 ---@param y number
 ---@return number world_x
@@ -135,6 +136,7 @@ function message.mouse() end
 function message.screen_to_world(x, y) end
 
 --- 世界坐标转换为屏幕坐标
+--- 返回归一化屏幕 x/y 以及近大远小的缩放值（z 轴向上时屏幕上移、缩放变大）
 ---@param x number
 ---@param y number
 ---@param z number
@@ -156,43 +158,46 @@ function message.button(x, y) end
 ---@return integer state
 function message.common_selector() end
 
---- 获取当前选中单位
----@return unit
+--- 获取本地玩家当前选中单位（优先 japi 本地选择状态）
+---@return unit?
 function message.selection() end
 
---- 获取窗口信息
+--- 获取窗口信息（按存活 frame 推导；宿主可用 sim.message:set_window_infos 注入）
 ---@return message.info[]
 function message.load_window_infos() end
 
---- 获取物体`overhead`附着点 z 坐标的偏移值
+--- 获取单位头顶附着点高度（显式/物编高度或模型估算 + 当前飞行高度）
 ---@param handle handle
 ---@return       number overhead
 function message.unit_overhead(handle) end
 
---- 本地无目标命令
+--- 本地无目标命令；无选中单位、被 order_hook 屏蔽或单位拒绝时返回 false
 ---@param order integer
 ---@param state integer
 ---@param flags integer
+---@return boolean
 function message.order_immediate(order, state, flags) end
 
---- 本地点目标命令
+--- 本地点目标命令；无选中单位、被 order_hook 屏蔽或单位拒绝时返回 false
 ---@param order integer
 ---@param state integer
 ---@param x     number
 ---@param y     number
 ---@param flags integer
+---@return boolean
 function message.order_point(order, state, x, y, flags) end
 
---- 本地物体目标命令
+--- 本地物体目标命令；widget 为 nil/0 时视为地面目标命令
 ---@param order  integer
 ---@param state  integer
 ---@param x      number
 ---@param y      number
 ---@param widget handle
 ---@param flags  integer
+---@return boolean
 function message.order_target(order, state, x, y, widget, flags) end
 
---- 获取地图内文件内容
+--- 获取地图内文件内容（通过 jass.storm.load 读取）
 ---@param path string
 ---@return     string content
 function message.origin_load(path) end

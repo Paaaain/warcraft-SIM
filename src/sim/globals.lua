@@ -159,6 +159,18 @@ function G.install(ctx, api)
     set_global('register_japi', function(definition)
         return api:register_japi(definition)
     end)
+    ctx.post_messages = ctx.post_messages or {}
+    set_global('post_message', function(url, body)
+        local record = {
+            url = tostring(url or ''),
+            body = tostring(body or ''),
+            time = ctx.sched and ctx.sched.now or 0,
+        }
+        ctx.post_messages[#ctx.post_messages + 1] = record
+        -- 离线环境不发送真实 HTTP；保留 basic 库的 post_message 调用契约与可检查状态。
+        ctx:log('debug', ('[post_message] %s (%d bytes)'):format(record.url, #record.body))
+        return true
+    end)
 
     ---------------------------------------------------------------------
     -- 模块表
@@ -171,6 +183,15 @@ function G.install(ctx, api)
         modules[mod_name] = instance
         package.preload[mod_name] = function() return instance end
         package.loaded[mod_name] = instance
+    end
+    -- libxl.excel 的离线回退 searcher：放在 Lua 文件 searcher 之后，工程自带模块优先。
+    local libxl_excel = require 'sim.modules.libxl_excel'
+    local host_searcher = libxl_excel.make_searcher()
+    table.insert(package.searchers, 3, host_searcher)
+    ctx.host_searchers = ctx.host_searchers or {}
+    ctx.host_searchers[#ctx.host_searchers + 1] = host_searcher
+    if ctx.gchash then
+        require('sim.gchash').install(ctx.gchash, set_global)
     end
 
     for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.ai', 'jass.japi' } do
@@ -243,6 +264,17 @@ end
 --- 还原全局环境
 function G.uninstall(ctx)
     if not ctx then return end
+    if ctx.host_searchers then
+        for i = #package.searchers, 1, -1 do
+            for _, searcher in ipairs(ctx.host_searchers) do
+                if package.searchers[i] == searcher then
+                    table.remove(package.searchers, i)
+                    break
+                end
+            end
+        end
+        ctx.host_searchers = nil
+    end
     for name, value in pairs(ctx.saved_globals or {}) do
         rawset(_G, name, value)
     end
@@ -254,7 +286,7 @@ function G.uninstall(ctx)
         'jass.lni', 'jass.slk', 'jass.runtime', 'jass.debug', 'jass.console',
         'jass.message', 'jass.selector', 'jass.globals', 'jass.bignum', 'jass.hook',
         'jass.dzapi', 'jass', 'ffi', 'libxl', 'yasio', 'network', 'lpeglabel',
-        'debugger', 'snapshot', 'sim',
+        'debugger', 'snapshot', 'libxl.excel', 'sim',
     }
     for _, name in ipairs(names) do
         package.loaded[name] = nil

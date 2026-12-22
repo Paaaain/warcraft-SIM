@@ -49,6 +49,13 @@ local TEST_FILES = {
     'test_japi_unit_ext',
     'test_japi_misc_ext',
     'test_frame_handle',
+    'test_gchash',
+    'test_debug',
+    'test_message',
+    'test_host_modules',
+    'test_lni_base',
+    'test_globals',
+    'test_host_dependencies',
 }
 
 local filter = arg and arg[1] or nil

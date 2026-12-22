@@ -392,9 +392,12 @@ function R.install(ctx, api)
         local slk = ctx.slk
         if slk and type(slk.unit) == 'table' then
             for id, rec in pairs(slk.unit) do
-                if type(rec) == 'table' and not rec.__auto and type(rec.name) == 'string'
-                    and rec.name:lower() == 'marketplace' then
-                    return math.tointeger(id) or id
+                if type(rec) == 'table' and not rec.__auto then
+                    local internal_name = tostring(rec._name or ''):lower()
+                    local display_name = tostring(rec.name or ''):lower()
+                    if internal_name == 'marketplace' or display_name == 'marketplace' then
+                        return math.tointeger(id) or id
+                    end
                 end
             end
         end

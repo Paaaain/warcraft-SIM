@@ -32,7 +32,7 @@ run.cmd examples\errors.lua --time 1 --verbose
 :: 5) 看“未实现 native 的自动占位对象”
 run.cmd examples\auto_objects.lua --time 0
 
-:: 6) 看 SLK 驱动的自动战斗（--verbose 显示武器/护甲属性与战报）
+:: 6) 看 LNI 物编驱动的自动战斗（--verbose 显示武器/护甲属性与战报）
 run.cmd examples\battle.lua --time 60 --verbose
 
 :: 7) 运行自己的地图脚本（例如用 w3x2lni 构建出来的地图 Lua）
@@ -58,11 +58,21 @@ test.cmd
 run.cmd F:\MyMap\build\scripts\war3map.lua --path F:\MyMap\build\scripts --time 30 --sample 2
 ```
 
-### w3x2lni LNI 模式工程（读取 `table/*.ini` 物编）
+### 地图物编：基础 `data/lni` 与地图 `table/*.ini`（地图优先）
+
+`jass.slk` 与 YDWE 原理一致：**基础对象表全部从 `data/lni/Custom/*.ini` 读取，不读取或写入任何 `*.slk` 文件**。`unit.ini`、`item.ini`、`ability.ini`、`buff.ini`、`upgrade.ini`、`destructable.ini`、`doodad.ini` 与 `misc.ini` 均按 LNI INI 解析，运行时不再带原生 SLK 解析器。基础记录保留 data/lni 的原始小写字段和数组（如 `cool[1]`、`dataa[2]`、本地化 `name`、内部 `_name`），并保留旧字段名兼容读取（`HP`→`hp`、`Cool1`→`cool[1]`、`misc.Misc.DefenseArmor`→`misc.Misc.defensearmor`）。
+
+**覆盖优先级（低→高）**：`data/lni/Custom` 基础 INI → `--slk DIR`（额外 LNI 覆盖目录，文件布局同 `data/lni/Custom`）→ `--map DIR` 的地图 `table/*.ini`。地图物编始终采用最高优先级，只覆盖它实际提供的字段，其余继承基础或低优先级数据。`lni_data_dir` 配置可改为 `data/lni/Melee`（或指向 `data/lni` 根目录，此时默认选择 `Custom`）。
+
+加载信息：`ctx.slk_info.base_dir`、`dirs`、`files`（全部为实际读取的 `.ini`）、`backend = "lni"`、`lni`（地图覆盖信息）与 `slk_override`（额外覆盖信息）。地图新对象继承与单位战斗属性重算逻辑保持不变。
+
+同一工程中的 `war3map.j` 也会被 `jass.globals` 自动发现并解释（`map/war3map.j` 或工程根下的 `war3map.j`）：读取 `globals ... endglobals` 声明，并从真实入口 `main` 开始执行初始化（按引擎顺序先调用 `config`）。也可用 `--war3map-j FILE` 显式指定文件。
+
+#### w3x2lni LNI 模式工程（读取 `table/*.ini` 物编）
 
 w3x2lni 的 LNI 模式把地图自定义物编写成只含差异的 `table/unit.ini`、`ability.ini`、
 `item.ini`、`buff.ini`、`upgrade.ini`、`destructable.ini`、`doodad.ini`、`misc.ini`。
-测试这类工程时用 `--map` 提供地图/项目路径，模拟器会把 `table/*.ini` 叠加到 1.27a SLK 基本库
+测试这类工程时用 `--map` 提供地图/项目路径，模拟器会把 `table/*.ini` 叠加到 data/lni 的 INI 基本库
 （在 `--slk` 之后），并处理 `_parent` 继承、新对象 ID、数值与名称覆盖：
 
 ```bat
@@ -77,7 +87,7 @@ run.cmd F:\MyMap\project\scripts\main.lua --map F:\MyMap\project --time 30 --stu
   （`Cool`/`DataA`/`targs` 等）展开为 `Cool1/Cool2...`；
 - LNI 配置兼容旧版 w3x2lni/YDWE 语义：`[root]` 字段提升到结果根表（`[.root]` 仍是普通嵌套节），
   重复的 `[[.args]]` / `[[...]]` 头追加为数组元素，其他 `[section]` 保持嵌套；
-- 找不到 `table/*.ini` 或解析/继承失败会记录为加载错误（退出码 1），基础数据仍可读；
+- 找不到 `table/*.ini` 或 LNI 解析/继承失败会记录加载错误（退出码 1），基础数据仍可读；
 - 加载信息在 `sim.ctx.slk_info.lni`（`table_dir`、`files`、`groups`、`errors`）。
 
 `--map-path` 与 `--lni-map` 是 `--map` 的别名。
@@ -99,9 +109,9 @@ run.cmd "E:\Warcraft III\Projects\Lua-Frame\source\client\main.lua" --time 1 --s
 如果框架日志里出现“未知颜色/找不到 ini.cfg”之类警告，属于缺少地图 MPQ 数据，可以用 `--data DIR`
 把导出的地图文件（如 `table\ini.cfg`、`*.lni`）放进去，`jass.storm.load` 会从该目录读取。
 
-> 注意：本地没有 MPQ 读取；`data/slk/` 已内置 Warcraft III 1.27a 默认 SLK 基本库（837 个单位及
-> 物品/技能/杂项等，见 [data/slk/README.md](data/slk/README.md)），地图自定义物编可用 `--slk DIR`
-> 或 w3x2lni LNI 模式的 `--map DIR`（读 `table/*.ini`）叠加覆盖。地形/W3E 等仍未实现，缺失的 API
+> 注意：本地没有 MPQ 读取；`data/lni/Custom/` 已包含 Warcraft III 的 LNI 基础物编（836 个单位及
+> 物品/技能/杂项等，见 [data/lni/README.md](data/lni/README.md)），地图自定义物编可用 `--map DIR`
+>（读 LNI `table/*.ini`）叠加覆盖，`--slk DIR` 也可追加 INI 覆盖目录。地形/W3E 等仍未实现，缺失的 API
 > 返回默认值并计入 stub 报告，而不是让脚本崩溃。
 
 ---
@@ -154,8 +164,10 @@ run.cmd <脚本.lua> [选项] [-- 脚本参数...]
 | `--data DIR`      | 数据目录（`jass.storm.load/save`、日志）                               |
 | `--fixtures DIR`  | 只读数据目录（storm.load 找不到时回退）                                |
 | `--data-path DIR` | storm.load 额外搜索目录（可重复）                                      |
-| `--slk DIR`       | 额外 SLK 数据目录（`units/*.slk`、`misc.slk`；覆盖 `data/slk` 同名记录） |
-| `--map DIR`       | w3x2lni LNI 模式地图路径（读取 `table/*.ini` 物编；叠加在 `--slk` 之后；别名 `--map-path` / `--lni-map`） |
+| `--lni-data DIR`  | 基础 LNI 物编目录（默认 `data/lni/Custom`；可指向 `data/lni` 或 `Melee`） |
+| `--slk DIR`       | 额外 LNI 覆盖目录（`unit.ini` 等；覆盖 data/lni 基础记录，低于地图物编） |
+| `--map DIR`       | 地图/项目路径（读取 `table/*.ini` 物编；叠加在 `--slk` 之后，最高优先级；别名 `--map-path` / `--lni-map`） |
+| `--war3map-j FILE` | 指定 `jass.globals` 读取的 `war3map.j`（默认从 `--map`/脚本/`--path` 目录自动查找） |
 | `--players N`     | 在线用户数（默认 4；其余非中立槽位为电脑，12..15 为中立玩家）          |
 | `--seed N`        | 随机种子（默认当前时间）                                               |
 | `--name NAME`     | `MAPNAME`（默认 SimMap）                                               |
@@ -204,6 +216,60 @@ run.cmd <脚本.lua> [选项] [-- 脚本参数...]
   需要严格模式（未实现 API 也算问题）时加 `--count-synthetic`。
 - **采样趋势**：`--sample 1` 观察瞬时句柄总数是否持续增长，适合“后台循环里每秒都在漏”的场景。
 - **Lua 堆**：前后两次 `collectgarbage` 后的内存变化，大量 table/字符串泄漏表现为持续增长。
+
+### `jass.debug.gchash` 与固定遍历顺序
+
+`require 'jass.debug'.gchash(tbl, hash)` 可以为 table 绑定一个整数哈希，避免 `pairs` 的顺序因对象地址不同而变化：
+
+```lua
+local dbg = require 'jass.debug'
+local entries = {}
+for i = 1, 10 do
+    local key = { id = i }
+    dbg.gchash(key, i) -- 按稳定哈希排序 table 键
+    entries[key] = i
+end
+for key in pairs(entries) do
+    print(key.id) -- 每次都按 key 的 gchash 升序输出
+end
+```
+
+- 标记表作为**其他表的键**时，外层表的 `pairs`/`next` 按标记表的 gchash 升序排列；相同哈希按首次绑定次序排列。
+- 标记表**自身**的 `pairs`/`next` 也会固定（数值、字符串、布尔等键有稳定的类型/字典序），无需为了稳定顺序再包一层排序。
+- 未标记且不含标记 table 键的普通表仍直接使用原始 `pairs`/`next`；table 的 `__pairs` 元方法优先于本机制。
+- gchash 按无符号 32 位整数处理，负数会规范化；重复调用会更新哈希。它是本地 SIM 的纯 Lua 迭代包装，不改变表的底层布局，C 库内部的 `lua_next` 也不在包装范围内。
+
+### `jass.debug` 的句柄调试接口
+
+- `h2i(handle)` / `i2h(id)`：在 `runtime.handle_level ~= 0` 时完成句柄代理与整数 ID 的往返；未知 ID 返回 `nil`，无效句柄转整数返回 `0`。SIM 的句柄代理本身仍是 table，但在 level 0 下 `h2i` / `i2h` 也兼容原始整数。
+- `handle_ref(handle)` / `handle_unref(handle)`：手动增减句柄的显式引用计数，适用于 `runtime.handle_level == 0` 的脚本；计数保存在句柄记录的 `rec.refcount`（可用 `ctx.handle:ref_count(handle)` 查询），独立于句柄存活数量，不阻止 `Destroy*`，也不会影响泄漏判定。计数不会低于 0，无效句柄会被安全忽略。
+- `handlemax()`：当前已分配的最大句柄 ID，销毁不会回退该值。
+- `handlecount()`：当前未销毁的句柄总数，包括玩家等预置句柄。
+
+### `jass.message` 本地输入与命令模拟
+
+`jass.message` 现在维护真实的本地输入状态，而不是返回固定 0：
+
+- `keyboard` 完整加载键码表（字母、数字 `['0']`..`['9']`、功能键、方向键等）；`button(x,y)` 读取命令按钮的技能/命令/flag，`common_selector()` 读取当前目标指示器。
+- `mouse()` / `screen_to_world()` / `world_to_screen()` 使用相机目标位置、距离、视野角与旋转角做可逆的本地投影。归一化屏幕 x 为 0~0.8、y 自上而下 0~0.6；`world_to_screen` 还返回第三个缩放值。鼠标位置与 `ctx.japi.input` 的 `mouse_x/mouse_y`、`terrain_x/terrain_y` 双向同步。
+- `selection()` 读取 `SelectUnit` / `ClearSelection` 标记或 japi 本地选择状态；`unit_overhead(unit)` 由显式/物编高度或模型缩放估算，并叠加当前飞行高度。
+- `message.hook(msg)` 接收 key_down/key_up、mouse_down/mouse_up、mouse_ability/mouse_item、select_unit 事件；返回 nil/false 屏蔽，可改写 `code`、`state` 等字段。用 `sim.message:dispatch_hook{ type='key_down', code=65 }` 注入异步事件；被屏蔽的按键不会更新 japi 输入状态。
+- `order_immediate` / `order_point` / `order_target` 发布本地命令：没有选中单位、`order_hook` 返回 nil/false 或单位拒绝时返回 false；hook 可修改命令数组（如 `info[2]`）再放行。成功命令同步到选中单位并由 `common_selector()` 读回；`message.order_enable_debug = true` 后日志记录每次命令及放行/屏蔽原因。
+- `load_window_infos()` 默认按存活 frame 的标题和控件类型生成窗口信息，也可用 `sim.message:set_window_infos({...})` 注入；`origin_load(path)` 经 `jass.storm.load` 读取文件。
+
+宿主/测试驱动输入使用 `sim.message`（即 `ctx.message_state`，避免与 `ctx:message()` 游戏消息方法重名）：`set_mouse(x,y)`、`set_mouse_pixel(x,y)`、`set_button(...)`、`set_common_selector(...)`、`set_unit_overhead(...)`、`dispatch_hook(event)`。事件和已尝试命令分别记录在 `sim.message.events` / `sim.message.history` 中。
+
+### 其他 `jass` 宿主模块
+
+- **`jass.log`**：按 `trace < debug < info < warn < error < fatal` 过滤；`log.level` 可读写（无效值保持原级别），达到级别的调用返回带时间戳和级别的完整日志行并写入 `ctx.logs`。设置 `log.path` 后同步追加到文件（自动创建父目录），`log.close()` 停止文件输出；`set_level` 也可用。
+- **`jass.console`**：`enable` 默认 `false`；`write(...)` 写入 `ctx.output`。`read(callback)` 改为异步轮询语义：没有输入时不调用回调，有输入时每次消费一条并返回 `true`。用 `sim.console:push_input('文本')`（也支持 `console.push_input`）注入控制台输入；回调异常记入模拟器错误。
+- **`jass.bignum`**：纯 Lua 无符号任意精度整数。`new(binary)` 接受小端序二进制并规范化去掉高位零，`tostring(value)` / `#value` 返回最少的小端字节，`hex(bin)/bin(hex)` 完成大端十六进制与小端二进制的互换；`value:powmod(exponent, modulus)` 使用 Knuth 长除法实现真正的模幂（支持 RSA 规模），原值不变。`sha1(data)` 返回标准 20 字节摘要（已修复旧实现重复累加与多块状态处理）。
+- **`jass.hook`**：给 `hook.<函数名>` 赋函数即安装钩子，回调最后一个参数是原函数，可返回原调用结果或直接拦截；钩子同时作用于 `jass.common` / `jass.code` 模块表、同名全局函数和 `jass` 汇总表，重复赋值更新回调，赋 `nil` 或其他非函数值恢复原函数。对不存在的 native 名赋值会被忽略。
+- **`jass.runtime`**：`handle_level`（0~2，非法赋值忽略）、`console`、`sleep`、`catch_crash`、`debugger`、`error_handle` 均通过属性校验/同步；`console` 与 `jass.console.enable` 双向一致，`version` / `can_sleep` 只读。`error_handle` 已接入错误收集器：每次错误捕获（包括重复错误）都收到格式化消息，回调自身抛错只记录日志不会递归；默认回调写入 `ctx.logs`。`perftrace()` 返回调用/事件/条件/动作计数摘要。SIM 的等待始终由调度器安全模拟，`runtime.sleep` 只反映在 `can_sleep`（当前是否在可等待回调线程中）。
+- **`jass.globals`**：从 `war3map.j` 解析 JASS 全局变量并暴露为可读写的 Lua 表（`g.udg_x`）。支持 `globals ... endglobals` 中的标量、`constant`（只读）、数组（0..8191，默认值遵循 JASS：integer/real=0、boolean=false、string=""、句柄=null）与常见字面量/算术/`$hex` 初始化。内置 JASS 子集解释器从 `config` → `main` 执行完整初始化调用链：支持自定义函数与参数/返回值、局部变量、`if/elseif/else`、`loop/exitwhen`、`set`、`call`、数组、`ExecuteFunc` 以及 `function Func` 回调引用；`InitCustomTriggers` 注册的 JASS action/condition 在后续触发时仍可回调执行。常见 `CreateUnit()`、`CreateGroup()`、`CreateTrigger()`、`SetUnitState()`、`SetPlayerState()`、`InitHashtable()` 等 `jass.common`/`jass.japi` 调用会实际执行；未知 native/函数或解析/执行失败保留默认值并记入 `ctx.globals_info.warnings`，不算加载错误。没有 `main` 时退回到 `InitGlobals`。`null` 句柄读作 `nil`；也可把函数赋给 `code` 变量。
+  声明初值与初始化调用会延迟到玩家槽位初始化完成后执行，确保 `Player(0)` 与 `CreateUnit()` 拿到的是正式玩家/单位句柄；这些初始化期间创建的句柄在泄漏基线之前，不算泄漏。文件自动发现顺序：显式 `war3map_j`/`globals_file` → `--map`（工程根、`map/` 子目录或直接 `.j`）→ 脚本/`--path`/`--data`/`--fixtures` 目录 → 当前目录；没有 `war3map.j` 时为空表。解析失败会记入 `ctx.errors`，`ctx.globals_info` 提供 `loaded/source/finalized/definitions/entries/main_found/config_found/functions/assignments/calls/vm_steps/errors/warnings`。
+
+`jass.storm`、`jass.selector` 等保留原有可用状态层；本轮已补 `jass.japi` 兼容字段、`jass.message` 列表扩展、`register_japi` 自动转发、`SetUnitUserData` 句柄兼容、`post_message`、`libxl.excel` 的 `excel_data.lua` 回退、`network`/`debugger`/`snapshot` 接口；`yasio` 的真实网络、真实 HTTP/调试器/二进制 xlsx 解析仍是安全占位边界。完整依赖清单与剩余边界见 [docs/jass-dependencies.md](docs/jass-dependencies.md)。
 
 脚本内也可以做局段检查：
 
@@ -312,11 +378,11 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - **单位组/玩家组/点/矩形/区域**：枚举、过滤回调（`GetFilterUnit`/`GetEnumUnit`/`GetFilterPlayer`）、`ForGroup`/`ForForce`；
 - **玩家**：名称、颜色、队伍、联盟、资源、科技、单位数量、聊天、选择、观察者、税率、单位所有者转移、RemovePlayer；
 - **世界/环境**：地形/通行/枯化、地形变形、战争迷雾状态、雾效、水体、天空/昼夜模型、doodad 动画、镜头噪声、音量组、商店库存、Preload、随机物编选择；
-- **SLK 数据/战斗模拟**：`jass.slk` 解析 `data/slk` 内置的 Warcraft III 1.27a 默认 SLK 基本库（837 单位 + 物品/技能/buff/科技/可破坏物/doodad/misc，`--slk` 可叠加覆盖）；`CreateUnit` 自动读取 SLK 的 HP/名称/速度/攻击属性；`sim.combat` 提供基于 SLK 护甲、攻防类型、骰子伤害、攻速与射程的自动对战；
+- **物编数据/战斗模拟**：`jass.slk` 读取 `data/lni/Custom` 的 INI 基础物编（836 单位 + 物品/技能/buff/科技/可破坏物/doodad/misc），地图 `table/*.ini` 最高优先级覆盖；`CreateUnit` 自动读取物编的 HP/名称/速度/攻击属性；`sim.combat` 提供基于物编护甲、攻防类型、骰子伤害、攻速与射程的自动对战；
 - **UI/表现**：对话框、任务、排行榜、多面板、飘字、特效、音效、图片、闪电、天气、计时器窗口；
 - **地图/战役**：地图名/说明/标志、战役/任务/按钮、开始位置与优先级、DefeatCondition、版本/难度、作弊、AI 启动/暂停/命令状态记录；
 - **平台接口**：`jass.japi` 全部 1159 个接口（Frame 系列、鼠标/键盘、md5、Dz 单位/技能/特效扩展等；UI/内存编辑类为状态建模或安全默认）；`frame` 已作为 `handle` 子类加入类型表，`Frame*/DzFrame*` 的帧句柄参数/返回值元数据使用 `frame`（索引、颜色、flag 等仍为 integer）；
-- **宿主模块**：`jass.log`、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（原生 `bin/lni.dll`，actboy168/lni 解析器 + `[root]`/经典重复数组兼容补丁）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.selector` 等；
+- **宿主模块**：`jass.log`（级别过滤/文件日志）、`jass.console`（输出/输入队列）、`jass.runtime`、`jass.storm`（本地文件）、`jass.lni`（原生 `bin/lni.dll`，actboy168/lni 解析器 + `[root]`/经典重复数组兼容补丁）、`ffi`（模拟 cdata + Win32 编码转换）、`lpeglabel`（纯 Lua LPeg 子集）、`jass.debug`、`jass.message`（输入钩子、坐标投影与本地命令）、`jass.bignum`（任意精度模幂/SHA-1）、`jass.hook`（拦截模块与全局函数）、`jass.selector`、`jass.globals`（解析 `war3map.j` 的 JASS 全局变量）等；
 - **Blizzard.j（jass.code）**：全部 925 个包装函数（`BJDebugMsg`、`PolledWait`、Melee 初始化、排行榜/多面板/对话框/库存/镜头/声音包装等；多数转发 `jass.common` 或维护 `bj_` 全局，复杂 UI/电影等用合理简化）；
 - **AI 脚本（jass.ai）**：全部 243 个 `common.ai` 函数（`ctx.ai` 状态建模：AI 启动/暂停、攻击波、建造顺序、船长、资源查询、显示文本等；不是真实战术 AI）。
 
@@ -328,9 +394,9 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 ### 已知限制（与真实魔兽的差异）
 
 - 句柄是 Lua **table 代理**（真实平台可能是 userdata/整数）：`type(handle)` 是 `table`，`tostring` 类似 `location:0x100018`；`GetHandleId` 返回模拟 id。
-- 没有真实渲染、寻路、完整战斗引擎、MPQ 读取和网络；`data/slk` 是 1.27a 默认 SLK 基本库，战斗模拟是简化公式（无攻击前摇/弹道/闪避/暴击/寻路），未实现的 API 返回合理默认值并计入 stub 报告。
-- `jass.slk` 读取 `data/slk` 的 1.27a 默认数据并保留未收录对象的宽松占位；`jass.lni` 由原生 `bin/lni.dll` 提供（完整 LNI 语法，含
-  `<default>`、继承、嵌套节、长字符串，并兼容 `[root]` 根对象与经典重复 `[[...]]` 数组；仅在 DLL 缺失时退回简化解析）；`jass.message` 的鼠标/键盘接口返回 0。
+- 没有真实渲染、寻路、完整战斗引擎、MPQ 读取和网络；`data/lni` 是 INI 物编基础库，战斗模拟是简化公式（无攻击前摇/弹道/闪避/暴击/寻路），未实现的 API 返回合理默认值并计入 stub 报告。
+- `jass.slk` 只读取 `data/lni`（默认 `Custom`）的 INI 数据并保留未收录对象的宽松占位；`jass.lni` 由原生 `bin/lni.dll` 提供（完整 LNI 语法，含
+  `<default>`、继承、嵌套节、长字符串，并兼容 `[root]` 根对象与经典重复 `[[...]]` 数组；仅在 DLL 缺失时退回简化解析）；`jass.message` 使用本地输入状态和简化投影，不读取真实 Windows 消息循环或操作真实鼠标键盘。
 - `lpeglabel` 是纯 Lua 的 LPeg 子集实现（支持常见构造器与捕获），不是完整 C 库；极端语法可能不兼容。
 - `jass.ai` 已全部实现，但做的是简化状态层（攻击波、建造顺序、船长、资源、显示文本等），不执行真实战术 AI；
   `StartMeleeAI` / `StartCampaignAI` / `PauseCompAI` / `CommandAI` 只记录 AI 模式/状态。
@@ -359,29 +425,29 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 | `sim.player(i)`                                             | 玩家句柄                                                            |
 | `sim.register_unit_type(id, {hp=..., hero=true, name=...})` | 告诉模拟器单位类型元信息                                            |
 | `sim.messages()` / `sim.logs()` / `sim.output()`            | 捕获的消息/日志/print                                               |
+| `sim.message`                                               | `jass.message` 输入状态助手（注入鼠标、按钮、事件和窗口信息）       |
+| `sim.console`                                               | `jass.console` 控制台状态助手（`push_input` 注入一行异步输入）      |
 | `sim.stubs(sortByCount)`                                    | 未实现 native 列表                                                  |
 | `sim.errors()`                                              | 错误列表                                                            |
 | `sim.fire_event(family, id, data)`                          | 手动触发事件（测试触发器用）                                        |
-| `sim.combat.stats(unit)`                                    | 读取单位当前战斗属性（来自 SLK + 运行时生命/魔法）                  |
-| `sim.combat.attack(attacker, target, opts)`                 | 立即攻击一次，按 SLK 算护甲/克制/伤害并走 `UnitDamageTarget`        |
+| `sim.combat.stats(unit)`                                    | 读取单位当前战斗属性（来自 LNI 物编 + 运行时生命/魔法）              |
+| `sim.combat.attack(attacker, target, opts)`                 | 立即攻击一次，按 LNI 物编算护甲/克制/伤害并走 `UnitDamageTarget`    |
 | `sim.combat.duel(a, b, opts)`                               | 推进一场自动对战（接近/射程/攻速/死亡），返回 battle 对象           |
 
 ---
 
-## SLK 数据与战斗模拟
+## LNI 物编数据与战斗模拟
 
-`jass.slk` 由 `src/sim/modules/slk.lua` 解析 `data/slk/`（Warcraft III 1.27a 默认 SLK 基本库）：
+`jass.slk` 由 `src/sim/modules/slk.lua` 只解析 `data/lni/Custom/` 下的 INI（与 YDWE 的 jass.slk 原理一致）：
 
-- 单位：`unitbalance.slk`（HP/护甲/速度/费用等）+ `unitui.slk`（名称/模型/说明）+
-  `unitweapons.slk`（射程/攻速/伤害骰子/攻防类型）+ `unitdata.slk`（种族/碰撞等）+
-  `unitabilities.slk`（`abilList` / `heroAbilList`）按 ID 合并，共 837 个单位；
-- 物品 273、技能 799、buff 237、科技 89、可破坏物 247、doodad 469，均为同版本默认数据；
-- `misc.slk` 提供 283 项默认杂项数据，含 `Misc.DefenseArmor=0.06`、`Misc.DamageBonus*` 攻防倍率表等公式常量。
+- `unit.ini`：836 个单位，字段包括 `hp`、`def`、`deftype`、`spd`、`dice1/sides1/dmgplus1`、`rangen1`、`cool1`、`weapson`、`abillist`、本地化 `name` 与内部 `_name` 等；启动时派生 `realhp`、`realm`、`mindmg1/maxdmg1/avgdmg1` 供战斗逻辑使用。
+- `item.ini` 273、`ability.ini` 799、`buff.ini` 245、`upgrade.ini` 89、`destructable.ini` 247、`doodad.ini` 469；技能/升级的等级数组保持 Lua 表（如 `cool[1]`、`dataa[2]`），也兼容 `Cool1`/`DataA2` 访问。
+- `misc.ini` 提供杂项公式常量；键保留 LNI 小写形式（如 `Misc.defensearmor`），同时兼容 `Misc.DefenseArmor` / `InfoPanel` 等旧访问名。
 
 加载后，`require 'jass.slk'` 的 `unit[id]` 可直接读取（`id` 支持 `fourCC('hfoo')` 或 `'hfoo'`），
 同时单位数据会在启动时写入 `ctx.unit_types`：`CreateUnit` 得到的 HP、名称、等级、速度、攻击范围等
-自动来自 SLK。用 `--slk DIR` 可叠加自定义/地图导出的 SLK（同名字段覆盖 `data/slk` 默认基本库）。
-来源、数量与格式说明见 [data/slk/README.md](data/slk/README.md)。
+自动来自 LNI 物编。`--slk DIR` 可追加一层 LNI INI 覆盖（同名字段覆盖基础 INI），地图 `--map DIR` 的 `table/*.ini` 最后叠加并优先采用。
+来源与结构说明见 [data/lni/README.md](data/lni/README.md)。
 
 战斗模拟（`src/sim/combat.lua`）：
 
@@ -396,7 +462,7 @@ print(GetUnitX(u), GetUnitState(u, UNIT_STATE_LIFE))  -- 0.0  100.0
 - 示例：`run.cmd examples\battle.lua --time 60 --verbose`（`footman` vs `grunt`，默认用期望伤害，结果稳定）。
 
 注意：这是演示级战斗模拟，没有攻击前摇/弹道/闪避/暴击/命令队列/寻路；伤害骰子与护甲公式参考
-1.27 常见规则。默认对象数据已是 1.27a SLK 基本库；地图自定义改动可通过 `--slk` 覆盖。
+1.27 常见规则。默认对象数据已是 data/lni 的 INI 基本库；地图自定义改动通过 `--map`（最高优先级）或 `--slk` 的 INI 覆盖。
 
 ---
 
@@ -416,16 +482,16 @@ src/sim/
   errors.lua                错误收集/去重
   report.lua                控制台/JSON/Markdown 报告
   api.lua                   注解函数表 + 通用层（未实现统计/返回默认值）
-  combat.lua                SLK 驱动的简化战斗模拟（attack / duel）
+  combat.lua                LNI 物编驱动的简化战斗模拟（attack / duel）
   globals.lua               import / jass / japi / log / 常量 / 全局函数
   compat.lua                --compat 5.1 兼容层
   natives/                  各 API 模块实现（common_*.lua / japi.lua / bj.lua）
-  modules/                  jass.log/storm/lni/slk/ffi 等宿主模块（slk.lua = SYLK 解析/合并；
-                            lni_objects.lua = w3x2lni LNI table/*.ini 物编叠加）
+  modules/                  jass.log/storm/lni/slk/ffi 等宿主模块（slk.lua = data/lni INI 读取/合并；
+                             lni_objects.lua = w3x2lni LNI table/*.ini 物编叠加）
 data/
   api_db.lua                由 .meta 注解生成的函数/常量数据库（3490 函数、1237 常量）
   meta/                     注解源文件（来自 Lua-Frame .meta，可重新生成）
-  slk/                      Warcraft III 1.27a 默认 SLK 基本库（units/、doodads/、misc.slk）
+  lni/                      Warcraft III LNI INI 基础物编（Custom/、Melee/ 各 8 个 .ini）
 tools/
   gen_api.lua               重新生成 data/api_db.lua
   gen_coverage.lua          生成 docs/native-coverage.md
@@ -461,19 +527,25 @@ return R
 ## 测试
 
 ```
-test.cmd                 # 全部（250 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
+test.cmd                 # 全部（290 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
 test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 ```
 
 - 核心用例：句柄/调度/触发器/单位组/玩家/哈希表/泄漏/错误/import/自动占位对象；
   扩展用例另覆盖 boolexpr/事件阈值/进入范围/变量事件、世界环境与库存、地图/玩家元数据、存档辅助和四模块覆盖守卫。
-- SLK/战斗用例：`test_slk.lua`（SYLK 解析/合并/自动属性）与 `test_combat.lua`（伤害公式/事件/自动对战）。
+- 物编/战斗用例：`test_slk.lua`（data/lni INI 基础、覆盖合并、自动属性）与 `test_combat.lua`（伤害公式/事件/自动对战）。
 - LNI 物编用例：`test_lni_objects.lua`（`--map` 读取 `table/*.ini`、`_parent` 继承、新对象、
   misc/技能数组覆盖与错误路径；fixture 在 `tests/fixtures/lni_map/`）。
 - LNI 解析用例：`test_lni.lua`（原生 C 解析器；`[root]` 根对象、重复 `[[.arg]]`/`[[A]]` 数组、
   普通 `[*]` 嵌套、`[.root]` 嵌套、`<default>`/继承/长字符串与错误行号）。
 - 帧句柄用例：`test_frame_handle.lua`（`types.frame.super == "handle"`、Frame/DzFrame 签名、
   句柄父子/查找/销毁与命令按钮子控件按 frame 句柄缓存）。
+- 宿主模块用例：`test_gchash.lua`（稳定 pairs/next 顺序与 __pairs 兼容）、`test_debug.lua`
+  （句柄计数、显式引用计数和 h2i/i2h 往返）、`test_message.lua`（输入注入、坐标投影、消息钩子和本地命令）
+  与 `test_host_modules.lua`（日志过滤/落盘、控制台输入队列、任意精度模幂/SHA-1、钩子拦截、runtime 属性与错误回调）。
+- `jass.globals` 用例：`test_globals.lua`（war3map.j 声明/注释/字符串/数组/常量、`config→main` 自定义函数链/局部变量/循环/返回值/`ExecuteFunc`、CreateUnit 等调用、JASS 触发器 action/condition 回调桥接、函数初始化降级、`--map` 自动发现、损坏脚本、BOM/多 globals 块与 CLI 选项）。
+- 宿主依赖用例：`test_host_dependencies.lua`（message 句柄列表、japi 目标类型/血条/字体兼容字段、register_japi 转发、SetUnitUserData 句柄、post_message、libxl.excel 快照回退、network/debugger/snapshot、debug.functiondef/globaldef）。
+- 物编基础用例：`test_lni_base.lua`（data/lni Custom/Melee 选择、全部文件为 .ini、LNI 原始字段与旧驼峰/数组别名兼容、misc 别名）；`test_lni_objects.lua` 覆盖基础 INI → `--slk` INI → 地图 `table/*.ini` 的优先级与继承。
 - native 全覆盖用例：`test_code_ext_a/b.lua`（Blizzard.j 包装/Melee/排行榜/对话框/存档句柄等）、
   `test_japi_unit_ext.lua` + `test_japi_misc_ext.lua`（单位/技能字段、buff、位/字符串、EffectGroup、
   XLSX、队列/定时器等）与 `test_ai.lua`（AI 状态/建造/攻击波/船长/命令队列），共 95 个新增用例；
@@ -491,6 +563,7 @@ test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 - [docs/architecture.md](docs/architecture.md) — 运行时/调度器/句柄/事件架构
 - [docs/native-coverage.md](docs/native-coverage.md) — 已实现 / 未实现 native 全量清单
 - [docs/gap-audit.md](docs/gap-audit.md) — 查漏补缺审计与下一批可制作项
+- [docs/jass-dependencies.md](docs/jass-dependencies.md) — jass 宿主库依赖清单、补齐项与剩余平台边界
 - [docs/native-module-contract.md](docs/native-module-contract.md) — 扩展 native 的契约
 
 ---

@@ -4,6 +4,13 @@
 -- 无法离线实现的部分（网络、slk 数据、lpeg）提供安全的空实现，并把调用记入日志，
 -- 避免地图脚本因为缺少宿主 API 直接崩溃。
 local U = require 'sim.util'
+local GCHash = require 'sim.gchash'
+local Message = require 'sim.modules.message'
+local Log = require 'sim.modules.log'
+local Console = require 'sim.modules.console'
+local BigNum = require 'sim.modules.bignum'
+local Hook = require 'sim.modules.hook'
+local RuntimeModule = require 'sim.modules.runtime'
 
 local M = {}
 
@@ -27,23 +34,6 @@ end
 -----------------------------------------------------------------------------
 -- jass.log
 -----------------------------------------------------------------------------
-local function make_log(ctx)
-    local log = {}
-    log.level = 'trace'
-    log.path = nil
-    local levels = { trace = 1, debug = 2, info = 3, warn = 4, error = 5, fatal = 6 }
-    for name, _ in pairs(levels) do
-        log[name] = function(...)
-            ctx:log(name, tostring_args(...))
-        end
-    end
-    function log.set_level(level) log.level = level end
-
-    function log.close() end
-
-    return log
-end
-
 -----------------------------------------------------------------------------
 -- jass.storm — 本地文件读写
 --   路径按 war3 方式用 \；这里映射到 --data / --fixtures 目录
@@ -262,7 +252,7 @@ local function make_lni(ctx)
 end
 
 -----------------------------------------------------------------------------
--- jass.slk — 物编 SLK 数据（data/slk/ 示例数据或 --slk 指定的导出目录）
+-- jass.slk — LNI INI 物编数据（基础 data/lni/Custom；可叠加 --slk 与 --map 的地图 INI）
 -----------------------------------------------------------------------------
 local function make_slk(ctx)
     return require('sim.modules.slk').new(ctx)
@@ -272,20 +262,7 @@ end
 -- jass.runtime
 -----------------------------------------------------------------------------
 local function make_runtime(ctx)
-    local runtime = {
-        console = false,
-        version = 'Lua 5.3.5 / wc3sim',
-        handle_level = 2,
-        sleep = false,
-        catch_crash = true,
-        debugger = 0,
-    }
-    runtime.error_handle = function(err)
-        local msg = tostring(err)
-        ctx:log('error', msg)
-        return msg
-    end
-    return runtime
+    return RuntimeModule.new(ctx, ctx.api)
 end
 
 -----------------------------------------------------------------------------
@@ -293,25 +270,74 @@ end
 -----------------------------------------------------------------------------
 local function make_debug(ctx, api)
     local debuglib = {}
+    ctx.gchash = GCHash.new()
+    local TYPE_DEF = {
+        boolean = 'B', integer = 'I', real = 'R', string = 'S', code = 'C',
+        handle = 'H', nothing = 'V', void = 'V',
+    }
+    local function typedef_char(type_name)
+        local name = tostring(type_name or 'nothing'):lower()
+        return TYPE_DEF[name] or 'H' -- unit/player/... 等具体句柄类型在 debug.typedef 中统一为 H
+    end
+    local signature_by_function = {}
+    for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' } do
+        local mod = api.modules[mod_name]
+        local sigs = api.db.modules[mod_name] and api.db.modules[mod_name].functions
+        if type(mod) == 'table' and sigs then
+            for name, sig in pairs(sigs) do
+                local fn = mod[name]
+                if type(fn) == 'function' then signature_by_function[fn] = sig end
+            end
+        end
+    end
+    local function signature_for(code)
+        if type(code) == 'string' then
+            for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' } do
+                local mod = api.db.modules[mod_name]
+                local sig = mod and mod.functions[code]
+                if sig then return sig end
+            end
+            return nil
+        end
+        if type(code) ~= 'function' then return nil end
+        if signature_by_function[code] then return signature_by_function[code] end
+        for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' } do
+            local mod = api.modules[mod_name]
+            local sigs = api.db.modules[mod_name] and api.db.modules[mod_name].functions
+            if type(mod) == 'table' and sigs then
+                for name, sig in pairs(sigs) do
+                    if mod[name] == code then return sig end
+                end
+            end
+        end
+        return nil
+    end
     function debuglib.handlemax()
-        return ctx.handle.next_id - 1
+        return ctx.handle:max_id()
     end
 
     function debuglib.handlecount()
-        local n = 0
-        for _, rec in pairs(ctx.handle.recs) do
-            if not rec.destroyed then n = n + 1 end
-        end
-        return n
+        return ctx.handle:alive_count()
     end
 
     function debuglib.h2i(handle)
-        return ctx.handle:id_of(handle)
+        local rec = ctx.handle:rec_of(handle)
+        if rec then return rec.id end
+        -- level 0 下本来就用整数表示句柄，h2i 对原始整数是恒等转换。
+        if type(handle) == 'number' and ctx.runtime and ctx.runtime.handle_level == 0 then
+            return handle
+        end
+        return 0
     end
 
     function debuglib.i2h(handle)
         local rec = ctx.handle.recs[handle]
-        return rec and ctx.handle:wrap(rec) or nil
+        if rec then return ctx.handle:wrap(rec) end
+        -- level 0 下句柄本身就是整数；其他级别未知 id 没有可还原的句柄。
+        if type(handle) == 'number' and ctx.runtime and ctx.runtime.handle_level == 0 then
+            return handle
+        end
+        return nil
     end
 
     function debuglib.handledef(handle)
@@ -321,11 +347,39 @@ local function make_debug(ctx, api)
     end
 
     function debuglib.functiondef(code)
-        return {}
+        local sig = signature_for(code)
+        if not sig then return nil end
+        local out = { typedef_char(sig.returns and sig.returns[1]) }
+        for i, param in ipairs(sig.params or {}) do
+            -- params 项可能是 {name, type} 或注解生成后的扩展表
+            local type_name = type(param) == 'table' and (param[2] or param.type) or nil
+            out[i + 1] = typedef_char(type_name)
+        end
+        return out
     end
 
     function debuglib.globaldef(name)
-        return 'unknown'
+        local info = ctx.globals_info
+        local def = info and info.definition_map and info.definition_map[name]
+        if def then
+            local type_name = tostring(def.type or ''):lower()
+            local char = ({ integer = 'I', real = 'R', boolean = 'B', string = 'S', code = 'C' })[type_name]
+                or 'H'
+            return def.array and (char .. '[]') or char
+        end
+        -- 少量 Blizzard/平台常量也按值类型给出定义。
+        for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' } do
+            local mod = api.modules[mod_name]
+            local value = mod and mod[name]
+            if value ~= nil and type(value) ~= 'function' then
+                if type(value) == 'boolean' then return 'B' end
+                if type(value) == 'string' then return 'S' end
+                if type(value) == 'number' then
+                    return math.type(value) == 'integer' and 'I' or 'R'
+                end
+            end
+        end
+        return nil
     end
 
     function debuglib.currentpos()
@@ -334,11 +388,17 @@ local function make_debug(ctx, api)
         return file or site, tonumber(line) or 0
     end
 
-    function debuglib.handle_ref(handle) end
+    function debuglib.handle_ref(handle)
+        ctx.handle:ref(handle)
+    end
 
-    function debuglib.handle_unref(handle) end
+    function debuglib.handle_unref(handle)
+        ctx.handle:unref(handle)
+    end
 
-    function debuglib.gchash(tbl, hash) end
+    function debuglib.gchash(tbl, hash)
+        return ctx.gchash:bind(tbl, hash)
+    end
 
     return debuglib
 end
@@ -346,79 +406,9 @@ end
 -----------------------------------------------------------------------------
 -- jass.console
 -----------------------------------------------------------------------------
-local function make_console(ctx)
-    local console = { enable = true }
-    function console.write(...)
-        ctx:emit(tostring_args(...), 'console')
-        return true
-    end
-
-    function console.read(callback)
-        if type(callback) == 'function' then callback(nil) end
-    end
-
-    return console
-end
-
 -----------------------------------------------------------------------------
 -- jass.message
 -----------------------------------------------------------------------------
-local function ctx_root()
-    return rawget(_G, 'SIM_ROOT') or '.'
-end
-
-local function load_keyboard_constants()
-    local keys = {}
-    local data = U.readfile(U.joinpath(ctx_root(), 'data/meta/jass/message.lua'))
-    if not data then return keys end
-    local cur = nil
-    for line in data:gmatch '[^\r\n]+' do
-        local cls = line:match '^%-%-%-@class%s+([%w_%.]+)'
-        if cls then cur = cls end
-        local name, value = line:match '^%-%-%-@field%s+([%w_%.]+)%s+[%w_]+%s+@%s*(%d+)'
-        if name and cur == 'message.keyboard' then
-            keys[name] = tonumber(value)
-        end
-    end
-    return keys
-end
-
-local function make_message(ctx)
-    local message = {}
-    message.keyboard = load_keyboard_constants()
-    message.hook = {}
-    message.orderhook = {}
-    function message.mouse() return 0.0, 0.0 end
-
-    function message.screen_to_world(x, y) return 0.0, 0.0 end
-
-    function message.world_to_screen(x, y, z) return 0.0, 0.0 end
-
-    function message.button(x, y) return 0, 0, 0 end
-
-    function message.common_selector() return 0, 0, 0 end
-
-    function message.selection() return nil end
-
-    function message.load_window_infos() return {} end
-
-    function message.unit_overhead(handle) return 0.0 end
-
-    function message.order_immediate(order, state, flags) end
-
-    function message.order_point(order, state, x, y, flags) end
-
-    function message.order_target(order, state, x, y, widget, flags) end
-
-    function message.origin_load(path)
-        local storm = ctx.api and ctx.api.modules['jass.storm']
-        if storm then return storm.load(path) end
-        return nil
-    end
-
-    return message
-end
-
 -----------------------------------------------------------------------------
 -- jass.selector
 -----------------------------------------------------------------------------
@@ -447,111 +437,12 @@ end
 -----------------------------------------------------------------------------
 -- jass.globals
 -----------------------------------------------------------------------------
-local function make_globals(ctx)
-    return {}
-end
-
 -----------------------------------------------------------------------------
 -- jass.bignum — 简化实现：数值范围受限，但 hex/bin/sha1 可用
 -----------------------------------------------------------------------------
-local function make_sha1()
-    local function u32(n) return n & 0xFFFFFFFF end
-    local function rol(x, n) return ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF end
-    local function process(chunk)
-        local w = {}
-        for i = 1, 16 do
-            local a, b, c, d = chunk:byte((i - 1) * 4 + 1, i * 4)
-            w[i] = (a << 24) | (b << 16) | (c << 8) | d
-        end
-        for i = 17, 80 do
-            w[i] = rol(w[i - 3] ~ w[i - 8] ~ w[i - 14] ~ w[i - 16], 1)
-        end
-        local a, b, c, d, e = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0
-        for i = 1, 80 do
-            local f, k
-            if i <= 20 then
-                f = (b & c) | ((~b) & d); k = 0x5A827999
-            elseif i <= 40 then
-                f = b ~ c ~ d; k = 0x6ED9EBA1
-            elseif i <= 60 then
-                f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC
-            else
-                f = b ~ c ~ d; k = 0xCA62C1D6
-            end
-            local temp = u32(rol(a, 5) + f + e + k + w[i])
-            e, d, c, b, a = d, c, rol(b, 30), a, temp
-        end
-        return u32(0x67452301 + a), u32(0xEFCDAB89 + b), u32(0x98BADCFE + c),
-            u32(0x10325476 + d), u32(0xC3D2E1F0 + e)
-    end
-    return function(data)
-        local len = #data
-        local bits = len * 8
-        data = data .. '\128'
-        while #data % 64 ~= 56 do data = data .. '\0' end
-        local high = (bits // 0x100000000) & 0xFFFFFFFF
-        local low = bits & 0xFFFFFFFF
-        data = data .. string.pack('>I4I4', high, low)
-        local h1, h2, h3, h4, h5 = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0
-        for i = 1, #data, 64 do
-            local a, b, c, d, e = process(data:sub(i, i + 63))
-            h1 = u32(h1 + a); h2 = u32(h2 + b); h3 = u32(h3 + c)
-            h4 = u32(h4 + d); h5 = u32(h5 + e)
-        end
-        return string.pack('>I4I4I4I4I4', h1, h2, h3, h4, h5)
-    end
-end
-local function make_bignum(ctx)
-    local sha1 = make_sha1()
-    local bigmt = {}
-    bigmt.__index = bigmt
-    bigmt.__tostring = function(self)
-        return (self.bytes or ''):gsub('.', function(c) return string.format('%02X', c:byte()) end)
-    end
-    bigmt.__len = function(self) return #(self.bytes or '') end
-    function bigmt:powmod(exponent, modulus)
-        return self
-    end
-
-    local bignum = {}
-    function bignum.hex(binary)
-        local out = {}
-        for i = #binary, 1, -1 do out[#out + 1] = string.format('%02X', binary:byte(i)) end
-        return table.concat(out)
-    end
-
-    function bignum.bin(hex)
-        hex = tostring(hex):gsub('%s', '')
-        if #hex % 2 ~= 0 then hex = '0' .. hex end
-        local bytes = {}
-        for i = 1, #hex, 2 do bytes[#bytes + 1] = string.char(tonumber(hex:sub(i, i + 1), 16) or 0) end
-        local out = {}
-        for i = #bytes, 1, -1 do out[#out + 1] = bytes[i] end
-        return table.concat(out)
-    end
-
-    function bignum.new(binary)
-        return setmetatable({ bytes = binary or '' }, bigmt)
-    end
-
-    bignum.sha1 = function(data) return sha1(data or '') end
-    return bignum
-end
-
 -----------------------------------------------------------------------------
 -- jass.hook — 默认转发到 jass.common，可覆盖
 -----------------------------------------------------------------------------
-local function make_hook(ctx, api)
-    return setmetatable({}, {
-        __index = function(_, key)
-            local common = api.modules['jass.common']
-            local code = api.modules['jass.code']
-            return (common and common[key]) or (code and code[key])
-        end,
-        __metatable = false,
-    })
-end
-
 -----------------------------------------------------------------------------
 -- jass.dzapi / network / debugger / snapshot —— 平台/网络扩展，安全空实现
 -----------------------------------------------------------------------------
@@ -559,6 +450,18 @@ local function make_dzapi(ctx)
     local dz = {}
     return setmetatable(dz, {
         __index = function(t, key)
+            -- 部分 DzAPI 名称在 jass.japi 已有真实实现（或 Dz 前缀别名），直接复用。
+            local japi = ctx.api and ctx.api.modules['jass.japi']
+            if type(japi) == 'table' then
+                local value = japi[key]
+                if value == nil and type(key) == 'string' and not key:match '^Dz' then
+                    value = japi['Dz' .. key]
+                end
+                if value ~= nil then
+                    rawset(t, key, value)
+                    return value
+                end
+            end
             local fn = function(...) return nil end
             rawset(t, key, fn)
             return fn
@@ -569,17 +472,76 @@ end
 
 local function make_network(ctx)
     local network = {}
-    function network.set_yasio_update_callback(callback) return false end
+    local state = { callback = nil, calls = 0, last_error = nil }
+    ctx.network_state = state
+    function network.set_yasio_update_callback(callback)
+        if callback == nil then
+            state.callback = nil
+            return true
+        end
+        if type(callback) ~= 'function' then return false end
+        state.callback = callback
+        return true
+    end
+    function network.poll(...)
+        local callback = state.callback
+        if type(callback) ~= 'function' then return false end
+        state.calls = state.calls + 1
+        local ok, err = pcall(callback, ...)
+        if not ok then
+            state.last_error = tostring(err)
+            ctx.errors:capture('runtime', err, { origin = 'network.set_yasio_update_callback' })
+            return false
+        end
+        state.last_error = nil
+        return true
+    end
+    network.dispatch = network.poll
 
     return network
 end
 
 local function make_debugger(ctx)
-    return { connect = function() return false end, enabled = false }
+    local state = { enabled = false, port = 0, connections = 0 }
+    function state:set_port(port)
+        local n = math.tointeger(tonumber(port) or 0) or 0
+        self.port = n
+        self.enabled = n > 0
+        return self
+    end
+    function state:connect(port)
+        if port ~= nil then self:set_port(port) end
+        self.enabled = true
+        self.connections = self.connections + 1
+        return true
+    end
+    function state:disconnect()
+        self.enabled = false
+        self.port = 0
+        return true
+    end
+    ctx.debugger_state = state
+    return state
 end
 
 local function make_snapshot(ctx)
-    return {}
+    local function copy(value, seen)
+        if type(value) ~= 'table' then return value end
+        if rawget(value, '__rec') ~= nil or ctx.handle:rec_of(value) then return value end
+        if seen[value] then return seen[value] end
+        local out = {}
+        seen[value] = out
+        for k, v in pairs(value) do out[copy(k, seen)] = copy(v, seen) end
+        return out
+    end
+    --- 快照当前传入值（深拷贝普通表；句柄代理保持原引用），返回带 n 的参数表。
+    return function(...)
+        local packed = table.pack(...)
+        local out = { n = packed.n }
+        local seen = {}
+        for i = 1, packed.n do out[i] = copy(packed[i], seen) end
+        return out
+    end
 end
 
 -----------------------------------------------------------------------------
@@ -675,18 +637,18 @@ end
 -----------------------------------------------------------------------------
 function M.install(ctx, api)
     local out = {}
-    out['jass.log'] = make_log(ctx)
+    out['jass.log'] = Log.new(ctx, tostring_args)
     out['jass.storm'] = make_storm(ctx)
     out['jass.lni'] = make_lni(ctx)
     out['jass.slk'] = make_slk(ctx)
     out['jass.runtime'] = make_runtime(ctx)
     out['jass.debug'] = make_debug(ctx, api)
-    out['jass.console'] = make_console(ctx)
-    out['jass.message'] = make_message(ctx)
+    out['jass.console'] = Console.new(ctx, tostring_args)
+    out['jass.message'] = Message.new(ctx, api)
     out['jass.selector'] = make_selector(ctx)
-    out['jass.globals'] = make_globals(ctx)
-    out['jass.bignum'] = make_bignum(ctx)
-    out['jass.hook'] = make_hook(ctx, api)
+    out['jass.globals'] = require('sim.modules.globals').new(ctx, api)
+    out['jass.bignum'] = BigNum.new()
+    out['jass.hook'] = Hook.new(ctx, api)
     out['jass.dzapi'] = make_dzapi(ctx)
     out['network'] = make_network(ctx)
     out['debugger'] = make_debugger(ctx)

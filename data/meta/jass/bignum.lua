@@ -4,7 +4,7 @@
 ---@operator len: integer
 local BigNum = {}
 
---- 计算模幂，返回新的大整数。
+--- 计算模幂，返回新的大整数；原值不变。指数、模数必须是 jbignum_t，模数不能为 0。
 ---@param exponent jbignum_t 指数
 ---@param modulus jbignum_t  模数
 ---@return jbignum_t
@@ -14,7 +14,7 @@ function BigNum:powmod(exponent, modulus) end
 ---@return integer
 function BigNum:__len() end
 
---- 返回小端序的二进制字节串（`tostring(value)`）。
+--- 返回规范化后最少字节数的小端序二进制字节串（`tostring(value)`），零值为空串。
 ---@return string
 function BigNum:__tostring() end
 

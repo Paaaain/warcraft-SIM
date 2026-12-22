@@ -283,9 +283,27 @@ function API:register_japi(definition)
                 for rt in rtype:gmatch '[^,%s]+' do rets[#rets + 1] = rt end
             end
             local sig = { params = params, returns = rets }
+            local existing_impl = self:impl_of('jass.japi', name)
+            local forward_from, forward_impl
+            if not existing_impl then
+                for _, mod_name in ipairs { 'jass.common', 'jass.code', 'jass.ai' } do
+                    local impl = self:impl_of(mod_name, name)
+                    if impl then
+                        forward_from, forward_impl = mod_name, impl
+                        break
+                    end
+                end
+            end
             local wrapper = self:make_wrapper('jass.japi', name, sig)
             japi[name] = wrapper
             self.db.modules['jass.japi'].functions[name] = sig
+            if not existing_impl and forward_impl then
+                -- 有些项目用 register_japi 把已在 common/code/ai 实现的 native 重新声明到 jass.japi；
+                -- 这里自动转发已有实现，避免它退化成通用占位/返回 nil。
+                self:impl('jass.japi', name, function(ctx, ...)
+                    return forward_impl(ctx, ...)
+                end)
+            end
             count = count + 1
         end
     end

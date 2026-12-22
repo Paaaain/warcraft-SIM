@@ -1,8 +1,8 @@
--- examples/battle.lua — 使用 SLK 数据模拟一场自动对战
+-- examples/battle.lua — 使用 LNI 物编数据模拟一场自动对战
 --
 --   run.cmd examples\battle.lua --time 60 --verbose
 --
--- 数据来自 data/slk（步兵 hfoo 对兽族步兵 ogru），伤害、护甲、攻速、射程、移速均读 SLK。
+-- 数据来自 data/lni（步兵 hfoo 对兽族步兵 ogru），伤害、护甲、攻速、射程、移速均读物编 INI。
 -- `sim.combat.duel` 会按移动速度接近目标、进入射程后按冷却自动出手；
 -- 伤害走真实 UnitDamageTarget，所以 EVENT_UNIT_DAMAGED / EVENT_UNIT_DEATH 也会正常派发。
 -- 这里用 average=true 走期望伤害，方便看到稳定的演示结果；去掉它就会按骰子随机。

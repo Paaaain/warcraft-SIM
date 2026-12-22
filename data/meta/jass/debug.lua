@@ -75,34 +75,41 @@ function debug.handledef(handle) end
 ---@return integer
 function debug.currentpos() end
 
---- 获取当前句柄最大值
+--- 获取当前已分配的最大句柄 ID（销毁句柄不会回退该值）
 ---@return integer
 function debug.handlemax() end
 
---- 获取当前句柄数量
+--- 获取当前未销毁的句柄数量
 ---@return integer
 function debug.handlecount() end
 
----当`runtime.handle_level ~= 0`时使用，将`handle`转为`integer`
+---当`runtime.handle_level ~= 0`时使用，将`handle`转为`integer`。
+---无效句柄返回 0；`runtime.handle_level == 0` 时数字句柄按原值返回。
 ---@param handle handle
 ---@return integer
 function debug.h2i(handle) end
 
----当`runtime.handle_level ~= 0`时使用，将`integer`转为`handle`
+---当`runtime.handle_level ~= 0`时使用，将`integer`转为`handle`。
+---未知/空 id 返回 nil；`runtime.handle_level == 0` 时原样返回整数句柄。
 ---@param handle integer
 ---@return handle
 function debug.i2h(handle) end
 
----当`runtime.handle_level == 0`时使用，将`handle`增加引用计数
+---当`runtime.handle_level == 0`时使用，将`handle`增加引用计数。
+---无效句柄会被忽略；引用计数独立于泄漏检测，仍需正常销毁句柄。
 ---@param handle handle
 function debug.handle_ref(handle) end
 
----当`runtime.handle_level == 0`时使用，将`handle`减少引用计数
+---当`runtime.handle_level == 0`时使用，将`handle`减少引用计数。
+---引用计数不会低于 0；无效句柄会被忽略。
 ---@param handle handle
 function debug.handle_unref(handle) end
 
 ---
----@param table  table
+--- 为 table 指定 gchash：它作为键出现在其他 table 中时，pairs/next 的顺序
+--- 由 gchash 决定；被指定的 table 自身的 pairs/next 顺序也会固定，而不再
+--- 依赖对象地址。未指定的普通 table 保持标准 Lua 的遍历行为。
+---@param table table
 ---@param gchash integer
 function debug.gchash(table, gchash) end
 

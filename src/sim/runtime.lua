@@ -25,7 +25,9 @@ local DEFAULT_CFG = {
     fixtures        = '',
     data_paths      = {},
     slk_dir         = '',
+    lni_data_dir    = '',
     map_dir         = '',
+    war3map_j       = '',
     path            = '',
     paths           = {},
     players         = 4,
@@ -133,6 +135,8 @@ function Runtime:boot()
     ctx.helper = helper
 
     ctx:init_players(self.cfg.players)
+    -- jass.globals 的初始化调用（CreateUnit/SetUnitState 等）依赖已就绪的玩家与战斗数据。
+    if ctx.globals_finalize then ctx.globals_finalize() end
 
     -- 记录“脚本加载前”的句柄，用于区分初始化阶段泄漏
     self.init_snapshot = ctx.leak:snapshot()
@@ -170,6 +174,8 @@ function Runtime:make_helper()
         end
     end
     helper.combat = combat_api
+    helper.message = ctx.message_state
+    helper.console = ctx.console_state
 
     function helper.tick(seconds)
         ctx.sched:advance(seconds or 0)

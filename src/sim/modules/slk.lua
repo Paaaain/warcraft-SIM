@@ -1,25 +1,30 @@
--- sim/modules/slk.lua — Warcraft III SYLK（*.slk）对象数据加载器
+-- sim/modules/slk.lua — jass.slk 的 INI（w3x2lni LNI）对象数据
 --
--- `jass.slk` 在真实平台里来自游戏 MPQ 中的单位/物品/技能等 SLK 表。本地没有 MPQ，
--- 因此这里读取项目自带的示例数据（data/slk/）以及可选的 --slk DIR 覆盖目录：
---   * unit: unitbalance.slk + unitui.slk + unitweapons.slk + unitdata.slk（按 ID 合并）
---   * item / ability / buff / upgrade / destructable / doodad
---   * misc（自定义 section/key/value 表）
+-- 与 YDWE 的 jass.slk 原理一致：基础数据不再读取 *.slk，而是读取 data/lni/Custom
+-- 下的 unit.ini / item.ini / ability.ini / buff.ini / upgrade.ini /
+-- destructable.ini / doodad.ini / misc.ini；随后可叠加 --slk 指向的 LNI 目录，
+-- 最后叠加 --map 指向的地图 table/*.ini（地图优先）。原 *.slk 文件完全不参与运行时。
 --
--- 语法是 SYLK 的 `C;X<col>;Y<row>;K<value>` 子集；解析后数值列转 number、TRUE/FALSE
--- 转 boolean、带引号的文本保持 string。jass.slk 的顶层表按 4CC 整数索引，也支持
--- `slk.unit['hfoo']` 这样的 4 字符字符串索引；未收录的 ID 继续返回旧的宽松占位记录，
--- 避免地图读取未知物编字段时直接 nil 崩溃。
---
--- 示例数据是有意精简的演示数值（非暴雪官方完整 SLK）；真实地图可用 --slk 指向从
--- w3x2lni/MPQ 导出的 `units/*.slk`、`doodads/doodads.slk`、`misc.slk` 目录。
+-- 基础记录保留 data/lni 的原始字段名（通常为小写，技能等级等数组保持为 Lua 数组），
+-- 同时提供旧 SLK 大小写访问兼容（例如 rec.HP 读取 rec.hp、rec.Cool1 读取 rec.cool[1]）。
 local U = require 'sim.util'
+local LNI = require 'sim.modules.lni_objects'
 
 local M = {}
 
------------------------------------------------------------------------------
--- 4CC 工具
------------------------------------------------------------------------------
+local GROUP_ORDER = { 'unit', 'item', 'ability', 'buff', 'upgrade', 'destructable', 'doodad' }
+local OBJECT_FILES = LNI.OBJECT_FILES
+local BASE_CACHE = {}
+local LEGACY_ID_FIELDS = {
+    unit = { 'unitBalanceID', 'unitUIID', 'unitWeapID', 'unitAbilID', 'unitID' },
+    ability = { 'alias' },
+    item = { 'itemID' },
+    buff = { 'alias' },
+    upgrade = { 'upgradeid' },
+    destructable = { 'DestructableID' },
+    doodad = { 'doodID' },
+}
+
 local function fourcc(s)
     if type(s) ~= 'string' or #s ~= 4 then return nil end
     local a, b, c, d = s:byte(1, 4)
@@ -34,145 +39,32 @@ local function text_of_fourcc(n)
     return s
 end
 
------------------------------------------------------------------------------
--- SYLK 子集解析
------------------------------------------------------------------------------
---- 解析一条 C 记录：`C;X<n>;Y<n>;K<value>[;...]`；Y 省略时沿用上一行。
-local function parse_c_line(line)
-    local i = 3 -- skip "C;"
-    local x, y, raw, quoted
-    while i <= #line do
-        local tag = line:sub(i, i)
-        i = i + 1
-        if tag == 'X' or tag == 'Y' then
-            local s = i
-            while i <= #line and line:sub(i, i):match '%d' do i = i + 1 end
-            local n = tonumber(line:sub(s, i - 1))
-            if tag == 'X' then x = n else y = n end
-            if line:sub(i, i) == ';' then i = i + 1 end
-        elseif tag == 'K' then
-            if line:sub(i, i) == '"' then
-                quoted = true
-                i = i + 1
-                local parts = {}
-                while i <= #line do
-                    local ch = line:sub(i, i)
-                    if ch == '"' then
-                        if line:sub(i + 1, i + 1) == '"' then
-                            parts[#parts + 1] = '"'
-                            i = i + 2
-                        else
-                            i = i + 1
-                            break
-                        end
-                    else
-                        parts[#parts + 1] = ch
-                        i = i + 1
-                    end
-                end
-                raw = table.concat(parts)
-            else
-                local s = i
-                while i <= #line and line:sub(i, i) ~= ';' do i = i + 1 end
-                raw = line:sub(s, i - 1)
-            end
-            -- 跳过 K 后面的其它可选字段，直到行尾（例如格式/公式）
-            while i <= #line and line:sub(i, i) ~= ';' do i = i + 1 end
-            if line:sub(i, i) == ';' then i = i + 1 end
-        else
-            -- 未知字段：跳到下一个分号
-            while i <= #line and line:sub(i, i) ~= ';' do i = i + 1 end
-            if line:sub(i, i) == ';' then i = i + 1 end
-        end
-    end
-    return x, y, raw, quoted
+local function deep_copy(value)
+    if type(value) ~= 'table' then return value end
+    local out = {}
+    for k, v in pairs(value) do out[k] = deep_copy(v) end
+    return out
 end
 
-local function convert_value(raw, quoted)
-    if quoted then return raw end
-    if raw == 'TRUE' or raw == 'true' then return true end
-    if raw == 'FALSE' or raw == 'false' then return false end
-    local n = tonumber(raw)
-    if n ~= nil then return n end
-    return raw
-end
-
---- 解析一个 SYLK 文本，返回记录数组与表头。
---- 每条记录：{ id = 第一列原值, id_text = 字符串, fields = { [列名] = 值 } }
----@return table|nil records
----@return string|nil err
-function M.parse_sylk(text)
-    text = tostring(text or '')
-    if text:sub(1, 3) == '\239\187\191' then text = text:sub(4) end
-    local rows = {}
-    local cur_y = 1
-    for line in text:gmatch '[^\r\n]+' do
-        if line:sub(1, 1) == 'C' and line:sub(2, 2) == ';' then
-            local x, y, raw, quoted = parse_c_line(line)
-            if x and x > 0 then
-                if y then cur_y = y end
-                local row = rows[cur_y]
-                if not row then row = {}; rows[cur_y] = row end
-                row[x] = convert_value(raw or '', quoted)
-            end
+--- 旧代码/测试仍可能用 SLK 的大小写字段名；数据本体始终保留 LNI 的小写原始键。
+local record_mt = {
+    __index = function(rec, key)
+        if type(key) ~= 'string' then return nil end
+        local lower = key:lower()
+        local value = rawget(rec, lower)
+        if value ~= nil then return value end
+        -- skill/upgrade 的数组字段：Cool1 -> rec.cool[1]，DataA2 -> rec.dataa[2]。
+        local base, index = lower:match '^(.-)(%d+)$'
+        if base and base ~= '' then
+            local array = rawget(rec, base)
+            if type(array) == 'table' then return array[tonumber(index)] end
+            -- LNI 的标量等级覆盖（如 Cool = 1.5）等同于旧 SLK 的第一级 Cool1。
+            if array ~= nil and tonumber(index) == 1 then return array end
         end
-    end
+        return nil
+    end,
+}
 
-    local min_y, max_y
-    for y in pairs(rows) do
-        if not min_y or y < min_y then min_y = y end
-        if not max_y or y > max_y then max_y = y end
-    end
-    if not min_y then return {}, nil end
-
-    local header_row = rows[min_y]
-    local headers, max_col = {}, 0
-    for x, name in pairs(header_row) do
-        if type(name) == 'string' and name ~= '' then
-            headers[x] = name
-            if x > max_col then max_col = x end
-        end
-    end
-    if max_col == 0 then
-        return nil, 'SLK 缺少表头行'
-    end
-
-    local records = {}
-    for y = min_y + 1, max_y do
-        local row = rows[y]
-        if row and row[1] ~= nil and row[1] ~= '' then
-            local fields = {}
-            for x = 1, max_col do
-                local name = headers[x]
-                if name then fields[name] = row[x] end
-            end
-            local id = row[1]
-            records[#records + 1] = {
-                id = id,
-                id_text = tostring(id),
-                fields = fields,
-            }
-        end
-    end
-    return records, nil
-end
-
--- 同一进程内复用解析结果：默认基本库约 3.8 MB，测试会 boot 很多次 Runtime。
--- 读文件很便宜；比较文本内容可确保 --slk 覆盖文件被改写时缓存不会失效。
-local PARSE_CACHE = {}
-local function read_records(path)
-    local text = U.readfile(path)
-    if not text then return nil end
-    local cached = PARSE_CACHE[path]
-    if cached and cached.text == text then return cached.records, cached.err end
-    local records, err = M.parse_sylk(text)
-    PARSE_CACHE[path] = { text = text, records = records, err = err }
-    return records, err
-end
-
------------------------------------------------------------------------------
--- 宽松占位表（兼容旧 jass.slk 行为）
------------------------------------------------------------------------------
 local function new_auto_record(key)
     -- 技能记录至少要有 Order（部分框架把它作为 play_skills 的键）
     return { Order = key, __auto = true }
@@ -196,162 +88,149 @@ local function wrap_object_table(raw)
     })
 end
 
---- 嵌套宽松表：用于 misc.xxx.yyy 的缺失字段兜底。
-local function wrap_nested(tbl)
-    local mt
-    mt = {
+--- misc 也保留 LNI 的小写键；旧代码的驼峰名（DefenseArmor / InfoPanel）通过大小写不敏感读取。
+local function wrap_misc(tbl)
+    setmetatable(tbl, {
         __index = function(t, key)
-            local child = setmetatable({}, mt)
-            rawset(t, key, child)
-            return child
+            if type(key) == 'string' then
+                local value = rawget(t, key:lower())
+                if value ~= nil then return value end
+                if key == 'Info' then
+                    local info = rawget(t, 'InfoPanel')
+                    if info ~= nil then rawset(t, 'Info', info); return info end
+                end
+                -- 旧 SLK misc 的宽松嵌套占位：未知 section/key 返回空表而不是 nil。
+                local child = wrap_misc({})
+                rawset(t, key, child)
+                return child
+            end
         end,
-        __metatable = false,
-    }
-    setmetatable(tbl, mt)
-    for _, v in pairs(tbl) do
-        if type(v) == 'table' then wrap_nested(v) end
-    end
+    })
     return tbl
 end
 
------------------------------------------------------------------------------
--- 文件组定义
------------------------------------------------------------------------------
-local OBJECT_GROUPS = {
-    unit = {
-        'units/unitbalance.slk',
-        'units/unitui.slk',
-        'units/unitweapons.slk',
-        'units/unitdata.slk',
-        'units/unitabilities.slk',
-    },
-    item = { 'units/itemdata.slk' },
-    ability = { 'units/abilitydata.slk' },
-    buff = { 'units/abilitybuffdata.slk' },
-    upgrade = { 'units/upgradedata.slk' },
-    destructable = { 'units/destructabledata.slk' },
-    doodad = { 'doodads/doodads.slk' },
-}
-
-local GROUP_ORDER = { 'unit', 'item', 'ability', 'buff', 'upgrade', 'destructable', 'doodad' }
-
---- 读取一个对象组的全部文件，按 ID 合并字段。
-local function load_group(ctx, dirs, group)
-    local by_id = {}
-    local order = {}
-    local files_used = {}
-    for _, dir in ipairs(dirs) do
-        for _, rel in ipairs(OBJECT_GROUPS[group]) do
-            local path = U.joinpath(dir, rel)
-            local records, err = read_records(path)
-            if records then
-                files_used[#files_used + 1] = path
-                for _, rec in ipairs(records) do
-                    local existing = by_id[rec.id_text]
-                    if not existing then
-                        existing = { _id = rec.id_text, _sources = {} }
-                        by_id[rec.id_text] = existing
-                        order[#order + 1] = rec.id_text
-                    end
-                    for k, v in pairs(rec.fields) do existing[k] = v end
-                    existing._sources[#existing._sources + 1] = path
-                end
-            elseif err then
-                ctx.errors:capture('load', '[slk] ' .. path .. ': ' .. tostring(err),
-                    { origin = '加载 SLK ' .. path })
-                ctx:log('error', '[slk] 解析失败: ' .. path .. ': ' .. tostring(err))
-            end
-        end
+local function resolve_lni_dir(path)
+    if not path or path == '' then return nil end
+    local dir = U.normpath(path):gsub('^%./', '')
+    if U.file_exists(U.joinpath(dir, 'unit.ini')) then return dir end
+    for _, name in ipairs { 'Custom', 'Melee' } do
+        local sub = U.joinpath(dir, name)
+        if U.file_exists(U.joinpath(sub, 'unit.ini')) then return sub end
     end
-    return by_id, order, files_used
+    return nil
 end
 
---- 读取 misc.slk（section / key / value 三列）。
-local function load_misc(ctx, dirs)
-    local misc = wrap_nested({})
-    local files_used = {}
-    for _, dir in ipairs(dirs) do
-        local path = U.joinpath(dir, 'misc.slk')
-        local records, err = read_records(path)
-        if records then
-            files_used[#files_used + 1] = path
-            for _, rec in ipairs(records) do
-                local f = rec.fields
-                local section = f.section
-                local key = f.key
-                if type(section) == 'string' and section ~= ''
-                    and type(key) == 'string' and key ~= '' and f.value ~= nil then
-                    local sub = misc[section]
-                    if type(sub) ~= 'table' then
-                        sub = wrap_nested({})
-                        misc[section] = sub
-                    end
-                    sub[key] = f.value
-                end
-            end
-        elseif err then
-            ctx.errors:capture('load', '[slk] ' .. path .. ': ' .. tostring(err),
-                { origin = '加载 SLK ' .. path })
-            ctx:log('error', '[slk] 解析失败: ' .. path .. ': ' .. tostring(err))
-        end
+local function parse_ini_cached(ctx, path)
+    local cached = BASE_CACHE[path]
+    if cached then return cached.root end
+    local text, read_err = U.readfile(path)
+    if not text then return nil, read_err end
+    if type(ctx.lni_parse) ~= 'function' then return nil, 'LNI 解析器尚未初始化' end
+    local root, parse_err = ctx.lni_parse(text, path)
+    if type(root) ~= 'table' then
+        return nil, parse_err and tostring(parse_err) or '解析结果不是 table'
     end
-    return misc, files_used
+    BASE_CACHE[path] = { root = root }
+    return root
 end
 
------------------------------------------------------------------------------
--- 单位元信息（供 CreateUnit / 战斗模拟使用）
------------------------------------------------------------------------------
-local RACE_MAP = {
-    human = 1, orc = 2, undead = 3, nightelf = 4, demon = 5, other = 7,
-}
+--- 基础单位从 LNI 的 hp/manan/dice1/sides1/dmgplus1 派生旧 SLK 的 realhp/realm/avgdmg1 等列。
+local function prepare_base_unit(rec)
+    local changed = {}
+    for _, name in ipairs { 'hp', 'manan', 'dice1', 'sides1', 'dmgplus1' } do
+        if rawget(rec, name) ~= nil then changed[name] = true end
+    end
+    LNI.sync_unit_derived(rec, changed, LNI.ci_map(rec))
+end
 
-local function num(v, default)
-    local n = tonumber(v)
-    if n == nil then return default end
+local function load_base_group(ctx, base_dir, group)
+    local path = U.joinpath(base_dir, OBJECT_FILES[group])
+    local root, err = parse_ini_cached(ctx, path)
+    if not root then return nil, err, path end
+    local raw = {}
+    for id, body in pairs(root) do
+        if type(id) == 'string' and id:sub(1, 1) ~= '_' and type(body) == 'table' then
+            local rec = deep_copy(body)
+            setmetatable(rec, record_mt)
+            -- LNI 基础记录用 _id/_code 表示 ID；补齐旧 SLK 的 ID 列供地图新对象继承时更新。
+            for _, field in ipairs(LEGACY_ID_FIELDS[group] or {}) do
+                if rawget(rec, field) == nil then rec[field] = id end
+            end
+            if (group == 'ability' or group == 'buff') and rawget(rec, 'code') == nil then
+                rec.code = rec._code or id
+            end
+            if group == 'unit' then prepare_base_unit(rec) end
+            raw[fourcc(id) or id] = rec
+        end
+    end
+    return raw, nil, path
+end
+
+local function misc_copy_value(value)
+    if type(value) ~= 'table' then return value end
+    local out = {}
+    for i = 1, #value do out[i] = tostring(value[i]) end
+    return table.concat(out, ',')
+end
+
+local function load_misc_base(ctx, base_dir)
+    local path = U.joinpath(base_dir, 'misc.ini')
+    local root, err = parse_ini_cached(ctx, path)
+    local misc = wrap_misc({})
+    if not root then return misc, err, path end
+    for section, body in pairs(root) do
+        if type(section) == 'string' and section:sub(1, 1) ~= '_' and type(body) == 'table' then
+            local target = wrap_misc({})
+            for key, value in pairs(body) do
+                if type(key) == 'string' and key:sub(1, 1) ~= '_' then
+                    target[key] = misc_copy_value(value)
+                end
+            end
+            misc[section] = target
+        end
+    end
+    local info_panel = rawget(misc, 'InfoPanel')
+    if info_panel ~= nil and rawget(misc, 'Info') == nil then rawset(misc, 'Info', info_panel) end
+    return misc, nil, path
+end
+
+local function count_known(tbl)
+    local n = 0
+    for _, value in pairs(tbl) do
+        if type(value) == 'table' and not value.__auto then n = n + 1 end
+    end
     return n
 end
 
+local RACE_MAP = { human = 1, orc = 2, undead = 3, nightelf = 4, neutral = 5, creep = 6 }
+
 local function is_hero_id(id_text)
-    local first = id_text:sub(1, 1)
-    return first:upper() == first and first:lower() ~= first
-end
-
-local function avg_damage(rec)
-    local avg = num(rec.avgdmg1)
-    if avg ~= nil then return avg end
-    local dice = num(rec.dice1, 0)
-    local sides = num(rec.sides1, 0)
-    local plus = num(rec.dmgplus1, 0)
-    return dice * (sides + 1) / 2 + plus
-end
-
-local function min_damage(rec)
-    local value = num(rec.mindmg1)
-    if value ~= nil then return value end
-    return num(rec.dice1, 0) + num(rec.dmgplus1, 0)
-end
-
-local function max_damage(rec)
-    local value = num(rec.maxdmg1)
-    if value ~= nil then return value end
-    return num(rec.dice1, 0) * num(rec.sides1, 0) + num(rec.dmgplus1, 0)
+    return type(id_text) == 'string' and #id_text >= 1 and id_text:match '^[A-Z]' ~= nil
 end
 
 local function register_unit_types(ctx, by_id)
     local count = 0
+    local function num(value, default)
+        local n = tonumber(value)
+        if n == nil then return default end
+        return n
+    end
     for id_text, rec in pairs(by_id) do
         local weapon_on = num(rec.weapsOn)
-        local avg = avg_damage(rec)
-        local dmin = min_damage(rec)
-        local dmax = max_damage(rec)
-        if weapon_on == nil then
-            weapon_on = (avg > 0) and 1 or 0
-        end
+        local dice = num(rec.dice1, 0)
+        local sides = num(rec.sides1, 0)
+        local bonus = num(rec.dmgplus1, 0)
+        local avg = num(rec.avgdmg1, dice * (sides + 1) / 2 + bonus)
+        local dmin = num(rec.mindmg1, dice + bonus)
+        local dmax = num(rec.maxdmg1, dice * sides + bonus)
+        if weapon_on == nil then weapon_on = (avg > 0) and 1 or 0 end
         local max_hp = num(rec.realHP, num(rec.HP, 100))
         local max_mana = num(rec.realM, num(rec.manaN, 0))
         local is_building = num(rec.isbldg, 0) == 1
         local meta = {
             name = rec.name or rec.Name or '',
+            -- LNI 的 name 是本地化显示名；旧内部英文名仍用于建筑/商店类型判定。
+            internal_name = rec._name or rec.name or '',
             hero = is_hero_id(id_text),
             level = num(rec.level, 1),
             hp = max_hp,
@@ -389,84 +268,108 @@ local function register_unit_types(ctx, by_id)
             sight = num(rec.sight, 0),
             night_sight = num(rec.nsight, 0),
         }
-        local key = fourcc(id_text)
-        ctx:register_unit_type(key or id_text, meta)
+        ctx:register_unit_type(fourcc(id_text) or id_text, meta)
         count = count + 1
     end
     return count
 end
 
------------------------------------------------------------------------------
--- 加载入口
------------------------------------------------------------------------------
---- 创建 jass.slk 实例并挂到 ctx.slk；同时把单位数据注册进 ctx.unit_types。
+--- 创建 jass.slk：基础数据来自 data/lni/Custom（或 cfg.lni_data_dir），
+--- 可叠加 --slk 指向的 INI 目录，最后叠加 --map 的地图 LNI table/*.ini。
 function M.new(ctx)
-    local dirs = {}
-    local default_dir = U.joinpath(ctx.simRoot or '.', 'data/slk')
-    dirs[#dirs + 1] = default_dir
-    local custom = ctx.cfg and ctx.cfg.slk_dir or ''
-    if custom ~= '' then dirs[#dirs + 1] = custom end
-
     local slk = {}
-    local files = {}
-    local counts = {}
+    local files, load_errors = {}, {}
+    local default_base = U.joinpath(ctx.simRoot or '.', 'data/lni/Custom')
+    local base_dir = default_base
+    local requested_base = ctx.cfg and (ctx.cfg.lni_data_dir or ctx.cfg.lni_base_dir) or ''
+    if requested_base ~= '' then
+        local resolved = resolve_lni_dir(requested_base)
+        if resolved then base_dir = resolved end
+    end
 
     for _, group in ipairs(GROUP_ORDER) do
-        local by_id, _, used = load_group(ctx, dirs, group)
-        for _, path in ipairs(used) do files[#files + 1] = path end
-        local raw = {}
-        for id_text, fields in pairs(by_id) do
-            local key = fourcc(id_text) or id_text
-            raw[key] = fields
+        local raw, err, path = load_base_group(ctx, base_dir, group)
+        if raw then
+            slk[group] = wrap_object_table(raw)
+            files[#files + 1] = path
+        else
+            local msg = ('[lni] 读取基础物编失败 %s: %s'):format(path, tostring(err))
+            load_errors[#load_errors + 1] = msg
+            ctx.errors:capture('load', msg, { origin = '加载基础 LNI 物编' })
+            ctx:log('error', msg)
+            slk[group] = wrap_object_table({})
         end
-        slk[group] = wrap_object_table(raw)
     end
-
-    local misc, misc_files = load_misc(ctx, dirs)
-    for _, path in ipairs(misc_files) do files[#files + 1] = path end
-    -- MiscMetaData 的 jass.slk 分类叫 Info，而 1.27 的 prebuilt misc 数据里的 section 叫 InfoPanel。
-    local info_panel = rawget(misc, 'InfoPanel')
-    if info_panel ~= nil and rawget(misc, 'Info') == nil then
-        rawset(misc, 'Info', info_panel)
+    local misc, misc_err, misc_path = load_misc_base(ctx, base_dir)
+    if misc_err then
+        local msg = ('[lni] 读取基础 misc.ini 失败 %s: %s'):format(misc_path, tostring(misc_err))
+        load_errors[#load_errors + 1] = msg
+        ctx.errors:capture('load', msg, { origin = '加载基础 LNI 物编' })
+        ctx:log('error', msg)
+    else
+        files[#files + 1] = misc_path
     end
     slk.misc = misc
+    -- 兼容旧 SLK 的别名。
     slk.miscsData = misc
 
-    -- 可选：w3x2lni LNI 模式地图的 table/*.ini 物编覆盖（在 1.27a 默认基本库与 --slk 之上）
+    local dirs = { base_dir }
+    local override_info
+    local slk_dir = ctx.cfg and ctx.cfg.slk_dir or ''
+    if slk_dir ~= '' then
+        local override_dir = resolve_lni_dir(slk_dir)
+        if override_dir then
+            dirs[#dirs + 1] = override_dir
+            local ok, result = pcall(LNI.apply, ctx, slk, override_dir)
+            if ok then
+                override_info = result
+            else
+                local msg = '[lni] slk_dir 叠加异常: ' .. tostring(result)
+                load_errors[#load_errors + 1] = msg
+                ctx.errors:capture('load', msg, { origin = '加载 LNI 覆盖物编' })
+                ctx:log('error', msg)
+                override_info = { files = {}, groups = {}, errors = { msg } }
+            end
+            for _, path in ipairs(override_info.files or {}) do files[#files + 1] = path end
+        else
+            local msg = ('[lni] --slk 目录中没有 unit.ini 等 INI 物编：%s'):format(tostring(slk_dir))
+            load_errors[#load_errors + 1] = msg
+            ctx.errors:capture('load', msg, { origin = '加载 LNI 覆盖物编' })
+            ctx:log('error', msg)
+        end
+    end
+
     local lni_info
     local map_dir = ctx.cfg and ctx.cfg.map_dir or ''
     if map_dir ~= '' then
-        local ok, result = pcall(function()
-            return require('sim.modules.lni_objects').apply(ctx, slk, map_dir)
-        end)
-        if ok then
-            lni_info = result
+        local has_map_script = require('sim.modules.globals').find_map_source(map_dir) ~= nil
+        local found_table = LNI.locate_table(map_dir) ~= nil
+        if not found_table and has_map_script then
+            -- --map 只提供 war3map.j 时没有 LNI table/*.ini 是正常情况。
+            lni_info = { map_dir = map_dir, files = {}, groups = {}, errors = {}, skipped = true }
         else
-            local msg = '[lni] 物编叠加异常: ' .. tostring(result)
-            ctx.errors:capture('load', msg, { origin = '加载 LNI 物编' })
-            ctx:log('error', msg)
-            lni_info = { map_dir = map_dir, errors = { msg }, files = {}, groups = {} }
+            local ok, result = pcall(LNI.apply, ctx, slk, map_dir)
+            if ok then
+                lni_info = result
+            else
+                local msg = '[lni] 地图物编叠加异常: ' .. tostring(result)
+                load_errors[#load_errors + 1] = msg
+                ctx.errors:capture('load', msg, { origin = '加载地图 LNI 物编' })
+                ctx:log('error', msg)
+                lni_info = { map_dir = map_dir, files = {}, groups = {}, errors = { msg } }
+            end
         end
         for _, path in ipairs(lni_info.files or {}) do files[#files + 1] = path end
     end
 
-    for _, group in ipairs(GROUP_ORDER) do
-        counts[group] = 0
-        for _, rec in pairs(slk[group]) do
-            if type(rec) == 'table' and not rec.__auto then
-                counts[group] = counts[group] + 1
-            end
-        end
-    end
+    local counts = {}
+    for _, group in ipairs(GROUP_ORDER) do counts[group] = count_known(slk[group]) end
 
-    -- 用最终（含 LNI 自定义/覆盖）的单位表重建 ctx.unit_types。
     local unit_by_id = {}
     for key, rec in pairs(slk.unit) do
         if type(rec) == 'table' and not rec.__auto then
             local id = rec._id
-            if not id then
-                id = type(key) == 'number' and text_of_fourcc(key) or tostring(key)
-            end
+            if not id then id = type(key) == 'number' and text_of_fourcc(key) or tostring(key) end
             if id then unit_by_id[id] = rec end
         end
     end
@@ -474,21 +377,22 @@ function M.new(ctx)
 
     ctx.slk = slk
     ctx.slk_info = {
+        backend = 'lni',
+        base_dir = base_dir,
         dirs = dirs,
         files = files,
         counts = counts,
+        slk_override = override_info,
         lni = lni_info,
-        unit_balance = (function()
-            local n = 0
-            for _ in pairs(unit_by_id) do n = n + 1 end
-            return n
-        end)(),
+        errors = load_errors,
+        unit_balance = counts.units,
     }
     return slk
 end
 
 M.fourcc = fourcc
 M.text_of_fourcc = text_of_fourcc
-M.OBJECT_GROUPS = OBJECT_GROUPS
+M.GROUP_ORDER = GROUP_ORDER
+M.resolve_lni_dir = resolve_lni_dir
 
 return M
