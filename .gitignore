@@ -15,6 +15,10 @@ desktop.ini
 *.bak
 *.tmp
 
-# 测试文件
+# 测试与示例（仅本地保留，不纳入版本库）
 *.test
-*.tests/
+tests/
+examples/
+
+# 第三方源码（仅本地保留）
+third_party/
