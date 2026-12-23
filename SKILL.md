@@ -30,9 +30,8 @@ license: MIT
 - `ffi`/`lpeglabel` 是模拟子集；`yasio` 无真实 socket；`libxl.excel` 需 `excel_data.lua` 快照，不解析二进制 xlsx；
 - 模拟报告只能作为**离线回归证据**，不要宣称“已在游戏内验证/保证线上无问题”。
 
-更细的边界与当前实现见同目录 [docs/jass-dependencies.md](docs/jass-dependencies.md)、
-[docs/architecture.md](docs/architecture.md) 的“与真实引擎的边界”，以及本目录的
-[references/boundaries.md](references/boundaries.md)。
+更细的边界与当前实现见本目录的 [references/boundaries.md](references/boundaries.md)；
+运行实现以仓库 `src/` 与 `data/` 为准。
 
 ## 路径与调用方式
 
@@ -89,7 +88,7 @@ $proj = '<地图仓库>'
 
 退出码：`0` 正常；`1` 有错误或 strict 泄漏（或语法失败等）；`2` 参数/环境错误。
 `--no-leak` 可先区分“加载/运行错误”和“初始化常驻句柄泄漏”；`--warmup N` 可把
-初始化阶段排除在基线外。详细参数见 [README.md](README.md) 或 `run.cmd --help`。
+初始化阶段排除在基线外。详细参数见 `run.cmd --help`。
 
 ## 常见任务速查
 
@@ -103,7 +102,6 @@ $proj = '<地图仓库>'
 | 读地图物编 | `--map <工程根>`；代码里 `require 'jass.slk'`，或在测试里 `ctx:unit_type_info` |
 | 读 JASS 初始变量 | `--map <工程根>` 或 `--war3map-j <war3map.j>`；`require 'jass.globals'` |
 | 校验战斗公式 | `require 'sim'` 后 `sim.combat.stats/attack/duel(...)` |
-| 运行 SIM 自身回归 | `<SIM>\test.cmd`（不会改被测地图） |
 
 ## 写一次性检查脚本（推荐给 AI）
 
@@ -158,8 +156,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<SIM>\tools\install_skill.p
 
 ## 更多资料
 
-- [README.md](README.md)：完整 CLI、模块与实现范围；
 - [references/boundaries.md](references/boundaries.md)：能力/非能力对照表；
-- [references/recipes.md](references/recipes.md)：常用命令与检查脚本模板；
-- [docs/error-guide.md](docs/error-guide.md)、[docs/leak-guide.md](docs/leak-guide.md)：排错/泄漏；
-- [docs/jass-dependencies.md](docs/jass-dependencies.md)：jass 宿主模块与平台边界。
+- [references/recipes.md](references/recipes.md)：常用命令与检查脚本模板。

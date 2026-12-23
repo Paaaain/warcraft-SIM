@@ -4,7 +4,7 @@
     将 warcraft-SIM 安装为指定魔兽地图仓库的通用 AI Skill。
 
 .DESCRIPTION
-    复制完整 SIM 运行时（run.cmd/bin/src/data/docs/tools...）到
+    复制完整 SIM 功能文件（运行器、bin/src/data、Skill 资料与安装器）到
     <TargetProject>\.github\skills\warcraft-sim\，使 AI 可通过该目录的 SKILL.md
     发现并使用它。只复制运行时与文档，不修改地图脚本，不提交。
 
@@ -56,9 +56,9 @@ if (Test-Path -LiteralPath $skillDirFull) {
 New-Item -ItemType Directory -Force -Path $skillDirFull | Out-Null
 
 $topItems = @(
-    'SKILL.md', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.gitignore',
-    'run.cmd', 'run.lua', 'setup.cmd', 'setup.ps1', 'test.cmd',
-    'bin', 'data', 'src', 'tools', 'docs', 'examples', 'references', 'tests', 'third_party'
+    'SKILL.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.gitignore',
+    'run.cmd', 'run.lua', 'setup.cmd', 'setup.ps1',
+    'bin', 'data', 'src', 'references', 'tools\install_skill.ps1'
 )
 $script:copiedFiles = 0
 
@@ -83,6 +83,10 @@ function Copy-SkillItem {
         }
     }
     elseif (Test-Path -LiteralPath $SrcPath -PathType Leaf) {
+        $parent = Split-Path -Parent $DstPath
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        }
         Copy-Item -LiteralPath $SrcPath -Destination $DstPath -Force
         $script:copiedFiles++
     }

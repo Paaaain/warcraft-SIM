@@ -5,6 +5,8 @@ tests/tmp/
 
 # 编辑器/系统
 .vs/
+.vscode/
+.idea/
 *.tmp
 *.log
 Thumbs.db
@@ -22,3 +24,11 @@ examples/
 
 # 第三方源码（仅本地保留）
 third_party/
+
+# 本地开发资料（运行与 Skill 不依赖，不纳入版本库）
+README.md
+docs/
+test.cmd
+tools/gen_api.lua
+tools/gen_coverage.lua
+tools/lint.lua
