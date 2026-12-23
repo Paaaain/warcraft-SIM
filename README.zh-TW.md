@@ -1,0 +1,126 @@
+# 魔獸虛擬 SIM · Warcraft III Lua 離線模擬器
+
+[简体中文](README.md) | [English](README.en.md) | **繁體中文**
+
+在 Windows 上不啟動 Warcraft III，直接載入地圖／框架的 Lua 原始碼，推進虛擬時間，
+定位錯誤與句柄洩漏，並驗證物編、JASS 初始化與地圖邏輯。本專案同時是一個通用 **AI Skill**：
+放到任意魔獸地圖倉庫的 `.github\skills\warcraft-sim\`，即可讓 AI 依統一流程使用 SIM。
+
+## 核心能力
+
+- **語法與執行錯誤**：以真實 Lua 5.3.5 執行，擷取語法／載入／回呼錯誤、nil 存取、參數型別錯誤與死迴圈。
+- **虛擬時間**：計時器、觸發器、事件與排程器回呼依虛擬時鐘推進，支援 `--warmup`、`--sample`。
+- **句柄與洩漏**：追蹤 location、group、timer、trigger、frame 等句柄的建立／銷毀／參考，回報洩漏位置與銷毀後使用。
+- **JASS native**：`jass.common`／`code`／`japi`／`ai` 註解 native 3490/3490 皆有本機實作；多數為狀態模型，不等同真實引擎。
+- **物編資料**：`jass.slk` 從 `data/lni/Custom/*.ini` 讀取基礎物件；`--map` 疊加地圖 `table/*.ini`。
+- **JASS 初始化**：`jass.globals` 解析 `war3map.j`，解讀常見 `config`→`main` 初始化呼叫鏈（JASS 子集）。
+- **宿主函式庫**：`jass.log/console/runtime/debug/hook/bignum/message/selector/storm` 等，以及 `jass.japi` 常見平台擴充。
+- **戰鬥輔助**：基於物編的簡化傷害／護甲／攻防／攻速／射程模擬與 `sim.combat` 介面。
+- **AI Skill**：一次性 `sim` 斷言腳本、報告輸出、明確能力邊界與安裝器。
+
+## 快速開始
+
+需要 Windows 與 PowerShell／cmd；`bin\lua53.exe`、`bin\lua53.dll` 已隨倉庫提供。
+若執行環境不完整，請執行 `setup.cmd` 修復或下載官方 Lua 5.3 執行環境。
+
+```powershell
+# 查看命令列說明
+.\run.cmd --help
+
+# 只檢查語法
+.\run.cmd "D:\MyMap\scripts\main.lua" --check
+
+# 載入冒煙測試（0 秒，列出未實作 native，暫時略過初始化常駐句柄檢查）
+.\run.cmd "D:\MyMap\scripts\main.lua" --path "D:\MyMap\scripts" --time 0 --stubs 20 --no-leak --verbose
+
+# 推進 10 秒，讀取地圖物編與 LNI 工程
+.\run.cmd "D:\MyMap\scripts\main.lua" --path "D:\MyMap\scripts" --map "D:\MyMap\package" --time 10 --sample 1 --json "D:\MyMap\build\sim-tmp\run.json"
+```
+
+`run.cmd` 會依自身位置解析執行器與資料目錄，可從任意目前目錄呼叫；地圖路徑建議使用絕對路徑。
+結束碼：`0` 正常，`1` 有錯誤或 strict 洩漏，`2` 參數或環境錯誤。
+
+### 常用選項
+
+| 選項 | 作用 |
+| --- | --- |
+| `--check` | 只檢查語法，不執行腳本 |
+| `--time N` | 載入後推進 N 秒虛擬時間 |
+| `--warmup N` | 先推進 N 秒再建立洩漏基準 |
+| `--sample N` | 每 N 秒取樣一次句柄數量 |
+| `--no-leak`／`--strict`／`--no-strict` | 控制洩漏檢查與結束碼 |
+| `--stubs [N]` | 列出未實作的 native |
+| `--verbose` | 顯示 print、日誌與遊戲訊息 |
+| `--json FILE`／`--md FILE` | 匯出 JSON／Markdown 報告 |
+| `--path DIR` | 追加 Lua 模組搜尋目錄，可重複 |
+| `--map DIR` | 地圖工程／`table` 目錄，讀取 LNI 物編並自動尋找 `war3map.j` |
+| `--data DIR` | `jass.storm`、產生檔案、`excel_data.lua` 的資料目錄 |
+| `--war3map-j FILE` | 明確指定 JASS 初始化腳本 |
+| `--compat [5.1]` | 相容舊地圖的 Lua 5.1 介面 |
+
+完整參數與執行模型見 [SKILL.md](SKILL.md) 與 `run.cmd --help`。
+
+## 作為 AI Skill 使用
+
+將**整個專案目錄**放到地圖倉庫的 `.github\skills\warcraft-sim\`，或使用內建安裝器：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" -TargetProject "D:\MyMap" -Force
+```
+
+安裝後 AI 會從該 skill 目錄的 [SKILL.md](SKILL.md) 取得觸發情境、標準流程、指令速查與安全邊界；
+安裝器只複製執行器、原始碼、資料、Skill 資料與授權聲明，不會修改地圖腳本，也不會自動提交或推送。
+
+- [SKILL.md](SKILL.md)：Agent Skill 主入口
+- [references/recipes.md](references/recipes.md)：常用指令與一次性 `sim` 檢查腳本範本
+- [references/boundaries.md](references/boundaries.md)：能力／非能力對照表
+- [tools/install_skill.ps1](tools/install_skill.ps1)：Skill 安裝器
+
+## 目錄結構
+
+```text
+.
+├─ SKILL.md                    # AI Skill 入口與使用規範
+├─ references/                 # Skill 邊界與範本
+├─ tools/install_skill.ps1     # 安裝到地圖倉庫
+├─ run.cmd / run.lua           # 執行器
+├─ setup.cmd / setup.ps1       # Lua 執行環境修復／下載
+├─ bin/                        # Lua 5.3.5 與 LNI 解析函式庫
+├─ src/                        # SIM 原始碼
+├─ data/                       # api_db、meta 與 LNI 物編基礎資料
+├─ LICENSE / THIRD_PARTY_NOTICES.md
+└─ README*.md                  # 多語言說明
+```
+
+雲端倉庫只保留執行、Skill 功能相關檔案與本說明；本機開發用的 `tests/`、`examples/`、
+`docs/`、`third_party/` 與 `test.cmd` 等已加入 `.gitignore`，不隨倉庫發布。
+
+## 物編與資料
+
+- 基礎物編：`data/lni/Custom/*.ini`（預設）或 `data/lni/Melee/*.ini`（可用 `--lni-data` 切換）。
+- 優先順序（低→高）：基礎 LNI → `--slk DIR` 額外 INI → `--map DIR` 的地圖 `table/*.ini`。
+- `--map` 支援工程根、`table` 目錄本身、`map` 子目錄；新物件可依 `_parent` 繼承並重新計算戰鬥屬性。
+- `data/lni/README.md` 說明基礎資料來源與欄位；`data/meta/` + `data/api_db.lua` 儲存 native 簽名與平台註解。
+
+## 明確邊界
+
+**這是離線狀態模擬器，不是 Warcraft III 引擎。**
+
+- 不做渲染、模型／貼圖、音訊、尋路、碰撞、真實 UI 排版或完整輸入迴圈。
+- 不讀取 MPQ/W3X/W3M 壓縮包，不產生／打包地圖，不注入遊戲程序。
+- native 多為狀態模型或簡化公式，不等同引擎記憶體／平台行為；`ffi`、`lpeglabel` 為子集。
+- 無真實 socket／HTTP／除錯器協定；`libxl.excel` 需要匯出的 `excel_data.lua`，不解析二進位 xlsx。
+- `jass.globals` 只解讀常見 JASS 初始化子集，不是完整 JASS 虛擬機。
+- SIM 通過只代表離線回歸證據，**不能取代真實遊戲內驗證**，也不能宣稱線上無問題。
+
+詳細邊界見 [references/boundaries.md](references/boundaries.md)。
+
+## 授權
+
+- 本專案程式碼：MIT，見 [LICENSE](LICENSE)。
+- 內建 Lua 5.3.5 與其他元件的授權聲明見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- Warcraft III 與各平台相關名稱歸其權利人所有。
+
+---
+
+**語言 / Languages：** [简体中文](README.md) | [English](README.en.md) | 繁體中文
