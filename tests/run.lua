@@ -56,6 +56,7 @@ local TEST_FILES = {
     'test_lni_base',
     'test_globals',
     'test_host_dependencies',
+    'test_skill',
 }
 
 local filter = arg and arg[1] or nil

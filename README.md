@@ -49,6 +49,31 @@ test.cmd
 
 ---
 
+## 作为通用 AI Skill 使用
+
+本仓库根目录自带 [`SKILL.md`](SKILL.md)，整个目录就是一个可移植的 Agent Skill：把**完整项目目录**
+（不要只复制 `SKILL.md`）放到任意魔兽地图仓库的 `.github\skills\warcraft-sim\`，AI 即可依据
+该文件在项目内调用 SIM、编写一次性检查脚本并根据报告修复/验证。也可以用内置安装器：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "<SIM>\tools\install_skill.ps1" -TargetProject "<地图仓库>" -Force
+```
+
+Skill 资料：
+
+- [`SKILL.md`](SKILL.md) — AI 触发场景、标准工作流、命令速查与必须遵守的边界；
+- [`references/recipes.md`](references/recipes.md) — 常见命令与 `sim` 断言脚本模板；
+- [`references/boundaries.md`](references/boundaries.md) — 能力/非能力对照表和不可过度承诺项；
+- [`tools/install_skill.ps1`](tools/install_skill.ps1) — 复制运行时到地图工程的安装器。
+
+**明确边界**：SIM 只是在 Windows 上运行的离线 Lua 状态模拟器，**不是 Warcraft III 引擎**，
+不读取 MPQ/W3X/W3M 压缩包，不负责打包/渲染/音频/寻路/联机同步；LNI 物编、JASS 初始化、
+宿主库和平台 API 都有明确的状态建模/占位边界（见 [`docs/jass-dependencies.md`](docs/jass-dependencies.md)
+与 [`references/boundaries.md`](references/boundaries.md)）。SIM 通过只是离线回归证据，
+不能替代真实游戏内验证，也不会在技能使用过程中自动提交/推送或修改无关文件。
+
+---
+
 ## 跑真实地图工程
 
 ### 用 w3x2lni 构建出来的地图 Lua
@@ -527,7 +552,7 @@ return R
 ## 测试
 
 ```
-test.cmd                 # 全部（290 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
+test.cmd                 # 全部（292 用例：核心/扩展 + code/japi/ai 补充用例 + 模块集成自测）
 test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 ```
 
@@ -545,6 +570,7 @@ test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
   与 `test_host_modules.lua`（日志过滤/落盘、控制台输入队列、任意精度模幂/SHA-1、钩子拦截、runtime 属性与错误回调）。
 - `jass.globals` 用例：`test_globals.lua`（war3map.j 声明/注释/字符串/数组/常量、`config→main` 自定义函数链/局部变量/循环/返回值/`ExecuteFunc`、CreateUnit 等调用、JASS 触发器 action/condition 回调桥接、函数初始化降级、`--map` 自动发现、损坏脚本、BOM/多 globals 块与 CLI 选项）。
 - 宿主依赖用例：`test_host_dependencies.lua`（message 句柄列表、japi 目标类型/血条/字体兼容字段、register_japi 转发、SetUnitUserData 句柄、post_message、libxl.excel 快照回退、network/debugger/snapshot、debug.functiondef/globaldef）。
+- AI Skill 用例：`test_skill.lua`（SKILL.md frontmatter/资料链接/无具体工程硬编码、运行时与安装器清单自包含）。
 - 物编基础用例：`test_lni_base.lua`（data/lni Custom/Melee 选择、全部文件为 .ini、LNI 原始字段与旧驼峰/数组别名兼容、misc 别名）；`test_lni_objects.lua` 覆盖基础 INI → `--slk` INI → 地图 `table/*.ini` 的优先级与继承。
 - native 全覆盖用例：`test_code_ext_a/b.lua`（Blizzard.j 包装/Melee/排行榜/对话框/存档句柄等）、
   `test_japi_unit_ext.lua` + `test_japi_misc_ext.lua`（单位/技能字段、buff、位/字符串、EffectGroup、
@@ -564,6 +590,7 @@ test.cmd 泄漏            # 只跑名字包含“泄漏”的用例
 - [docs/native-coverage.md](docs/native-coverage.md) — 已实现 / 未实现 native 全量清单
 - [docs/gap-audit.md](docs/gap-audit.md) — 查漏补缺审计与下一批可制作项
 - [docs/jass-dependencies.md](docs/jass-dependencies.md) — jass 宿主库依赖清单、补齐项与剩余平台边界
+- [SKILL.md](SKILL.md) — 通用 AI Skill 入口（安装到地图项目 `.github\skills\warcraft-sim\` 使用）
 - [docs/native-module-contract.md](docs/native-module-contract.md) — 扩展 native 的契约
 
 ---
