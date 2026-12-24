@@ -95,10 +95,10 @@ vm:globals(); vm:functions(); vm:stats(); vm:warnings(); vm:call_index(index)
 native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现（其余同名 API native
 可以由 hook 覆盖）。Lua 层不复制 JASS 词法/语法/求值器。
 
-主分支的 SIM 集成位于另一条分支 `feat/jass-vm-dll`：`src/sim/jass_prelude.lua` 从
-`data/api_db.lua` 生成前置声明，`src/sim/modules/globals.lua` 已改为调用
-`bin/jass_vm.dll`（无 JASS VM 时的旧 Lua 解释器已移除）。该分支在共享的本地 292 个
-Lua SIM 检查上全部通过（包括 JASS 全局、原生调用、触发器动作/条件桥接与 `jass.debug.globaldef`）。
+主分支（`main`）的 SIM 集成：`src/sim/jass_prelude.lua` 从 `data/api_db.lua` 生成前置声明，
+`src/sim/modules/globals.lua` 已改为调用 `bin/jass_vm.dll`（旧 Lua JASS 解释器已移除）。
+接入后在共享的本地 292 个 Lua SIM 检查上全部通过（包括 JASS 全局、原生调用、触发器
+动作/条件桥接与 `jass.debug.globaldef`）。
 
 ## 构建与测试
 
@@ -256,7 +256,7 @@ assert_eq!(stats.output, vec!["14"]);
   用于 Lua 语法检查；`jass_vm.dll` 也动态链接该运行时，便于离线使用；
 - 新增 `crates/jass-vm-lua`：手写 Lua 5.3 C API FFI（无第三方 crate），把 JASS VM
   暴露为 `luaopen_jass_vm` DLL；为 SIM 集成增加计数器、全局/数组访问、`call_name`/
-  `call_index`、块注释和 native hook；Lua 侧适配与测试位于 `feat/jass-vm-dll` 分支。
+  `call_index`、块注释和 native hook；Lua 侧适配位于 `src/sim/`。
 
 `jass-vm` 新增代码沿用本仓库 MIT 许可； vendored 代码仍按 MIT OR Apache-2.0 提供。
 
