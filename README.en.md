@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 444 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 449 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. Forty-one
   non-stateful stubs were also moved into the bridge (nine core save/placement/constant
   stubs, 21 no-op/query stubs, and 11 visibility/structure constant queries). These changes live on
@@ -205,6 +205,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   in the bridge (fields proxy supports __pairs); CreateCameraSetup still creates the Lua
   handle and wraps its state. Ten visibility constant queries plus GetPlayerStructureCount
   (11 non-state queries) also moved to the bridge with exact common.j declarations.
+- **Stateful common migration: ping / alliance / player score**: ctx.game.pings list now
+  lives in VM (2 PingMinimap* natives in the bridge); the player alliance table became a
+  nested live proxy (rows support __pairs) with 2 Get/SetPlayerAlliance natives in the
+  bridge; st.scores became a live map proxy with GetPlayerScore in the bridge.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,

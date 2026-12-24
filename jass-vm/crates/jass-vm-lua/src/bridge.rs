@@ -35,6 +35,7 @@ const GAME_SETTINGS_ID: u32 = 0xFFFF_0009;
 const CAMERA_STATE_ID: u32 = 0xFFFF_000A;
 const PLAYER_STATE_ID: u32 = 0xFFFF_000B;
 const CAMERA_SETUP_STATE_ID: u32 = 0xFFFF_000C;
+const PING_STATE_ID: u32 = 0xFFFF_000D;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -397,6 +398,11 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "IsFoggedToPlayer",
     "IsMaskedToPlayer",
     "GetPlayerStructureCount",
+    "PingMinimap",
+    "PingMinimapEx",
+    "GetPlayerAlliance",
+    "SetPlayerAlliance",
+    "GetPlayerScore",
 ];
 
 #[derive(Clone, Debug)]
@@ -2720,6 +2726,40 @@ fn setup_number(shared: &Shared, id: i64, field: &str, default: f64) -> f64 {
         Some(FieldValue::Int(value)) => value as f64,
         _ => default,
     }
+}
+
+fn alliance_key(src: i64, dst: i64, field: &str) -> String {
+    format!("alliance:{src}:{dst}:{field}")
+}
+
+fn set_alliance(shared: &Shared, src: i64, dst: i64, which: i64, value: bool) {
+    let key = alliance_key(src, dst, &format!("flag:{which}"));
+    if shared.object_field(PLAYER_STATE_ID, &key).is_none() {
+        let count = match shared.object_field(PLAYER_STATE_ID, &alliance_key(src, dst, "count")) {
+            Some(FieldValue::Int(value)) => value,
+            _ => 0,
+        } + 1;
+        shared.set_object_int(PLAYER_STATE_ID, &alliance_key(src, dst, "count"), count);
+        shared.set_object_int(
+            PLAYER_STATE_ID,
+            &alliance_key(src, dst, &format!("key:{count}")),
+            which,
+        );
+    }
+    shared.set_object_bool(PLAYER_STATE_ID, &key, value);
+}
+
+fn append_ping(shared: &Shared, x: f64, y: f64, duration: f64) {
+    let count = match shared.object_field(PING_STATE_ID, "pings.count") {
+        Some(FieldValue::Int(value)) => value,
+        _ => 0,
+    } + 1;
+    shared.set_object_int(PING_STATE_ID, "pings.count", count);
+    let prefix = format!("ping:{count}:");
+    shared.set_object_real(PING_STATE_ID, &format!("{prefix}x"), x);
+    shared.set_object_real(PING_STATE_ID, &format!("{prefix}y"), y);
+    shared.set_object_real(PING_STATE_ID, &format!("{prefix}duration"), duration);
+    shared.set_object_real(PING_STATE_ID, &format!("{prefix}time"), 0.0);
 }
 
 /// `(operation, kind)` for game-cache natives that the VM serves directly.
@@ -8336,6 +8376,107 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                   _args: &[Value]|
                   -> Result<Option<Value>, RuntimeError> {
                 Ok(Some(Value::Integer(0)))
+            },
+        ),
+    );
+    for (name, declared_args, extended) in [
+        (
+            "PingMinimap",
+            "takes real p0, real p1, real p2 returns nothing",
+            false,
+        ),
+        (
+            "PingMinimapEx",
+            "takes real p0, real p1, real p2, integer p3, integer p4, integer p5, boolean p6 returns nothing",
+            true,
+        ),
+    ] {
+        let ping_shared = shared.clone();
+        table.register(
+            &format!("native {name} {declared_args}"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let _ = extended;
+                    append_ping(
+                        &ping_shared,
+                        f64::from(real_value(args.first())),
+                        f64::from(real_value(args.get(1))),
+                        f64::from(real_value(args.get(2))),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    let player_score_shared = shared.clone();
+    table.register(
+        "native GetPlayerScore takes player p0, playerscore p1 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_score_shared, args.first()).unwrap_or(-1));
+                let which = int_value(args.get(1));
+                let value = match player_score_shared
+                    .object_field(PLAYER_STATE_ID, &player_key(pid, &format!("score:{which}")))
+                {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => 0,
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let player_alliance_get_shared = shared.clone();
+    table.register(
+        "native GetPlayerAlliance takes player p0, player p1, alliancetype p2 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let src = i64::from(
+                    player_id_arg(&player_alliance_get_shared, args.first()).unwrap_or(-1),
+                );
+                let dst = i64::from(
+                    player_id_arg(&player_alliance_get_shared, args.get(1)).unwrap_or(-1),
+                );
+                let which = int_value(args.get(2));
+                let value = match player_alliance_get_shared.object_field(
+                    PLAYER_STATE_ID,
+                    &alliance_key(src, dst, &format!("flag:{which}")),
+                ) {
+                    Some(FieldValue::Bool(value)) => value,
+                    _ => false,
+                };
+                Ok(Some(Value::Boolean(value)))
+            },
+        ),
+    );
+    let player_alliance_set_shared = shared.clone();
+    table.register(
+        "native SetPlayerAlliance takes player p0, player p1, alliancetype p2, boolean p3 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let src = i64::from(
+                    player_id_arg(&player_alliance_set_shared, args.first()).unwrap_or(-1),
+                );
+                let dst = i64::from(
+                    player_id_arg(&player_alliance_set_shared, args.get(1)).unwrap_or(-1),
+                );
+                set_alliance(
+                    &player_alliance_set_shared,
+                    src,
+                    dst,
+                    int_value(args.get(2)),
+                    bool_value(args.get(3)),
+                );
+                Ok(None)
             },
         ),
     );

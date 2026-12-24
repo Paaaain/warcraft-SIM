@@ -24,6 +24,7 @@ local PLAYER_MIGRATED = {
 }
 local PLAYER_DEFAULTS = { selectable = true, handicap_xp = 1.0 }
 local CAMERA_SETUP_STATE_ID = 0xFFFF000C
+local PING_STATE_ID = 0xFFFF000D
 
 -- Camera setup state lives in VM object fields keyed by setup handle id:
 -- x/y, field:<id> values and an append-only fieldkey:<n> list for __pairs.
@@ -135,8 +136,91 @@ local function make_player_state_proxy(ctx, raw)
             vm:obj_set_field(PLAYER_STATE_ID, prefix .. field, raw[field])
         end
     end
+    local scores = setmetatable({}, {
+        __index = function(_, which)
+            return vm:obj_get_field(PLAYER_STATE_ID,
+                prefix .. 'score:' .. tostring(which))
+        end,
+        __newindex = function(_, which, value)
+            vm:obj_set_field(PLAYER_STATE_ID,
+                prefix .. 'score:' .. tostring(which), value)
+        end,
+    })
+    if type(raw.scores) == 'table' then
+        for which, value in pairs(raw.scores) do
+            local key = prefix .. 'score:' .. tostring(which)
+            if vm:obj_get_field(PLAYER_STATE_ID, key) == nil then
+                vm:obj_set_field(PLAYER_STATE_ID, key, value)
+            end
+        end
+    end
+    local alliance_rows = {}
+    local function alliance_row(dst)
+        local existing = alliance_rows[dst]
+        if existing then return existing end
+        local row_prefix = 'alliance:' .. tostring(pid) .. ':'
+            .. tostring(dst) .. ':'
+        local row = setmetatable({}, {
+            __index = function(_, which)
+                return vm:obj_get_field(PLAYER_STATE_ID,
+                    row_prefix .. 'flag:' .. tostring(which))
+            end,
+            __newindex = function(_, which, value)
+                local key = row_prefix .. 'flag:' .. tostring(which)
+                if value ~= nil
+                    and vm:obj_get_field(PLAYER_STATE_ID, key) == nil then
+                    local n = vm:obj_get_field(PLAYER_STATE_ID,
+                        row_prefix .. 'count')
+                    if type(n) ~= 'number' then n = 0 end
+                    n = n + 1
+                    vm:obj_set_field(PLAYER_STATE_ID,
+                        row_prefix .. 'key:' .. n, which)
+                    vm:obj_set_field(PLAYER_STATE_ID,
+                        row_prefix .. 'count', n)
+                end
+                vm:obj_set_field(PLAYER_STATE_ID, key, value)
+            end,
+            __pairs = function()
+                local i = 0
+                return function()
+                    while true do
+                        i = i + 1
+                        local which = vm:obj_get_field(PLAYER_STATE_ID,
+                            row_prefix .. 'key:' .. i)
+                        if which == nil then return nil end
+                        local value = vm:obj_get_field(PLAYER_STATE_ID,
+                            row_prefix .. 'flag:' .. tostring(which))
+                        if value ~= nil then return which, value end
+                    end
+                end
+            end,
+        })
+        alliance_rows[dst] = row
+        return row
+    end
+    if type(raw.alliance) == 'table' then
+        for dst, entry in pairs(raw.alliance) do
+            if type(entry) == 'table' then
+                local row = alliance_row(dst)
+                for which, flag in pairs(entry) do
+                    row[which] = flag
+                end
+            end
+        end
+    end
+    local alliance = setmetatable({}, {
+        __index = function(_, dst) return alliance_row(dst) end,
+        __newindex = function(_, dst, value)
+            if type(value) == 'table' then
+                local row = alliance_row(dst)
+                for which, flag in pairs(value) do row[which] = flag end
+            end
+        end,
+    })
     local proxy = setmetatable({}, {
         __index = function(_, key)
+            if key == 'scores' then return scores end
+            if key == 'alliance' then return alliance end
             if PLAYER_MIGRATED[key] then
                 local value = vm:obj_get_field(PLAYER_STATE_ID, prefix .. key)
                 if value ~= nil then return value end
@@ -146,6 +230,18 @@ local function make_player_state_proxy(ctx, raw)
             return raw[key]
         end,
         __newindex = function(_, key, value)
+            if key == 'scores' then
+                if type(value) == 'table' then
+                    for which, score in pairs(value) do scores[which] = score end
+                end
+                return
+            end
+            if key == 'alliance' then
+                if type(value) == 'table' then
+                    for dst, entry in pairs(value) do alliance[dst] = entry end
+                end
+                return
+            end
             if PLAYER_MIGRATED[key] then
                 vm:obj_set_field(PLAYER_STATE_ID, prefix .. key, value)
             else
@@ -155,6 +251,51 @@ local function make_player_state_proxy(ctx, raw)
     })
     PLAYER_PROXIES[proxy] = true
     return proxy
+end
+
+-- PingMinimap* history list: { x, y, duration, time } entries in VM fields.
+local function make_ping_list(ctx, raw)
+    raw = raw or {}
+    local vm = ctx.handle.vm
+    local function entry(index)
+        local prefix = 'ping:' .. index .. ':'
+        local x = vm:obj_get_field(PING_STATE_ID, prefix .. 'x')
+        if x == nil then return nil end
+        return {
+            x = x,
+            y = vm:obj_get_field(PING_STATE_ID, prefix .. 'y') or 0.0,
+            duration = vm:obj_get_field(PING_STATE_ID, prefix .. 'duration') or 0.0,
+            time = vm:obj_get_field(PING_STATE_ID, prefix .. 'time') or 0.0,
+        }
+    end
+    local list = setmetatable({}, {
+        __len = function()
+            local count = vm:obj_get_field(PING_STATE_ID, 'pings.count')
+            if type(count) ~= 'number' then return 0 end
+            return count
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            return entry(index)
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' or type(value) ~= 'table' then return end
+            local prefix = 'ping:' .. index .. ':'
+            vm:obj_set_field(PING_STATE_ID, prefix .. 'x', value.x or 0.0)
+            vm:obj_set_field(PING_STATE_ID, prefix .. 'y', value.y or 0.0)
+            vm:obj_set_field(PING_STATE_ID, prefix .. 'duration',
+                value.duration or 0.0)
+            vm:obj_set_field(PING_STATE_ID, prefix .. 'time', value.time or 0.0)
+            local count = vm:obj_get_field(PING_STATE_ID, 'pings.count')
+            if type(count) ~= 'number' or count < index then
+                vm:obj_set_field(PING_STATE_ID, 'pings.count', index)
+            end
+        end,
+    })
+    if type(raw) == 'table' then
+        for index, value in ipairs(raw) do list[index] = value end
+    end
+    return list
 end
 
 -- Camera scalar fields, camera fields map and bounds array live in VM object
@@ -343,6 +484,7 @@ end
 function R.install(ctx, api)
     local common = {}
     local C = api.modules['jass.common'] or {}
+    ctx.game.pings = make_ping_list(ctx, ctx.game.pings)
 
     -- 玩家标量状态代理：包裹初始化的 16 个玩家状态表，并同步 handle rec.state。
     -- init_players 在 native 安装之后才运行，因此通过 after_init_players 钩子延后包裹。
