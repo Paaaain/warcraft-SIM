@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 34 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 131 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. These changes live on
   `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
 - **Stateful common migration: RNG slice**: `SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
@@ -66,6 +66,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   and 24 `Store*/GetStored*/HaveStored*/FlushStored*/SyncStored*` natives use VM cache state;
   JASS natives and Lua gamecache wrappers share VM entries, and `RestoreUnit` reads the
   saved unit id from VM cache.
+- **Stateful common migration: hashtable slice**: 97 `Save*/Load*/HaveSaved*/RemoveSaved*`,
+  `FlushParentHashtable` and `FlushChildHashtable` natives use typed VM hashtable state;
+  `state.parents` remains a compatibility proxy, preserving JAPI `handle_type` and all
+  `*Handle` value types.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,

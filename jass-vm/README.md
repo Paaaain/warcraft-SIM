@@ -111,6 +111,8 @@ vm:game_get_difficulty(); vm:game_set_difficulty(1)
 vm:game_get_paused(); vm:game_set_paused(true)
 -- gamecache 状态：key 为 mission\0key
 vm:cache_set(handle_id, key, 'integer', 42); vm:cache_get(handle_id, key, 'integer')
+-- hashtable 状态：parent/child 整数键，entry 打包为 kind/value/handle_type
+vm:hashtable_set(handle_id, 1, 2, 'integer', 42, nil); vm:hashtable_get(handle_id, 1, 2)
 
 -- 非 common.j 的 native 可通过 VM 的 Lua native API 逐个注册；
 -- 回调签名与 set_native_hook 相同，优先级高于通用 hook。
@@ -168,6 +170,15 @@ gamecache 包装改为调用 `vm:cache_set` / `cache_get` / `cache_has` / `cache
 `cache_flush` / `cache_flush_prefix`；`RestoreUnit` 从 VM cache 取单位 id 后还原句柄。
 `InitGameCache` 仍由 Lua 分配 gamecache 句柄（句柄/状态边界），但条目数据在 VM。
 
+### 状态型 common：hashtable 切片
+
+97 个 hashtable 原生已由 VM bridge 的 typed hashtable 状态执行：`Save*` / `Load*` /
+`HaveSaved*` / `RemoveSaved*`（标量与全部 `*Handle` 类型）、`FlushParentHashtable`、
+`FlushChildHashtable`。`InitHashtable` 仍由 Lua 分配句柄。SIM 的 `state.parents` 是
+只读兼容代理（保留 JAPI `kind`/`value`/`handle_type` 读写和 `Load*` 的句柄代理转换），
+Lua 包装与 JASS bridge 共享同一份 VM 条目；DLL 提供 `vm:hashtable_set` /
+`hashtable_get` / `hashtable_remove` / `hashtable_flush` / `hashtable_flush_child`。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -192,7 +203,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 5 + gamecache 26 已迁入 VM；其余 1053 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 5 + gamecache 26 + hashtable 97 已迁入 VM；其余 956 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

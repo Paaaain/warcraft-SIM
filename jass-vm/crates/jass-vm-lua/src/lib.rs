@@ -17,7 +17,7 @@ use std::ffi::{CString, c_char, c_int, c_void};
 use std::mem::size_of;
 use std::ptr;
 
-use bridge::{Bridge, CacheValue};
+use bridge::{Bridge, CacheValue, HashtableEntry, HashtableMeta, HashtableValue};
 use ffi::*;
 
 const LUA_UPVALUE1: c_int = LUA_REGISTRYINDEX - 1;
@@ -710,6 +710,157 @@ unsafe extern "C" fn lua_cache_flush_prefix(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_hashtable_set(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(parent), Some(child)) = (
+        unsafe { get_integer(state, 2) },
+        unsafe { get_integer(state, 3) },
+        unsafe { get_integer(state, 4) },
+    ) else {
+        return unsafe { push_error(state, "hashtable handle/parent/child must be integers") };
+    };
+    let kind = match unsafe { read_string_argument(state, 5, "hashtable entry kind") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let value = match kind.as_str() {
+        "integer" => match unsafe { get_integer(state, 6) } {
+            Some(value) => HashtableValue::Int(value),
+            None => return unsafe { push_error(state, "hashtable integer value required") },
+        },
+        "real" => match unsafe { get_number(state, 6) } {
+            Some(value) => HashtableValue::Real(value),
+            None => return unsafe { push_error(state, "hashtable real value required") },
+        },
+        "boolean" => HashtableValue::Bool(unsafe { lua_toboolean(state, 6) } != 0),
+        "string" => HashtableValue::Str(unsafe { get_string(state, 6) }.unwrap_or_default()),
+        _ => {
+            let id = if unsafe { lua_type(state, 6) } == LUA_TNIL {
+                0
+            } else {
+                match unsafe { get_integer(state, 6) } {
+                    Some(value) => value,
+                    None => {
+                        return unsafe {
+                            push_error(state, "hashtable handle value must be an id")
+                        };
+                    }
+                }
+            };
+            HashtableValue::Handle(id as u32)
+        }
+    };
+    let handle_type = match unsafe { lua_type(state, 7) } {
+        LUA_TNIL => None,
+        LUA_TNUMBER => unsafe { get_integer(state, 7) }.map(HashtableMeta::Int),
+        LUA_TSTRING => unsafe { get_string(state, 7) }.map(HashtableMeta::Str),
+        _ => None,
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.hashtable_set(
+        handle as u32,
+        parent as i32,
+        child as i32,
+        HashtableEntry {
+            kind,
+            value,
+            handle_type,
+        },
+    );
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_hashtable_get(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(parent), Some(child)) = (
+        unsafe { get_integer(state, 2) },
+        unsafe { get_integer(state, 3) },
+        unsafe { get_integer(state, 4) },
+    ) else {
+        return unsafe { push_error(state, "hashtable handle/parent/child must be integers") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let Some(entry) = bridge
+        .shared
+        .hashtable_get(handle as u32, parent as i32, child as i32)
+    else {
+        unsafe { lua_pushnil(state) };
+        return 1;
+    };
+    unsafe {
+        push_str(state, &entry.kind);
+        match entry.value {
+            HashtableValue::Int(value) => lua_pushinteger(state, value),
+            HashtableValue::Real(value) => lua_pushnumber(state, value),
+            HashtableValue::Bool(value) => lua_pushboolean(state, i32::from(value)),
+            HashtableValue::Str(value) => push_str(state, &value),
+            HashtableValue::Handle(id) => lua_pushinteger(state, i64::from(id)),
+        }
+        match entry.handle_type {
+            Some(HashtableMeta::Int(value)) => lua_pushinteger(state, value),
+            Some(HashtableMeta::Str(value)) => push_str(state, &value),
+            None => lua_pushnil(state),
+        }
+    }
+    3
+}
+
+unsafe extern "C" fn lua_hashtable_remove(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(parent), Some(child)) = (
+        unsafe { get_integer(state, 2) },
+        unsafe { get_integer(state, 3) },
+        unsafe { get_integer(state, 4) },
+    ) else {
+        return unsafe { push_error(state, "hashtable handle/parent/child must be integers") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.hashtable_remove(
+                handle as u32,
+                parent as i32,
+                child as i32,
+                None,
+            )),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_hashtable_flush(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "hashtable handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.hashtable_flush(handle as u32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_hashtable_flush_child(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(parent)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "hashtable handle/parent must be integers") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge
+        .shared
+        .hashtable_flush_child(handle as u32, parent as i32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_register_native(state: *mut c_void) -> c_int {
     let name = match unsafe { read_string_argument(state, 2, "native name") } {
         Ok(value) => value,
@@ -839,6 +990,16 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "cache_remove", lua_cache_remove);
         set_module_function(state, module, "cache_flush", lua_cache_flush);
         set_module_function(state, module, "cache_flush_prefix", lua_cache_flush_prefix);
+        set_module_function(state, module, "hashtable_set", lua_hashtable_set);
+        set_module_function(state, module, "hashtable_get", lua_hashtable_get);
+        set_module_function(state, module, "hashtable_remove", lua_hashtable_remove);
+        set_module_function(state, module, "hashtable_flush", lua_hashtable_flush);
+        set_module_function(
+            state,
+            module,
+            "hashtable_flush_child",
+            lua_hashtable_flush_child,
+        );
         set_module_function(state, module, "handle_alloc", lua_handle_alloc);
         set_module_function(state, module, "handle_release", lua_handle_release);
         set_module_function(state, module, "handle_count", lua_handle_count);

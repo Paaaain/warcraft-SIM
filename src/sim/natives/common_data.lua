@@ -8,6 +8,81 @@ local function new_hashtable()
     return { parents = {} }
 end
 
+local HASHTABLE_SCALAR_KINDS = {
+    integer = true,
+    real = true,
+    boolean = true,
+    string = true,
+}
+
+-- Hashtable entries live in the VM. The old `state.parents[parent][child]`
+-- layout is kept as a transparent Lua proxy for JAPI/common_data_ext/tests.
+local function make_hashtable_parents(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local buckets = {}
+
+    local function entry_from_vm(parent, child)
+        local kind, value, handle_type = vm:hashtable_get(handle_id, parent, child)
+        if kind == nil then return nil end
+        if not HASHTABLE_SCALAR_KINDS[kind] and type(value) == 'number' then
+            if value == 0 then
+                value = nil
+            else
+                local rec = ctx.handle:rec_of(value)
+                if rec then value = ctx.handle:wrap(rec) end
+            end
+        end
+        return { kind = kind, value = value, handle_type = handle_type }
+    end
+
+    local function bucket_for(parent)
+        local bucket = buckets[parent]
+        if bucket then return bucket end
+        bucket = setmetatable({}, {
+            __index = function(_, child)
+                return entry_from_vm(parent, child)
+            end,
+            __newindex = function(_, child, entry)
+                if entry == nil then
+                    vm:hashtable_remove(handle_id, parent, child)
+                    return
+                end
+                if type(entry) ~= 'table' then return end
+                local kind = entry.kind
+                if type(kind) ~= 'string' then return end
+                local value = entry.value
+                if not HASHTABLE_SCALAR_KINDS[kind] then
+                    if value == nil then
+                        value = 0
+                    elseif type(value) == 'table' or type(value) == 'userdata' then
+                        value = ctx.handle:id_of(value)
+                    end
+                end
+                vm:hashtable_set(handle_id, parent, child, kind, value, entry.handle_type)
+            end,
+        })
+        buckets[parent] = bucket
+        return bucket
+    end
+
+    return setmetatable({}, {
+        __index = function(_, parent)
+            return bucket_for(parent)
+        end,
+        __newindex = function(_, parent, value)
+            if value == nil then
+                vm:hashtable_flush_child(handle_id, parent)
+                return
+            end
+            if type(value) == 'table' then
+                for child, entry in pairs(value) do
+                    bucket_for(parent)[child] = entry
+                end
+            end
+        end,
+    })
+end
+
 local function new_cache(name)
     return { name = name or '', entries = {}, flushed = false }
 end
@@ -102,21 +177,25 @@ function R.install(ctx, api)
     -- 哈希表
     -------------------------------------------------------------------
     common.InitHashtable = function()
-        return ctx.handle:create('hashtable', new_hashtable())
+        local ht = ctx.handle:create('hashtable', new_hashtable())
+        local rec = ctx.handle:rec_of(ht)
+        rec.state.parents = make_hashtable_parents(ctx, rec.id)
+        return ht
     end
     common.FlushParentHashtable = function(_, ht)
-        local st = H.state(ctx, ht, 'hashtable', 'FlushParentHashtable')
-        st.parents = {}
+        local _, proxy = H.state(ctx, ht, 'hashtable', 'FlushParentHashtable')
+        ctx.handle.vm:hashtable_flush(ctx.handle:id_of(proxy))
     end
     common.FlushChildHashtable = function(_, ht, parent)
-        local st = H.state(ctx, ht, 'hashtable', 'FlushChildHashtable')
-        st.parents[H.integer(parent, 'FlushChildHashtable')] = nil
+        local _, proxy = H.state(ctx, ht, 'hashtable', 'FlushChildHashtable')
+        ctx.handle.vm:hashtable_flush_child(
+            ctx.handle:id_of(proxy), H.integer(parent, 'FlushChildHashtable'))
     end
     -- 部分平台扩展：DestroyHashtable
     common.DestroyHashtable = function(_, ht)
         if ht == nil then return end
-        local st = H.state(ctx, ht, 'hashtable', 'DestroyHashtable')
-        st.parents = {}
+        local _, proxy = H.state(ctx, ht, 'hashtable', 'DestroyHashtable')
+        ctx.handle.vm:hashtable_flush(ctx.handle:id_of(proxy))
         ctx.handle:destroy(ht, 'DestroyHashtable')
     end
 
@@ -130,6 +209,7 @@ function R.install(ctx, api)
                     local st = H.state(ctx, ht, 'hashtable', name)
                     set_entry(st, H.integer(parent, name), H.integer(child, name), kind,
                         coerce_value(ctx, kind, value, name))
+                    if kind == 'string' or name:match('Handle$') then return true end
                 end
             end
         end

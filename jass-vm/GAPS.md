@@ -30,6 +30,12 @@
   bridge 的 cache 状态执行；`SyncStored*` 仍为无副作用空操作。DLL 新增
   `vm:cache_set/get/has/remove/flush/flush_prefix`；SIM 的 gamecache Lua 包装改为
   VM 适配，`RestoreUnit` 从 VM cache 读取单位 id 再还原句柄。
+- **状态型 common 第四切片（hashtable）已迁移**：97 个 hashtable 原生
+  （`InitHashtable` 之外的 `Save*/Load*/HaveSaved*/RemoveSaved*`、`FlushParentHashtable`、
+  `FlushChildHashtable`）由 VM bridge 的 typed hashtable 状态执行；新增
+  `vm:hashtable_set/get/remove/flush/flush_child`。SIM 的 `state.parents` 保留为只读
+  兼容代理（JAPI `handle_type`/`entry.kind` 继续可用），Lua 包装和 JASS 镜像共享状态；
+  `InitHashtable` 仍由 Lua 分配句柄，`RestoreUnit` 等世界逻辑仍在 Lua。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -55,7 +61,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：1053 个 common.j native 仍由 Lua 实现
+## 缺口 2：956 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -64,7 +70,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | --- | ---: |
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
 | `common_ui.lua`（UI/sound/effect/lightning/multiboard/dialog…） | 208 |
-| `common_data.lua`（hashtable/pool/stock…；gamecache 26 个已迁移） | 114 |
+| `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 个已迁移） | 17 |
 | `common_game.lua`（camera/game/selection/settings…） | 127 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
@@ -73,7 +79,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_core.lua`（time/save/game type…；RNG 3 + 游戏状态 5 个已迁移） | 17 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **1053** |
+| **合计** | **956** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -82,7 +88,8 @@ VM 内，则需要按子系统迁移状态模型。
 
 已迁移：`common_core` 的 RNG 3 个（`SetRandomSeed`、`GetRandomInt`、`GetRandomReal`）
 与游戏状态 5 个（`GetGameSpeed`、`SetGameSpeed`、`GetGameDifficulty`、
-`SetGameDifficulty`、`PauseGame`）；`common_data` 的 gamecache 26 个。
+`SetGameDifficulty`、`PauseGame`）；`common_data` 的 gamecache 26 个；hashtable 97 个
+（含 `common_data_ext` 的 `HaveSavedHandle`/`RemoveSavedHandle`）。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

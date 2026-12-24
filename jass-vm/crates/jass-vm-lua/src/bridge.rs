@@ -49,6 +49,30 @@ pub struct CacheEntry {
     pub value: CacheValue,
 }
 
+#[derive(Clone, Debug)]
+pub enum HashtableValue {
+    Int(i64),
+    Real(f64),
+    Bool(bool),
+    Str(String),
+    Handle(u32),
+}
+
+#[derive(Clone, Debug)]
+pub enum HashtableMeta {
+    Int(i64),
+    Str(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct HashtableEntry {
+    pub kind: String,
+    pub value: HashtableValue,
+    pub handle_type: Option<HashtableMeta>,
+}
+
+pub type HashtableBuckets = HashMap<u32, HashMap<i32, HashMap<i32, HashtableEntry>>>;
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -63,6 +87,8 @@ pub struct Shared {
     pub game_paused: Cell<bool>,
     /// Per-runtime game-cache entries: cache handle -> `mission\0key` -> entry.
     pub caches: RefCell<HashMap<u32, HashMap<String, CacheEntry>>>,
+    /// Per-runtime hashtable entries: handle -> parent -> child -> entry.
+    pub hashtables: RefCell<HashtableBuckets>,
 }
 
 impl Shared {
@@ -77,6 +103,7 @@ impl Shared {
             game_difficulty: Cell::new(2),
             game_paused: Cell::new(false),
             caches: RefCell::new(HashMap::new()),
+            hashtables: RefCell::new(HashMap::new()),
         })
     }
 
@@ -168,6 +195,58 @@ impl Shared {
         if let Some(entries) = self.caches.borrow_mut().get_mut(&handle) {
             entries.retain(|key, _| !key.starts_with(prefix));
         }
+    }
+
+    pub fn hashtable_set(&self, handle: u32, parent: i32, child: i32, entry: HashtableEntry) {
+        self.hashtables
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .entry(parent)
+            .or_default()
+            .insert(child, entry);
+    }
+
+    pub fn hashtable_get(&self, handle: u32, parent: i32, child: i32) -> Option<HashtableEntry> {
+        self.hashtables
+            .borrow()
+            .get(&handle)?
+            .get(&parent)?
+            .get(&child)
+            .cloned()
+    }
+
+    pub fn hashtable_remove(
+        &self,
+        handle: u32,
+        parent: i32,
+        child: i32,
+        expected_kind: Option<&str>,
+    ) -> bool {
+        let mut hashtables = self.hashtables.borrow_mut();
+        let Some(entries) = hashtables.get_mut(&handle) else {
+            return false;
+        };
+        let Some(bucket) = entries.get_mut(&parent) else {
+            return false;
+        };
+        let matches = bucket
+            .get(&child)
+            .is_some_and(|entry| expected_kind.is_none_or(|kind| entry.kind == kind));
+        if matches {
+            bucket.remove(&child);
+        }
+        matches
+    }
+
+    pub fn hashtable_flush_child(&self, handle: u32, parent: i32) {
+        if let Some(entries) = self.hashtables.borrow_mut().get_mut(&handle) {
+            entries.remove(&parent);
+        }
+    }
+
+    pub fn hashtable_flush(&self, handle: u32) {
+        self.hashtables.borrow_mut().remove(&handle);
     }
 }
 
@@ -884,6 +963,218 @@ fn register_bridge_cache_native(
     );
 }
 
+fn hashtable_scalar_kind(kind: &str) -> bool {
+    matches!(kind, "integer" | "real" | "boolean" | "string")
+}
+
+fn hashtable_handle_kind(type_name: &str) -> String {
+    let kind = match type_name {
+        "TriggerEvent" => "event",
+        "TriggerAction" => "triggeraction",
+        "TriggerCondition" => "triggercondition",
+        "BooleanExpr" => "boolexpr",
+        "Filter" => "filterfunc",
+        "Condition" => "conditionfunc",
+        "Ability" => "ability",
+        "ItemPool" => "itempool",
+        "UnitPool" => "unitpool",
+        "FogState" => "fogstate",
+        "Hashtable" => "hashtable",
+        "GameCache" => "gamecache",
+        "Agent" => "agent",
+        "Widget" => "widget",
+        other => {
+            let mut chars = other.chars();
+            return match chars.next() {
+                Some(first) => {
+                    let mut out = first.to_ascii_lowercase().to_string();
+                    out.push_str(chars.as_str());
+                    out.to_ascii_lowercase()
+                }
+                None => String::new(),
+            };
+        }
+    };
+    kind.to_owned()
+}
+
+fn hashtable_suffix_kind(suffix: &str) -> Option<String> {
+    if let Some(type_name) = suffix.strip_suffix("Handle") {
+        return Some(hashtable_handle_kind(type_name));
+    }
+    match suffix {
+        "Integer" => Some("integer".to_owned()),
+        "Real" => Some("real".to_owned()),
+        "Boolean" => Some("boolean".to_owned()),
+        "Str" | "String" => Some("string".to_owned()),
+        _ => None,
+    }
+}
+
+/// `(operation, kind)` for hashtable natives served by the VM.
+fn hashtable_operation(name: &str) -> Option<(&'static str, Option<String>)> {
+    match name {
+        "FlushParentHashtable" => return Some(("flush_parent", None)),
+        "FlushChildHashtable" => return Some(("flush_child", None)),
+        "HaveSavedHandle" => return Some(("have_handle", None)),
+        "RemoveSavedHandle" => return Some(("remove_handle", None)),
+        _ => {}
+    }
+    if let Some(suffix) = name.strip_prefix("Save") {
+        if let Some(kind) = hashtable_suffix_kind(suffix) {
+            return Some(("save", Some(kind)));
+        }
+    } else if let Some(suffix) = name.strip_prefix("Load") {
+        if let Some(kind) = hashtable_suffix_kind(suffix) {
+            return Some(("load", Some(kind)));
+        }
+    } else if let Some(suffix) = name.strip_prefix("HaveSaved") {
+        if let Some(kind) = hashtable_suffix_kind(suffix) {
+            if hashtable_scalar_kind(&kind) {
+                return Some(("have", Some(kind)));
+            }
+        }
+    } else if let Some(suffix) = name.strip_prefix("RemoveSaved") {
+        if let Some(kind) = hashtable_suffix_kind(suffix) {
+            if hashtable_scalar_kind(&kind) {
+                return Some(("remove", Some(kind)));
+            }
+        }
+    }
+    None
+}
+
+fn hashtable_invoke(shared: &Shared, name: &str, args: &[Value]) -> Option<Value> {
+    let (operation, kind) = hashtable_operation(name)?;
+    let handle = handle_id_value(args.first()) as u32;
+    match operation {
+        "flush_parent" => {
+            shared.hashtable_flush(handle);
+            None
+        }
+        "flush_child" => {
+            shared.hashtable_flush_child(handle, int_value(args.get(1)) as i32);
+            None
+        }
+        "have_handle" => {
+            let entry = shared.hashtable_get(
+                handle,
+                int_value(args.get(1)) as i32,
+                int_value(args.get(2)) as i32,
+            );
+            Some(Value::Boolean(
+                entry.is_some_and(|entry| !hashtable_scalar_kind(&entry.kind)),
+            ))
+        }
+        "remove_handle" => {
+            let parent = int_value(args.get(1)) as i32;
+            let child = int_value(args.get(2)) as i32;
+            if let Some(entry) = shared.hashtable_get(handle, parent, child) {
+                if !hashtable_scalar_kind(&entry.kind) {
+                    shared.hashtable_remove(handle, parent, child, None);
+                }
+            }
+            None
+        }
+        "save" => {
+            let kind = kind?;
+            let value = if kind == "integer" {
+                HashtableValue::Int(int_value(args.get(3)))
+            } else if kind == "real" {
+                HashtableValue::Real(f64::from(real_value(args.get(3))))
+            } else if kind == "boolean" {
+                HashtableValue::Bool(bool_value(args.get(3)))
+            } else if kind == "string" {
+                HashtableValue::Str(string_value(args.get(3)))
+            } else {
+                HashtableValue::Handle(handle_id_value(args.get(3)) as u32)
+            };
+            shared.hashtable_set(
+                handle,
+                int_value(args.get(1)) as i32,
+                int_value(args.get(2)) as i32,
+                HashtableEntry {
+                    kind: kind.clone(),
+                    value,
+                    handle_type: None,
+                },
+            );
+            if kind == "string" || name.ends_with("Handle") {
+                Some(Value::Boolean(true))
+            } else {
+                None
+            }
+        }
+        "load" => {
+            let kind = kind?;
+            let entry = shared.hashtable_get(
+                handle,
+                int_value(args.get(1)) as i32,
+                int_value(args.get(2)) as i32,
+            );
+            match entry {
+                Some(entry) if entry.kind == kind => match entry.value {
+                    HashtableValue::Int(value) => Some(Value::Integer(value as i32)),
+                    HashtableValue::Real(value) => Some(Value::Real((value as f32).to_bits())),
+                    HashtableValue::Bool(value) => Some(Value::Boolean(value)),
+                    HashtableValue::Str(value) => Some(Value::string(&value)),
+                    HashtableValue::Handle(id) if id != 0 => Some(Value::Handle(Some(id))),
+                    HashtableValue::Handle(_) => Some(Value::Handle(None)),
+                },
+                _ => match kind.as_str() {
+                    "integer" => Some(Value::Integer(0)),
+                    "real" => Some(Value::Real(0)),
+                    "boolean" => Some(Value::Boolean(false)),
+                    "string" => Some(Value::string("")),
+                    _ => Some(Value::Handle(None)),
+                },
+            }
+        }
+        "have" => {
+            let kind = kind?;
+            let entry = shared.hashtable_get(
+                handle,
+                int_value(args.get(1)) as i32,
+                int_value(args.get(2)) as i32,
+            );
+            Some(Value::Boolean(
+                entry.is_some_and(|entry| entry.kind == kind),
+            ))
+        }
+        "remove" => {
+            let kind = kind?;
+            shared.hashtable_remove(
+                handle,
+                int_value(args.get(1)) as i32,
+                int_value(args.get(2)) as i32,
+                Some(&kind),
+            );
+            None
+        }
+        _ => None,
+    }
+}
+
+fn register_bridge_hashtable_native(
+    table: &mut ow3_jass::vm::Natives,
+    shared: &Rc<Shared>,
+    declaration: &str,
+    name: &str,
+) {
+    let shared = shared.clone();
+    let name = name.to_owned();
+    table.register(
+        declaration,
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(hashtable_invoke(&shared, &name, args))
+            },
+        ),
+    );
+}
+
 /// Stateful common.j natives implemented by the VM DLL before the Lua hook.
 /// RNG state lives in [`Shared`] so `ctx.rng` in SIM and JASS see one sequence.
 fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &Rc<Shared>) {
@@ -1165,6 +1456,9 @@ impl Bridge {
                 if cache_operation(&spec.name).is_some() {
                     register_bridge_cache_native(table, &shared, &spec.declaration, &spec.name);
                 }
+                if hashtable_operation(&spec.name).is_some() {
+                    register_bridge_hashtable_native(table, &shared, &spec.declaration, &spec.name);
+                }
             }
             if !hook_enabled {
                 return;
@@ -1177,6 +1471,9 @@ impl Bridge {
                     continue;
                 }
                 if cache_operation(&spec.name).is_some() {
+                    continue;
+                }
+                if hashtable_operation(&spec.name).is_some() {
                     continue;
                 }
                 if RESERVED_NATIVES.contains(&spec.name.as_str()) {
