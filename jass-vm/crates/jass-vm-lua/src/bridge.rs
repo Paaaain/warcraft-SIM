@@ -285,6 +285,16 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetTerrainFog",
     "SetUnitFog",
     "ResetTerrainFog",
+    "GetTerrainType",
+    "GetTerrainVariance",
+    "GetTerrainCliffLevel",
+    "SetTerrainType",
+    "SetTerrainPathable",
+    "IsTerrainPathable",
+    "CameraSetSourceNoise",
+    "CameraSetSourceNoiseEx",
+    "CameraSetTargetNoise",
+    "CameraSetTargetNoiseEx",
 ];
 
 #[derive(Clone, Debug)]
@@ -6889,6 +6899,220 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             },
         ),
     );
+    let terrain_type_shared = shared.clone();
+    table.register(
+        "native GetTerrainType takes real x, real y returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let tx = (f64::from(real_value(args.first())) / 128.0).floor() as i64;
+                let ty = (f64::from(real_value(args.get(1))) / 128.0).floor() as i64;
+                let prefix = format!("terrain.tile:{tx}:{ty}:");
+                let value = if terrain_type_shared
+                    .object_field(WORLD_STATE_ID, &format!("{prefix}exists"))
+                    == Some(FieldValue::Bool(true))
+                {
+                    match terrain_type_shared.object_field(WORLD_STATE_ID, &format!("{prefix}type"))
+                    {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 0,
+                    }
+                } else {
+                    match terrain_type_shared.object_field(WORLD_STATE_ID, "terrain.default_type") {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 0,
+                    }
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let terrain_variance_shared = shared.clone();
+    table.register(
+        "native GetTerrainVariance takes real x, real y returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let tx = (f64::from(real_value(args.first())) / 128.0).floor() as i64;
+                let ty = (f64::from(real_value(args.get(1))) / 128.0).floor() as i64;
+                let prefix = format!("terrain.tile:{tx}:{ty}:");
+                let value = if terrain_variance_shared
+                    .object_field(WORLD_STATE_ID, &format!("{prefix}exists"))
+                    == Some(FieldValue::Bool(true))
+                {
+                    match terrain_variance_shared
+                        .object_field(WORLD_STATE_ID, &format!("{prefix}variation"))
+                    {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 0,
+                    }
+                } else {
+                    match terrain_variance_shared
+                        .object_field(WORLD_STATE_ID, "terrain.default_variation")
+                    {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 0,
+                    }
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let terrain_cliff_shared = shared.clone();
+    table.register(
+        "native GetTerrainCliffLevel takes real x, real y returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let tx = (f64::from(real_value(args.first())) / 128.0).floor() as i64;
+                let ty = (f64::from(real_value(args.get(1))) / 128.0).floor() as i64;
+                let value = match terrain_cliff_shared
+                    .object_field(WORLD_STATE_ID, &format!("terrain.cliff:{tx}:{ty}"))
+                {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => match terrain_cliff_shared
+                        .object_field(WORLD_STATE_ID, "terrain.default_cliff")
+                    {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 0,
+                    },
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let set_terrain_type_shared = shared.clone();
+    table.register(
+        "native SetTerrainType takes real x, real y, integer terrainType, integer variation, integer area, integer shape returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let tx = (f64::from(real_value(args.first())) / 128.0).floor() as i64;
+                let ty = (f64::from(real_value(args.get(1))) / 128.0).floor() as i64;
+                let terrain_type = int_value(args.get(2));
+                let variation = int_value(args.get(3));
+                let area = int_value(args.get(4)).clamp(0, 128);
+                let circle = int_value(args.get(5)) == 0;
+                for dy in -area..=area {
+                    for dx in -area..=area {
+                        if circle && dx * dx + dy * dy > area * area {
+                            continue;
+                        }
+                        let prefix = format!("terrain.tile:{}:{}:", tx + dx, ty + dy);
+                        set_terrain_type_shared.set_object_bool(
+                            WORLD_STATE_ID,
+                            &format!("{prefix}exists"),
+                            true,
+                        );
+                        set_terrain_type_shared.set_object_int(
+                            WORLD_STATE_ID,
+                            &format!("{prefix}type"),
+                            terrain_type,
+                        );
+                        set_terrain_type_shared.set_object_int(
+                            WORLD_STATE_ID,
+                            &format!("{prefix}variation"),
+                            variation,
+                        );
+                    }
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let set_pathable_shared = shared.clone();
+    table.register(
+        "native SetTerrainPathable takes real x, real y, pathingtype t, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let tx = (f64::from(real_value(args.first())) / 128.0).floor() as i64;
+                let ty = (f64::from(real_value(args.get(1))) / 128.0).floor() as i64;
+                set_pathable_shared.set_object_bool(
+                    WORLD_STATE_ID,
+                    &format!("pathing:{tx}:{ty}:{}", int_value(args.get(2))),
+                    bool_value(args.get(3)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let is_pathable_shared = shared.clone();
+    table.register(
+        "native IsTerrainPathable takes real x, real y, pathingtype t returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let tx = (f64::from(real_value(args.first())) / 128.0).floor() as i64;
+                let ty = (f64::from(real_value(args.get(1))) / 128.0).floor() as i64;
+                let value = match is_pathable_shared.object_field(
+                    WORLD_STATE_ID,
+                    &format!("pathing:{tx}:{ty}:{}", int_value(args.get(2))),
+                ) {
+                    Some(FieldValue::Bool(value)) => value,
+                    _ => true,
+                };
+                Ok(Some(Value::Boolean(value)))
+            },
+        ),
+    );
+    for (name, side, extended) in [
+        ("CameraSetSourceNoise", "source", false),
+        ("CameraSetSourceNoiseEx", "source", true),
+        ("CameraSetTargetNoise", "target", false),
+        ("CameraSetTargetNoiseEx", "target", true),
+    ] {
+        let noise_shared = shared.clone();
+        let declaration = if extended {
+            format!(
+                "native {name} takes real magnitude, real velocity, boolean verticalOnly returns nothing"
+            )
+        } else {
+            format!("native {name} takes real magnitude, real velocity returns nothing")
+        };
+        table.register(
+            &declaration,
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let prefix = format!("camera_noise.{side}.");
+                    noise_shared.set_object_real(
+                        WORLD_STATE_ID,
+                        &format!("{prefix}magnitude"),
+                        f64::from(real_value(args.first())),
+                    );
+                    noise_shared.set_object_real(
+                        WORLD_STATE_ID,
+                        &format!("{prefix}velocity"),
+                        f64::from(real_value(args.get(1))),
+                    );
+                    noise_shared.set_object_bool(
+                        WORLD_STATE_ID,
+                        &format!("{prefix}vertical_only"),
+                        if extended {
+                            bool_value(args.get(2))
+                        } else {
+                            false
+                        },
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {

@@ -190,6 +190,100 @@ local function make_world_proxy(ctx, raw)
             end
         end,
     })
+    local terrain_ops = {}
+    local terrain_tiles = setmetatable({}, {
+        __index = function(_, key)
+            local prefix = 'terrain.tile:' .. tostring(key) .. ':'
+            if vm:obj_get_field(id, prefix .. 'exists') ~= true then return nil end
+            return {
+                type = vm:obj_get_field(id, prefix .. 'type') or 0,
+                variation = vm:obj_get_field(id, prefix .. 'variation') or 0,
+            }
+        end,
+        __newindex = function(_, key, value)
+            if value == nil then
+                vm:obj_clear_prefix(id, 'terrain.tile:' .. tostring(key) .. ':')
+                return
+            end
+            local prefix = 'terrain.tile:' .. tostring(key) .. ':'
+            vm:obj_set_field(id, prefix .. 'exists', true)
+            vm:obj_set_field(id, prefix .. 'type', value.type or 0)
+            vm:obj_set_field(id, prefix .. 'variation', value.variation or 0)
+        end,
+    })
+    local terrain_cliffs = setmetatable({}, {
+        __index = function(_, key)
+            return vm:obj_get_field(id, 'terrain.cliff:' .. tostring(key))
+        end,
+        __newindex = function(_, key, value)
+            vm:obj_set_field(id, 'terrain.cliff:' .. tostring(key), value)
+        end,
+    })
+    local terrain = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'tiles' then return terrain_tiles end
+            if key == 'cliffs' then return terrain_cliffs end
+            if key == 'ops' then return terrain_ops end
+            if key == 'default_type' or key == 'default_variation'
+                or key == 'default_cliff' then
+                local value = vm:obj_get_field(id, 'terrain.' .. key)
+                if value ~= nil then return value end
+                return 0
+            end
+            return nil
+        end,
+        __newindex = function(_, key, value)
+            if key == 'tiles' or key == 'cliffs' or key == 'ops' then return end
+            vm:obj_set_field(id, 'terrain.' .. key, value)
+        end,
+    })
+    local pathing_rows = {}
+    local pathing = setmetatable({}, {
+        __index = function(_, key)
+            local existing = pathing_rows[key]
+            if existing then return existing end
+            local row = setmetatable({}, {
+                __index = function(_, path_type)
+                    return vm:obj_get_field(id, 'pathing:' .. tostring(key)
+                        .. ':' .. tostring(path_type))
+                end,
+                __newindex = function(_, path_type, value)
+                    vm:obj_set_field(id, 'pathing:' .. tostring(key)
+                        .. ':' .. tostring(path_type), value)
+                end,
+            })
+            pathing_rows[key] = row
+            return row
+        end,
+        __newindex = function(t, key, value)
+            if type(value) == 'table' then
+                for path_type, flag in pairs(value) do
+                    vm:obj_set_field(id, 'pathing:' .. tostring(key)
+                        .. ':' .. tostring(path_type), flag)
+                end
+            end
+        end,
+    })
+    local function noise_side(side)
+        return setmetatable({}, {
+            __index = function(_, key)
+                local value = vm:obj_get_field(id, 'camera_noise.' .. side .. '.' .. key)
+                if value ~= nil then return value end
+                if key == 'vertical_only' then return false end
+                return 0.0
+            end,
+            __newindex = function(_, key, value)
+                vm:obj_set_field(id, 'camera_noise.' .. side .. '.' .. key, value)
+            end,
+        })
+    end
+    local camera_noise = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'source' then return noise_side('source') end
+            if key == 'target' then return noise_side('target') end
+            return nil
+        end,
+    })
     local proxy = setmetatable({}, {
         __index = function(_, key)
             if key == 'filters' then return filters end
@@ -197,6 +291,9 @@ local function make_world_proxy(ctx, raw)
             if key == 'volume' then return volume end
             if key == 'environment' then return environment end
             if key == 'fog' then return fog end
+            if key == 'terrain' then return terrain end
+            if key == 'pathing' then return pathing end
+            if key == 'camera_noise' then return camera_noise end
             return raw[key]
         end,
         __newindex = function(_, key, value)
