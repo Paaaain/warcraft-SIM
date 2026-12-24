@@ -656,34 +656,110 @@ local function filters_of(ctx)
     return f
 end
 
+-- Stock entries live in world VM fields:
+--   stock:<global|unit:<id>>:item:<type>:current/max/exists
+--   stock:<global|unit:<id>>:unit:<type>:current/max/exists
+-- The Lua tables are live map/entry proxies so direct reads like
+-- ust.stock.items[id].current and world.stock.by_unit[id] == ust.stock keep working.
+local function make_stock_map(ctx, prefix, kind)
+    local vm = ctx.handle.vm
+    local entries = {}
+    return setmetatable({}, {
+        __index = function(_, type_id)
+            local base = prefix .. kind .. ':' .. tostring(type_id) .. ':'
+            if vm:obj_get_field(WORLD_STATE_ID, base .. 'exists') ~= true then
+                return nil
+            end
+            local entry = entries[type_id]
+            if entry then return entry end
+            entry = setmetatable({}, {
+                __index = function(_, field)
+                    return vm:obj_get_field(WORLD_STATE_ID, base .. field)
+                end,
+                __newindex = function(_, field, value)
+                    vm:obj_set_field(WORLD_STATE_ID, base .. field, value)
+                end,
+            })
+            entries[type_id] = entry
+            return entry
+        end,
+        __newindex = function(_, type_id, value)
+            local base = prefix .. kind .. ':' .. tostring(type_id) .. ':'
+            entries[type_id] = nil
+            if value == nil then
+                vm:obj_clear_prefix(WORLD_STATE_ID, base)
+            elseif type(value) == 'table' then
+                vm:obj_set_field(WORLD_STATE_ID, base .. 'exists', true)
+                vm:obj_set_field(WORLD_STATE_ID, base .. 'current',
+                    value.current or 0)
+                vm:obj_set_field(WORLD_STATE_ID, base .. 'max',
+                    value.max or 0)
+            end
+        end,
+    })
+end
+
+local function unit_stock_proxy(ctx, unit_id)
+    ctx.__unit_stock_cache = ctx.__unit_stock_cache or {}
+    local cache = ctx.__unit_stock_cache
+    local existing = cache[unit_id]
+    if existing then return existing end
+    local prefix = 'stock:unit:' .. tostring(unit_id) .. ':'
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'items' then return make_stock_map(ctx, prefix, 'item') end
+            if key == 'units' then return make_stock_map(ctx, prefix, 'unit') end
+            return nil
+        end,
+        __newindex = function() end,
+    })
+    cache[unit_id] = proxy
+    return proxy
+end
+
 local function stock_of(ctx)
     local world = world_of(ctx)
     local s = world.stock
-    if not s then
-        s = {}
-        world.stock = s
-    end
-    if not s.items then s.items = {} end
-    if not s.units then s.units = {} end
-    if not s.by_unit then s.by_unit = {} end
-    if s.item_type_slots == nil then s.item_type_slots = STOCK_DEFAULT_SLOTS end
-    if s.unit_type_slots == nil then s.unit_type_slots = STOCK_DEFAULT_SLOTS end
+    if s then return s end
+    local vm = ctx.handle.vm
+    local items = make_stock_map(ctx, 'stock:global:', 'item')
+    local units = make_stock_map(ctx, 'stock:global:', 'unit')
+    local by_unit = setmetatable({}, {
+        __index = function(_, unit_id)
+            return unit_stock_proxy(ctx, unit_id)
+        end,
+        __newindex = function() end,
+    })
+    s = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'items' then return items end
+            if key == 'units' then return units end
+            if key == 'by_unit' then return by_unit end
+            if key == 'item_type_slots' or key == 'unit_type_slots' then
+                local value = vm:obj_get_field(WORLD_STATE_ID, 'stock:' .. key)
+                if value ~= nil then return value end
+                return STOCK_DEFAULT_SLOTS
+            end
+            return nil
+        end,
+        __newindex = function(_, key, value)
+            if key == 'item_type_slots' or key == 'unit_type_slots' then
+                vm:obj_set_field(WORLD_STATE_ID, 'stock:' .. key, value)
+            end
+        end,
+    })
+    world.stock = s
     return s
 end
 
 --- 取/建单位自己的库存表，并把引用挂到 world.stock.by_unit 方便断言
 local function unit_stock(ctx, ust, unit)
-    local s = ust.stock
-    if not s then
-        s = {}
-        ust.stock = s
+    local unit_id = unit and ctx.handle:id_of(unit) or nil
+    if not unit_id then
+        return ust.stock or {}
     end
-    if not s.items then s.items = {} end
-    if not s.units then s.units = {} end
-    if unit then
-        local ws = stock_of(ctx)
-        ws.by_unit[ctx.handle:id_of(unit)] = s
-    end
+    local s = unit_stock_proxy(ctx, unit_id)
+    if ust.stock ~= s then ust.stock = s end
     return s
 end
 
@@ -869,6 +945,12 @@ function R.install(ctx, api)
     local common = {}
     local C = api.modules['jass.common'] or {}
 
+    ctx.ensure_unit_stock = function(state, unit_id)
+        if state and unit_id and state.stock == nil then
+            state.stock = unit_stock_proxy(ctx, unit_id)
+        end
+    end
+
     local DENSITY_MEDIUM = tonumber(C.MAP_DENSITY_MEDIUM) or 2
 
     -- 音量组默认值：从 jass.common 的 SOUND_VOLUMEGROUP_* 常量收集（当前 0..7，默认 1.0）
@@ -946,15 +1028,15 @@ function R.install(ctx, api)
     end
 
     common.RemoveItemFromStock = function(_, whichUnit, itemId)
-        local ust = H.state(ctx, whichUnit, 'unit', 'RemoveItemFromStock')
+        local ust, unit = H.state(ctx, whichUnit, 'unit', 'RemoveItemFromStock')
         local id = H.integer(itemId, 'RemoveItemFromStock')
-        if ust.stock and ust.stock.items then ust.stock.items[id] = nil end
+        unit_stock(ctx, ust, unit).items[id] = nil
     end
 
     common.RemoveUnitFromStock = function(_, whichUnit, unitId)
-        local ust = H.state(ctx, whichUnit, 'unit', 'RemoveUnitFromStock')
+        local ust, unit = H.state(ctx, whichUnit, 'unit', 'RemoveUnitFromStock')
         local id = H.integer(unitId, 'RemoveUnitFromStock')
-        if ust.stock and ust.stock.units then ust.stock.units[id] = nil end
+        unit_stock(ctx, ust, unit).units[id] = nil
     end
 
     common.RemoveItemFromAllStock = function(_, itemId)
@@ -1738,6 +1820,7 @@ function R.install(ctx, api)
 
     -- 预初始化世界代理，兼容 JASS-first bridge 写 VM 后直接读取 ctx.game.world.*。
     world_of(ctx)
+    stock_of(ctx)
     api:impls_table('jass.common', common)
     return common
 end

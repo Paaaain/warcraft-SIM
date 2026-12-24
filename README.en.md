@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 465 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 471 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. Forty-three
   non-stateful stubs were also moved into the bridge (nine core save/placement/constant
   stubs, 21 no-op/query stubs, 11 visibility/structure constant queries, and 2
@@ -223,6 +223,11 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   flush natives clear VM cache/hashtable state; NewSoundEnvironment stores its
   sound_environment string in fixed state; a reverse index→player-handle map lets
   Player/GetLocalPlayer return real VM player handles.
+- **Stateful common migration: stock slice**: global and unit stock now live in world
+  fixed state; 6 Add*/Remove*Stock and SetAllItem/UnitTypeSlots natives run in the
+  bridge; AllStock variants stay in Lua but write through the same VM proxies and sync
+  every unit. world.stock, unit_state(unit).stock and by_unit[id] are live proxies, with
+  by_unit returning the same object as the unit's stock.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,

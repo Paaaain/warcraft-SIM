@@ -972,7 +972,12 @@ end
 
 function Ctx:unit_state(unit)
     local rec = self.handle:rec_of(unit)
-    if rec and rec.type == 'unit' then return rec.state end
+    if rec and rec.type == 'unit' then
+        if self.ensure_unit_stock then
+            self.ensure_unit_stock(rec.state, rec.id)
+        end
+        return rec.state
+    end
     return nil
 end
 

@@ -421,6 +421,12 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "NewSoundEnvironment",
     "Player",
     "GetLocalPlayer",
+    "AddItemToStock",
+    "AddUnitToStock",
+    "RemoveItemFromStock",
+    "RemoveUnitFromStock",
+    "SetAllItemTypeSlots",
+    "SetAllUnitTypeSlots",
 ];
 
 #[derive(Clone, Debug)]
@@ -2831,6 +2837,28 @@ fn append_ping(shared: &Shared, x: f64, y: f64, duration: f64) {
     shared.set_object_real(PING_STATE_ID, &format!("{prefix}y"), y);
     shared.set_object_real(PING_STATE_ID, &format!("{prefix}duration"), duration);
     shared.set_object_real(PING_STATE_ID, &format!("{prefix}time"), 0.0);
+}
+
+fn stock_unit_prefix(unit_id: i64) -> String {
+    format!("stock:unit:{unit_id}:")
+}
+
+fn stock_set_entry(
+    shared: &Shared,
+    prefix: &str,
+    kind: &str,
+    type_id: i64,
+    current: i64,
+    maximum: i64,
+) {
+    let entry = format!("{prefix}{kind}:{type_id}:");
+    shared.set_object_bool(WORLD_STATE_ID, &format!("{entry}exists"), true);
+    shared.set_object_int(WORLD_STATE_ID, &format!("{entry}current"), current);
+    shared.set_object_int(WORLD_STATE_ID, &format!("{entry}max"), maximum);
+}
+
+fn stock_clear_entry(shared: &Shared, prefix: &str, kind: &str, type_id: i64) {
+    shared.clear_object_prefix(WORLD_STATE_ID, &format!("{prefix}{kind}:{type_id}:"));
 }
 
 /// `(operation, kind)` for game-cache natives that the VM serves directly.
@@ -8830,6 +8858,69 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             },
         ),
     );
+    for (name, kind) in [("AddItemToStock", "item"), ("AddUnitToStock", "unit")] {
+        let stock_add_shared = shared.clone();
+        table.register(
+            &format!(
+                "native {name} takes unit p0, integer p1, integer p2, integer p3 returns nothing"
+            ),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let prefix = stock_unit_prefix(handle_id_value(args.first()));
+                    stock_set_entry(
+                        &stock_add_shared,
+                        &prefix,
+                        kind,
+                        int_value(args.get(1)),
+                        int_value(args.get(2)),
+                        int_value(args.get(3)),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    for (name, kind) in [
+        ("RemoveItemFromStock", "item"),
+        ("RemoveUnitFromStock", "unit"),
+    ] {
+        let stock_remove_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes unit p0, integer p1 returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let prefix = stock_unit_prefix(handle_id_value(args.first()));
+                    stock_clear_entry(&stock_remove_shared, &prefix, kind, int_value(args.get(1)));
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    for (name, field) in [
+        ("SetAllItemTypeSlots", "stock:item_type_slots"),
+        ("SetAllUnitTypeSlots", "stock:unit_type_slots"),
+    ] {
+        let stock_slots_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes integer p0 returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    stock_slots_shared.set_object_int(
+                        WORLD_STATE_ID,
+                        field,
+                        int_value(args.first()).max(0),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {
