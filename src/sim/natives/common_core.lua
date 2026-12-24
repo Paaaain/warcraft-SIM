@@ -230,15 +230,13 @@ function R.install(ctx, api)
     end
     common.PauseGame = function(_, flag) ctx.game.paused = H.boolean(flag, 'PauseGame') end
     common.GetIntegerGameState = function(_, state)
-        state = H.integer(state, 'GetIntegerGameState')
-        return (ctx.game.int_state and ctx.game.int_state[state]) or 0
+        return ctx.handle.vm:game_state_get_int(H.integer(state, 'GetIntegerGameState'))
     end
     common.SetIntegerGameState = function(_, state, value)
         local id = H.integer(state, 'SetIntegerGameState')
         local new_value = H.integer(value, 'SetIntegerGameState')
-        ctx.game.int_state = ctx.game.int_state or {}
-        local old_value = ctx.game.int_state[id] or 0
-        ctx.game.int_state[id] = new_value
+        local old_value = ctx.handle.vm:game_state_get_int(id)
+        ctx.handle.vm:game_state_set_int(id, new_value)
         -- IGameState 事件（DIVINE_INTERVENTION / DISCONNECTED）：边沿触发
         if new_value ~= old_value then
             ctx:check_game_state_event(id, old_value, new_value)
@@ -250,7 +248,7 @@ function R.install(ctx, api)
         if C.GAME_STATE_TIME_OF_DAY ~= nil and state == C.GAME_STATE_TIME_OF_DAY then
             return ctx.game.time_of_day
         end
-        return (ctx.game.float_state and ctx.game.float_state[state]) or 0.0
+        return ctx.handle.vm:game_state_get_float(state)
     end
     common.SetFloatGameState = function(_, state, value)
         local id = H.integer(state, 'SetFloatGameState')
@@ -260,9 +258,8 @@ function R.install(ctx, api)
             common.SetTimeOfDay(_, new_value)
             return
         end
-        ctx.game.float_state = ctx.game.float_state or {}
-        local old_value = ctx.game.float_state[id] or 0.0
-        ctx.game.float_state[id] = new_value
+        local old_value = ctx.handle.vm:game_state_get_float(id)
+        ctx.handle.vm:game_state_set_float(id, new_value)
         if new_value ~= old_value then
             ctx:check_game_state_event(id, old_value, new_value)
         end

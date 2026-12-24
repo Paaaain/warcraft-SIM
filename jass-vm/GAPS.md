@@ -46,6 +46,12 @@
   `SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、`GetGamePlacement`、
   `SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected`
   共 9 个由 bridge 返回兼容默认值；`SaveGame` / `RestartGame` 的 Lua 警告日志暂留 Lua。
+- **状态型 common 第七切片（time/game state）已迁移**：`GetIntegerGameState`、
+  `GetFloatGameState`、`GetTimeOfDayScale`、`SuspendTimeOfDay` 由 VM bridge 执行；
+  `time_of_day` / `time_scale` / `tod_suspended` / `time_of_day_start` 及
+  `int_state` / `float_state` 状态表移入 VM，`ctx.game` 对应字段为 VM 代理。
+  `SetIntegerGameState` / `SetFloatGameState` 仍走 Lua 包装以保留事件边沿检查和
+  `SetTimeOfDay` 联动（写入落到 VM）；`SetTimeOfDayScale` 仍做时间基准换算。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -71,7 +77,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：940 个 common.j native 仍由 Lua 实现
+## 缺口 2：936 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -80,16 +86,16 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | --- | ---: |
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
 | `common_ui.lua`（UI/sound/effect/lightning/multiboard/dialog…） | 208 |
-| `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 13 |
+| `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 9 |
 | `common_game.lua`（camera/game/selection/settings…） | 127 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
 | `common_meta_ext.lua` | 66 |
 | `common_group.lua`（group/region/force/trackable） | 61 |
-| `common_core.lua`（time/game state…；RNG 3 + 游戏状态 6 + 游戏类型 2 + 9 个桩已迁移） | 5 |
+| `common_core.lua`（time/game state…；RNG 3 + 游戏状态 6 + 游戏类型 2 + time/game state 4 + 9 个桩已迁移） | 5 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **940** |
+| **合计** | **936** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -103,7 +109,8 @@ VM 内，则需要按子系统迁移状态模型。
 `EndGame` 与游戏类型 2 个、pool 权重状态 4 个，共 138 个状态型 native；另有 9 个 core
 非状态存档/放置/常量桩（`SaveGameExists`、`LoadGame`、`SaveGameCache`、
 `ReloadGameCachesFromDisk`、`ReloadGame`、`GetGamePlacement`、`SetGamePlacement`、
-`GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected`）迁入 bridge。
+`GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected`）迁入 bridge；本轮新增
+time/game state 4 个，状态型合计 142 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

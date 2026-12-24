@@ -40,6 +40,10 @@ local function make_game_proxy(game, vm)
         difficulty = { get = 'game_get_difficulty', set = 'game_set_difficulty' },
         paused = { get = 'game_get_paused', set = 'game_set_paused' },
         ended = { get = 'game_get_ended', set = 'game_set_ended' },
+        time_of_day = { get = 'game_get_time_of_day', set = 'game_set_time_of_day' },
+        time_scale = { get = 'game_get_time_scale', set = 'game_set_time_scale' },
+        tod_suspended = { get = 'game_get_tod_suspended', set = 'game_set_tod_suspended' },
+        time_of_day_start = { get = 'game_get_tod_start', set = 'game_set_tod_start' },
     }
     return setmetatable(game, {
         __index = function(t, key)
@@ -85,7 +89,6 @@ function Ctx.new(opts)
         abort_reason = nil,
         abort_reported = false,
         game = {
-            time_of_day = 8.0,
             game_time = 0.0,
             random_seed = 0,
         },

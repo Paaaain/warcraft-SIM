@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 138 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 142 個外仍暫由 VM native API
   綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
@@ -68,6 +68,9 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 - **core 存檔／放置／常數樁遷移**：`SaveGameExists`、`LoadGame`、`SaveGameCache`、
   `ReloadGameCachesFromDisk`、`ReloadGame`、`GetGamePlacement`、`SetGamePlacement`、
   `GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected` 由 bridge 回傳相容預設值。
+- **狀態型 common 遷移：time/game state 切片**：`GetIntegerGameState`、`GetFloatGameState`、
+  `GetTimeOfDayScale`、`SuspendTimeOfDay` 由 VM bridge 執行；`ctx.game.time_of_day`／
+  `time_scale`／`tod_suspended`／`time_of_day_start` 與 int/float game state 表遷入 VM。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

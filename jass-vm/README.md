@@ -111,6 +111,9 @@ vm:game_get_difficulty(); vm:game_set_difficulty(1)
 vm:game_get_paused(); vm:game_set_paused(true)
 vm:game_get_ended(); vm:game_set_ended(true)
 vm:game_type_supported(3); vm:game_type_set(3, true)
+vm:game_get_time_of_day(); vm:game_set_time_of_day(10.5)
+vm:game_get_time_scale(); vm:game_set_time_scale(2.0); vm:game_get_tod_suspended()
+vm:game_state_get_int(1); vm:game_state_set_int(1, 0)
 -- gamecache 状态：key 为 mission\0key
 vm:cache_set(handle_id, key, 'integer', 42); vm:cache_get(handle_id, key, 'integer')
 -- hashtable 状态：parent/child 整数键，entry 打包为 kind/value/handle_type
@@ -198,7 +201,18 @@ Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` 
 `SaveGameExists`、`LoadGame`、`SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、
 `GetGamePlacement`、`SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、
 `GetGameTypeSelected` 共 9 个函数已由 bridge 直接返回兼容默认值（不持有状态，也不计入
-138 个状态型迁移）。
+142 个状态型迁移）。
+
+### 状态型 common：time/game state 切片
+
+`GetIntegerGameState`、`GetFloatGameState`、`GetTimeOfDayScale`、`SuspendTimeOfDay`
+由 VM bridge 执行；`time_of_day` / `time_scale` / `tod_suspended` / `time_of_day_start`
+和 int/float game state 表迁入 VM，`ctx.game` 对应字段为 VM 代理。
+`SetIntegerGameState` / `SetFloatGameState` 仍经 Lua 包装以保留 game-state 事件边沿
+检查与 `SetTimeOfDay` 联动，但写入落到 VM；`SetTimeOfDayScale` 仍负责时间基准换算。
+DLL 提供 `vm:game_get/set_time_of_day`、`game_get/set_time_scale`、
+`game_get/set_tod_suspended`、`game_get/set_tod_start`、`game_state_get/set_int`、
+`game_state_get/set_float`。
 
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
@@ -224,7 +238,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 6 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 已迁入 VM；另有 9 个 core 非状态桩；其余 940 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 6 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time/game state 4 已迁入 VM；另有 9 个 core 非状态桩；其余 936 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

@@ -48,6 +48,10 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetGamePlacement",
     "GetTournamentFinishSoonTimeRemaining",
     "GetGameTypeSelected",
+    "GetIntegerGameState",
+    "GetFloatGameState",
+    "GetTimeOfDayScale",
+    "SuspendTimeOfDay",
 ];
 
 #[derive(Clone, Debug)]
@@ -109,6 +113,12 @@ pub struct Shared {
     pub game_paused: Cell<bool>,
     pub game_ended: Cell<bool>,
     pub game_types: RefCell<HashMap<i32, bool>>,
+    pub time_of_day: Cell<f64>,
+    pub time_scale: Cell<f64>,
+    pub tod_suspended: Cell<bool>,
+    pub time_of_day_start: Cell<f64>,
+    pub int_game_states: RefCell<HashMap<i32, i64>>,
+    pub float_game_states: RefCell<HashMap<i32, f64>>,
     /// Per-runtime game-cache entries: cache handle -> `mission\0key` -> entry.
     pub caches: RefCell<HashMap<u32, HashMap<String, CacheEntry>>>,
     /// Per-runtime hashtable entries: handle -> parent -> child -> entry.
@@ -130,6 +140,12 @@ impl Shared {
             game_paused: Cell::new(false),
             game_ended: Cell::new(false),
             game_types: RefCell::new(HashMap::new()),
+            time_of_day: Cell::new(8.0),
+            time_scale: Cell::new(1.0),
+            tod_suspended: Cell::new(false),
+            time_of_day_start: Cell::new(8.0),
+            int_game_states: RefCell::new(HashMap::new()),
+            float_game_states: RefCell::new(HashMap::new()),
             caches: RefCell::new(HashMap::new()),
             hashtables: RefCell::new(HashMap::new()),
             pools: RefCell::new(HashMap::new()),
@@ -198,6 +214,62 @@ impl Shared {
 
     pub fn set_game_type_supported(&self, game_type: i32, supported: bool) {
         self.game_types.borrow_mut().insert(game_type, supported);
+    }
+
+    pub fn time_of_day(&self) -> f64 {
+        self.time_of_day.get()
+    }
+
+    pub fn set_time_of_day(&self, value: f64) {
+        self.time_of_day.set(value);
+    }
+
+    pub fn time_scale(&self) -> f64 {
+        self.time_scale.get()
+    }
+
+    pub fn set_time_scale(&self, value: f64) {
+        self.time_scale.set(value);
+    }
+
+    pub fn tod_suspended(&self) -> bool {
+        self.tod_suspended.get()
+    }
+
+    pub fn set_tod_suspended(&self, suspended: bool) {
+        self.tod_suspended.set(suspended);
+    }
+
+    pub fn time_of_day_start(&self) -> f64 {
+        self.time_of_day_start.get()
+    }
+
+    pub fn set_time_of_day_start(&self, value: f64) {
+        self.time_of_day_start.set(value);
+    }
+
+    pub fn int_game_state(&self, state: i32) -> i64 {
+        self.int_game_states
+            .borrow()
+            .get(&state)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub fn set_int_game_state(&self, state: i32, value: i64) {
+        self.int_game_states.borrow_mut().insert(state, value);
+    }
+
+    pub fn float_game_state(&self, state: i32) -> f64 {
+        self.float_game_states
+            .borrow()
+            .get(&state)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    pub fn set_float_game_state(&self, state: i32, value: f64) {
+        self.float_game_states.borrow_mut().insert(state, value);
     }
 
     pub fn pool_add(&self, handle: u32, type_id: i32, weight: f64) {
@@ -1564,6 +1636,61 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                   _args: &[Value]|
                   -> Result<Option<Value>, RuntimeError> {
                 Ok(Some(Value::Handle(Some(0))))
+            },
+        ),
+    );
+    let int_state_shared = shared.clone();
+    table.register(
+        "native GetIntegerGameState takes igamestate state returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(
+                    int_state_shared.int_game_state(handle_id_value(args.first()) as i32) as i32,
+                )))
+            },
+        ),
+    );
+    let float_state_shared = shared.clone();
+    table.register(
+        "native GetFloatGameState takes fgamestate state returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let state = handle_id_value(args.first()) as i32;
+                let value = if state == 2 {
+                    float_state_shared.time_of_day()
+                } else {
+                    float_state_shared.float_game_state(state)
+                };
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let time_scale_shared = shared.clone();
+    table.register(
+        "native GetTimeOfDayScale takes nothing returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Real(
+                    (time_scale_shared.time_scale() as f32).to_bits(),
+                )))
+            },
+        ),
+    );
+    let suspend_tod_shared = shared.clone();
+    table.register(
+        "native SuspendTimeOfDay takes boolean suspend returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                suspend_tod_shared.set_tod_suspended(bool_value(args.first()));
+                Ok(None)
             },
         ),
     );

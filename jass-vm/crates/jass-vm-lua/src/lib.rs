@@ -623,6 +623,135 @@ unsafe extern "C" fn lua_game_type_set(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_game_get_time_of_day(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushnumber(state, bridge.shared.time_of_day()) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_time_of_day(state: *mut c_void) -> c_int {
+    let Some(value) = (unsafe { get_number(state, 2) }) else {
+        return unsafe { push_error(state, "time of day must be a number") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_time_of_day(value);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_get_time_scale(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushnumber(state, bridge.shared.time_scale()) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_time_scale(state: *mut c_void) -> c_int {
+    let Some(value) = (unsafe { get_number(state, 2) }) else {
+        return unsafe { push_error(state, "time scale must be a number") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_time_scale(value);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_get_tod_suspended(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushboolean(state, i32::from(bridge.shared.tod_suspended())) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_tod_suspended(state: *mut c_void) -> c_int {
+    let suspended = unsafe { lua_toboolean(state, 2) } != 0;
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_tod_suspended(suspended);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_get_tod_start(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushnumber(state, bridge.shared.time_of_day_start()) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_tod_start(state: *mut c_void) -> c_int {
+    let Some(value) = (unsafe { get_number(state, 2) }) else {
+        return unsafe { push_error(state, "time of day start must be a number") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_time_of_day_start(value);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_state_get_int(state: *mut c_void) -> c_int {
+    let Some(game_state) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game state must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, bridge.shared.int_game_state(game_state as i32)) };
+    1
+}
+
+unsafe extern "C" fn lua_game_state_set_int(state: *mut c_void) -> c_int {
+    let (Some(game_state), Some(value)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "game state and value must be integers") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_int_game_state(game_state as i32, value);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_state_get_float(state: *mut c_void) -> c_int {
+    let Some(game_state) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game state must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushnumber(state, bridge.shared.float_game_state(game_state as i32)) };
+    1
+}
+
+unsafe extern "C" fn lua_game_state_set_float(state: *mut c_void) -> c_int {
+    let Some(game_state) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game state must be an integer") };
+    };
+    let Some(value) = (unsafe { get_number(state, 3) }) else {
+        return unsafe { push_error(state, "game state value must be a number") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_float_game_state(game_state as i32, value);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_pool_add(state: *mut c_void) -> c_int {
     let (Some(handle), Some(type_id), Some(weight)) = (
         unsafe { get_integer(state, 2) },
@@ -1104,6 +1233,58 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
             lua_game_type_supported,
         );
         set_module_function(state, module, "game_type_set", lua_game_type_set);
+        set_module_function(
+            state,
+            module,
+            "game_get_time_of_day",
+            lua_game_get_time_of_day,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_set_time_of_day",
+            lua_game_set_time_of_day,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_get_time_scale",
+            lua_game_get_time_scale,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_set_time_scale",
+            lua_game_set_time_scale,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_get_tod_suspended",
+            lua_game_get_tod_suspended,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_set_tod_suspended",
+            lua_game_set_tod_suspended,
+        );
+        set_module_function(state, module, "game_get_tod_start", lua_game_get_tod_start);
+        set_module_function(state, module, "game_set_tod_start", lua_game_set_tod_start);
+        set_module_function(state, module, "game_state_get_int", lua_game_state_get_int);
+        set_module_function(state, module, "game_state_set_int", lua_game_state_set_int);
+        set_module_function(
+            state,
+            module,
+            "game_state_get_float",
+            lua_game_state_get_float,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_state_set_float",
+            lua_game_state_set_float,
+        );
         set_module_function(state, module, "pool_add", lua_pool_add);
         set_module_function(state, module, "pool_remove", lua_pool_remove);
         set_module_function(state, module, "pool_clear", lua_pool_clear);
