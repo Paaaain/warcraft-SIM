@@ -32,6 +32,16 @@
 - 除 `data/lni/` 下按需求提供的 Warcraft III LNI 对象数据外，没有包含任何
   Warcraft III 模型、贴图、音频、地图等游戏资源文件。
 
+## Rust JASS 虚拟机（jass-vm/crates/ow3-jass、jass-vm/crates/ow3-math）
+
+- 来源：[NCrashed/openwar3](https://github.com/NCrashed/openwar3) 的 `ow3-jass` 与 `ow3-math`
+  crate，提交 `95a6f26cb8ba56a80d85fbfd4ab0f96e0c8fd140`。
+- 许可：MIT OR Apache-2.0；许可证副本见 `jass-vm/licenses/openwar3-LICENSE-MIT` 与
+  `jass-vm/licenses/openwar3-LICENSE-APACHE`，原项目说明与许可归其作者所有。
+- 语言与实数语义参考文档副本见 `jass-vm/specs/`。
+- 本项目修改：`ow3-jass` 增加 1.29 风格整数 `%` 运算符；新增 `crates/jass-vm` 宿主/CLI、
+  预置 prelude、示例、测试与触发器/计时器调度。其余代码保持上游语义。
+
 ## Warcraft III LNI 基础物编数据（data/lni/）
 
 - 来源：w3x2lni 的 `data/lni` 预转换数据（`Custom/` 与 `Melee/` 下的 `unit.ini`、`item.ini`、

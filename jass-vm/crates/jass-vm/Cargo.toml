@@ -1,0 +1,15 @@
+[package]
+name = "jass-vm"
+description = "Complete source-level JASS virtual machine, CLI and native host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[dependencies]
+ow3-jass = { path = "../ow3-jass" }
+ow3-math = { path = "../ow3-math" }
+
+[lints]
+workspace = true

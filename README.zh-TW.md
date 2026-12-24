@@ -60,6 +60,24 @@
 
 完整參數與執行模型見 [SKILL.md](SKILL.md) 與 `run.cmd --help`。
 
+## Rust JASS 虛擬機器
+
+本分支新增獨立 Rust 子專案 [jass-vm/](jass-vm/README.md)：包含 JASS 詞法／語法／型別檢查、
+位元組碼編譯與虛擬執行，覆蓋經典 JASS 1.27b 語意，並支援 1.29 引入的整數 `%`。
+內附最小 prelude、轉換／字串／數學／隨機 native、計時器、觸發器、`TriggerSleepAction`
+與 `ExecuteFunc`；完整 JASS 遊戲 native 仍由宿主提供。
+
+```powershell
+cd jass-vm
+cargo test --offline --workspace
+cargo run --release -- examples/hello.j --time 1
+cargo run --release -- --prelude <Common.j> --prelude <Blizzard.j> --check <war3map.j>
+```
+
+`jass-vm/` 的核心解析器／型別檢查／位元組碼／VM 與確定性實數運算基於 MIT/Apache-2.0 的
+openwar3 `ow3-jass`、`ow3-math`（詳見 `jass-vm/licenses/` 與 `THIRD_PARTY_NOTICES.md`）。
+它是原始碼級 JASS 虛擬機器，不是 vJASS 編譯器或完整魔獸引擎；邊界見 [jass-vm/README.md](jass-vm/README.md)。
+
 ## 作為 AI Skill 使用
 
 將**整個專案目錄**放到地圖倉庫的 `.github\skills\warcraft-sim\`，或使用內建安裝器：
@@ -88,6 +106,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 ├─ bin/                        # Lua 5.3.5 與 LNI 解析函式庫
 ├─ src/                        # SIM 原始碼
 ├─ data/                       # api_db、meta 與 LNI 物編基礎資料
+├─ jass-vm/                    # Rust JASS 虛擬機器（獨立 Cargo workspace）
 ├─ LICENSE / THIRD_PARTY_NOTICES.md
 └─ README*.md                  # 多語言說明
 ```

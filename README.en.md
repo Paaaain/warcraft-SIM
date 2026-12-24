@@ -62,6 +62,26 @@ errors/strict leaks, `2` usage or environment error.
 
 See [SKILL.md](SKILL.md) (Simplified Chinese) and `run.cmd --help` for full details.
 
+## Rust JASS VM
+
+This branch adds the standalone Rust subproject [jass-vm/](jass-vm/README.md): JASS lexer/parser,
+type checker, bytecode compiler and virtual execution. It covers classic JASS 1.27b semantics and
+also supports the 1.29 integer `%` operator. The host includes a minimal prelude,
+conversion/string/math/random natives, timers, triggers, `TriggerSleepAction` and `ExecuteFunc`;
+full game natives still come from the embedder.
+
+```powershell
+cd jass-vm
+cargo test --offline --workspace
+cargo run --release -- examples/hello.j --time 1
+cargo run --release -- --prelude <Common.j> --prelude <Blizzard.j> --check <war3map.j>
+```
+
+The core parser/checker/bytecode/VM and deterministic real arithmetic are based on openwar3's
+`ow3-jass` and `ow3-math` (MIT/Apache-2.0; see `jass-vm/licenses/` and `THIRD_PARTY_NOTICES.md`).
+It is a source-level JASS VM, not a vJASS compiler or a complete Warcraft engine; boundaries are in
+[jass-vm/README.md](jass-vm/README.md).
+
 ## Use as an AI Skill
 
 Copy the **entire project directory** to `.github\skills\warcraft-sim\` in the map repository, or use the installer:
@@ -91,6 +111,7 @@ license notices; it does not modify map scripts or commit/push anything.
 ├─ bin/                        # Lua 5.3.5 and LNI parser library
 ├─ src/                        # SIM source
 ├─ data/                       # api_db, meta and base LNI object data
+├─ jass-vm/                    # Rust JASS VM (standalone Cargo workspace)
 ├─ LICENSE / THIRD_PARTY_NOTICES.md
 └─ README*.md                  # Multilingual documentation
 ```
