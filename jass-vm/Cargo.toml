@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/jass-vm",
+    "crates/jass-vm-lua",
     "crates/ow3-jass",
     "crates/ow3-math",
 ]
@@ -14,4 +15,4 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_code = "warn"

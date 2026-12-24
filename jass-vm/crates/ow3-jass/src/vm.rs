@@ -178,6 +178,12 @@ pub struct Vm {
     array_size: usize,
     /// Operations executed so far in all threads.
     pub operations: u64,
+    /// Executed `set` statements (including nested calls and loops), for
+    /// host statistics. Global initialisers are not counted.
+    pub assignments: u64,
+    /// Executed `call` statements (argument/expression calls are not
+    /// counted), for host statistics.
+    pub statement_calls: u64,
     /// Operations of the running thread, kept here while it runs.
     thread_operations: u64,
     /// A thread stops with an error when it would execute more operations
@@ -279,6 +285,8 @@ impl Vm {
                 .collect(),
             array_size: 8192,
             operations: 0,
+            assignments: 0,
+            statement_calls: 0,
             thread_operations: 0,
             operation_limit: None,
             pending_sleep: None,
@@ -334,6 +342,76 @@ impl Vm {
             Slot::Scalar(value, _) => value.as_ref(),
             Slot::Array(..) => None,
         }
+    }
+
+    /// Array size, normally 8192 or the value of `JASS_MAX_ARRAY_SIZE`.
+    pub fn array_size(&self) -> usize {
+        self.array_size
+    }
+
+    /// Set a scalar global from a host. Integers are promoted to `real`
+    /// where needed by the declared global type.
+    pub fn set_global(&mut self, name: &str, value: Value) -> Result<(), String> {
+        let index = self
+            .program
+            .global(name)
+            .map(|_| {
+                self.program
+                    .globals
+                    .iter()
+                    .position(|g| g.name == name)
+                    .expect("global lookup")
+            })
+            .ok_or_else(|| format!("unknown global '{name}'"))?;
+        let Slot::Scalar(stored, t) = &mut self.globals[index] else {
+            return Err(format!("global '{name}' is an array"));
+        };
+        *stored = Some(value.coerce(*t));
+        Ok(())
+    }
+
+    /// Read one element of a global array, returning the declared type's
+    /// default for unset elements.
+    pub fn get_global_array(&self, name: &str, index: i32) -> Result<Value, String> {
+        if self.program.global(name).is_none() {
+            return Err(format!("unknown global '{name}'"));
+        }
+        let slot_index = self
+            .program
+            .globals
+            .iter()
+            .position(|g| g.name == name)
+            .expect("global lookup");
+        let Slot::Array(elements, t) = &self.globals[slot_index] else {
+            return Err(format!("global '{name}' is not an array"));
+        };
+        let index = self.check_index(index).map_err(|error| error.to_string())?;
+        Ok(elements
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| Value::default_of(*t)))
+    }
+
+    /// Set one element of a global array, coercing to its declared type.
+    pub fn set_global_array(&mut self, name: &str, index: i32, value: Value) -> Result<(), String> {
+        if self.program.global(name).is_none() {
+            return Err(format!("unknown global '{name}'"));
+        }
+        let slot_index = self
+            .program
+            .globals
+            .iter()
+            .position(|g| g.name == name)
+            .expect("global lookup");
+        let index = self.check_index(index).map_err(|error| error.to_string())?;
+        let Slot::Array(elements, t) = &mut self.globals[slot_index] else {
+            return Err(format!("global '{name}' is not an array"));
+        };
+        if elements.len() <= index {
+            elements.resize(index + 1, Value::default_of(*t));
+        }
+        elements[index] = value.coerce(*t);
+        Ok(())
     }
 
     /// Asks the running thread to sleep for `duration` seconds once the
@@ -637,17 +715,26 @@ impl Vm {
                     thread.stack.push(value);
                 }
                 Op::StoreLocal(slot) => {
+                    self.assignments += 1;
+                    let value = pop(thread);
+                    self.charge(1)?;
+                    let slot = &mut thread.frames.last_mut().expect("frame").locals[*slot];
+                    store(slot, None, value);
+                }
+                Op::StoreLocalInitializer(slot) => {
                     let value = pop(thread);
                     self.charge(1)?;
                     let slot = &mut thread.frames.last_mut().expect("frame").locals[*slot];
                     store(slot, None, value);
                 }
                 Op::StoreGlobal(index) => {
+                    self.assignments += 1;
                     let value = pop(thread);
                     self.charge(1)?;
                     store(&mut self.globals[*index], None, value);
                 }
                 Op::StoreLocalIndexed(slot) => {
+                    self.assignments += 1;
                     let value = pop(thread);
                     let index = self.pop_index(thread)?;
                     self.charge(3)?;
@@ -655,12 +742,16 @@ impl Vm {
                     store(slot, Some(index), value);
                 }
                 Op::StoreGlobalIndexed(global) => {
+                    self.assignments += 1;
                     let value = pop(thread);
                     let index = self.pop_index(thread)?;
                     self.charge(3)?;
                     store(&mut self.globals[*global], Some(index), value);
                 }
                 Op::Arg => self.charge(1)?,
+                Op::CountStatementCall => {
+                    self.statement_calls += 1;
+                }
                 Op::Call {
                     function,
                     arguments,

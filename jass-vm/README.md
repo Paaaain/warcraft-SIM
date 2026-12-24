@@ -2,7 +2,8 @@
 
 `jass-vm` 是一个独立的 Rust Cargo workspace：读取 JASS 源码，完成词法/语法分析、类型检查、
 字节码编译、线程化执行，并提供嵌入式和命令行宿主；同时通过随项目保留的现成 Lua 5.3
-运行时检查地图 Lua 源码。
+运行时检查地图 Lua 源码。它还能构建成 Lua 5.3 可直接 `require` 的 Windows DLL
+（`jass_vm.dll`），供主分支的 Lua SIM 把 JASS 初始化交给 Rust 虚拟机执行。
 
 > 目标：**完整的经典 JASS 语言虚拟机**（以 Warcraft III 1.27b 语义为基准），并额外支持
 > 1.29 引入的整数 `%` 运算符。它不是 vJASS/Zinc 编译器，也不是完整 Warcraft III 游戏引擎。
@@ -58,6 +59,43 @@
 - 在本机三个真实地图/框架源码目录（1392 + 414 + 41 个 `.lua` 文件）上，使用该现成 Lua 运行时
   检查全部通过。
 
+### Lua C 模块 DLL（`jass_vm.dll`）
+
+`crates/jass-vm-lua` 是独立 cdylib，导出 Lua 5.3 入口 `luaopen_jass_vm`，由主分支 SIM 的
+`bin/jass_vm.dll` 使用（32 位 Windows Lua 5.3.5；运行时链接 `bin/lua53.dll`）：
+
+```powershell
+rustup target add i686-pc-windows-msvc
+cd jass-vm
+cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
+# 产物：target/i686-pc-windows-msvc/release/jass_vm.dll
+```
+
+Lua 侧接口（`local jv = require 'jass_vm'`）：
+
+```lua
+local vm = jv.new()
+vm:set_native_hook(function(name, args, info)
+    -- args: 原始 JASS 值；句柄=id 整数，code=函数索引整数
+    -- info = { params = {类型名...}, returns = 返回类型名 }
+    -- 返回 (值, 可选警告)
+end)
+assert(vm:load(prelude_text, script_text))
+vm:call_name('main')
+vm:get_global('udg_x'); vm:set_global('udg_x', 42)
+vm:get_array('udg_values', 0); vm:set_array('udg_values', 0, 7)
+vm:globals(); vm:functions(); vm:stats(); vm:warnings(); vm:call_index(index)
+```
+
+模块自己负责解析、检查、编译、执行、全局变量访问与 `set`/`call` 统计；宿主只经 hook 提供
+native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现（其余同名 API native
+可以由 hook 覆盖）。Lua 层不复制 JASS 词法/语法/求值器。
+
+主分支的 SIM 集成位于另一条分支 `feat/jass-vm-dll`：`src/sim/jass_prelude.lua` 从
+`data/api_db.lua` 生成前置声明，`src/sim/modules/globals.lua` 已改为调用
+`bin/jass_vm.dll`（无 JASS VM 时的旧 Lua 解释器已移除）。该分支在共享的本地 292 个
+Lua SIM 检查上全部通过（包括 JASS 全局、原生调用、触发器动作/条件桥接与 `jass.debug.globaldef`）。
+
 ## 构建与测试
 
 要求 Rust 1.85+（本机以 Rust 1.100 验证）；workspace 零第三方依赖，可离线构建。
@@ -66,10 +104,12 @@
 cd jass-vm
 cargo test --offline --workspace
 cargo build --release
+cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**47 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 7 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查）。
+当前测试：**48 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过主分支 SIM 的
+292 个 Lua 集成检查验证 DLL 路径）。
 
 ## 命令行用法
 
@@ -209,7 +249,10 @@ assert_eq!(stats.output, vec!["14"]);
 - 新增 `crates/jass-vm`：本 README、CLI、可嵌入 `Engine`、native host、触发器/计时器调度、
   Lua 检查桥接、prelude、示例和测试；
 - 保留现有 Lua 5.3.5 运行时（`vendor/lua/bin/lua53.exe`、`lua53.dll`，LuaBinaries/MIT）
-  只用于 Lua 语法检查，便于离线使用。
+  用于 Lua 语法检查；`jass_vm.dll` 也动态链接该运行时，便于离线使用；
+- 新增 `crates/jass-vm-lua`：手写 Lua 5.3 C API FFI（无第三方 crate），把 JASS VM
+  暴露为 `luaopen_jass_vm` DLL；为 SIM 集成增加计数器、全局/数组访问、`call_name`/
+  `call_index`、块注释和 native hook；Lua 侧适配与测试位于 `feat/jass-vm-dll` 分支。
 
 `jass-vm` 新增代码沿用本仓库 MIT 许可； vendored 代码仍按 MIT OR Apache-2.0 提供。
 

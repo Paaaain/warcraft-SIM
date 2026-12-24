@@ -226,6 +226,44 @@ impl Engine {
         self.host.outputs()
     }
 
+    /// Run a JASS function by name in a fresh thread and return its raw
+    /// result. A `TriggerSleepAction` ends the call (the VM does not drive
+    /// its scheduler from this method).
+    pub fn call_name(&mut self, name: &str, args: Vec<Value>) -> Result<Option<Value>, String> {
+        self.vm
+            .call_by_name(name, args)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Run a JASS function by its checked program index in a fresh thread.
+    pub fn call_index(&mut self, index: usize, args: Vec<Value>) -> Result<Option<Value>, String> {
+        match self
+            .vm
+            .start_thread(index, args)
+            .map_err(|error| error.to_string())?
+        {
+            (ow3_jass::vm::Outcome::Finished(value), _) => Ok(value),
+            (ow3_jass::vm::Outcome::Sleep(_), _) => Ok(None),
+        }
+    }
+
+    /// Set a scalar global from a Rust host value.
+    pub fn set_global(&mut self, name: &str, value: Value) -> Result<(), String> {
+        self.vm.set_global(name, value)
+    }
+
+    pub fn get_array(&self, name: &str, index: i32) -> Result<Value, String> {
+        self.vm.get_global_array(name, index)
+    }
+
+    pub fn set_array(&mut self, name: &str, index: i32, value: Value) -> Result<(), String> {
+        self.vm.set_global_array(name, index, value)
+    }
+
+    pub fn array_size(&self) -> usize {
+        self.vm.array_size()
+    }
+
     /// Run the selected entry function (`main` by default when it exists),
     /// then process timer/trigger/sleep wake-ups up to `max_time` seconds
     /// from the current virtual time.

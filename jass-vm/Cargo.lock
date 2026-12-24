@@ -11,6 +11,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "jass-vm-lua"
+version = "0.1.0"
+dependencies = [
+ "jass-vm",
+ "ow3-jass",
+]
+
+[[package]]
 name = "ow3-jass"
 version = "0.1.0"
 dependencies = [

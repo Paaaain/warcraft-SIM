@@ -43,6 +43,9 @@ pub enum Op {
     CoerceReturn(Type),
     /// Pops the value. Cost 1.
     StoreLocal(usize),
+    /// Pops the value and initializes a local declaration. Not a `set`
+    /// statement, so it is not included in host assignment statistics.
+    StoreLocalInitializer(usize),
     /// Pops the value. Cost 1.
     StoreGlobal(usize),
     /// Pops the value, then the index. Cost 3.
@@ -54,6 +57,9 @@ pub enum Op {
     /// Pops the arguments and calls. Cost 1, plus the callee's own costs;
     /// a script function with arguments costs 1 more when it returns.
     Call { function: usize, arguments: usize },
+    /// Marks a `call` statement for host statistics. Costs 0 and changes
+    /// no stack or operation budget.
+    CountStatementCall,
     /// Discards a call result. Cost 0.
     Pop,
     /// Cost `n`.
@@ -149,7 +155,7 @@ impl<'p> Compiler<'p> {
             if let Some(initial) = &local.initial {
                 f.expression(initial)?;
                 f.emit(Op::Coerce(slots[slot].0));
-                f.emit(Op::StoreLocal(slot));
+                f.emit(Op::StoreLocalInitializer(slot));
             }
             f.locals.insert(&local.name, slot);
         }
@@ -264,6 +270,7 @@ impl<'c, 'p> FunctionCompiler<'c, 'p> {
                 self.emit(op);
             }
             StatementKind::Call(call) => {
+                self.emit(Op::CountStatementCall);
                 let returns = self.call(call)?;
                 if returns {
                     self.emit(Op::Pop);

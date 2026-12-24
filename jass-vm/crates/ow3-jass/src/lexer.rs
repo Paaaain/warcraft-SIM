@@ -216,6 +216,26 @@ impl Lexer {
                         self.bump();
                     }
                 }
+                Some('/') if self.peek_at(1) == Some('*') => {
+                    // JASSHelper / the SIM's JASS subset also allows C-style
+                    // block comments. Skip them as whitespace.
+                    let comment_position = self.position();
+                    self.bump();
+                    self.bump();
+                    let mut closed = false;
+                    while let Some(ch) = self.peek() {
+                        if ch == '*' && self.peek_at(1) == Some('/') {
+                            self.bump();
+                            self.bump();
+                            closed = true;
+                            break;
+                        }
+                        self.bump();
+                    }
+                    if !closed {
+                        return Err(self.error(comment_position, "unfinished block comment"));
+                    }
+                }
                 _ => break,
             }
         }

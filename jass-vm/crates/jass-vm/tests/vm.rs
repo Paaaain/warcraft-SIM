@@ -419,3 +419,64 @@ endfunction
     );
     assert_eq!(*captured.borrow(), vec!["overridden".to_owned()]);
 }
+
+#[test]
+fn embedder_globals_callbacks_stats_and_block_comments() {
+    let script = SourceFile::new(
+        "embed.j",
+        r#"
+/* block comments are accepted for the SIM's JASS subset */
+globals
+    integer total = 1
+    integer array values
+endglobals
+
+function Add takes integer n returns integer
+    local integer unused = 99 // local initialisers are not `set` statements
+    set total = total + n
+    set values[1] = total
+    set unused = unused + 1
+    return total
+endfunction
+
+function main takes nothing returns nothing
+    call Add(2)
+    call Add(3)
+endfunction
+"#,
+    );
+    let sources = [SourceFile::new("<core>", CORE), script];
+    let mut engine = Engine::load(&sources, false).expect("load");
+
+    // Embedders can call functions by name or checked index with arguments.
+    let index = engine
+        .vm()
+        .program()
+        .function_index("Add")
+        .expect("Add index");
+    assert_eq!(
+        engine.call_index(index, vec![Value::Integer(2)]).unwrap(),
+        Some(Value::Integer(3))
+    );
+    assert_eq!(
+        engine.call_name("Add", vec![Value::Integer(3)]).unwrap(),
+        Some(Value::Integer(6))
+    );
+    assert_eq!(engine.global("total"), Some(&Value::Integer(6)));
+    assert_eq!(engine.get_array("values", 1).unwrap(), Value::Integer(6));
+    assert_eq!(engine.get_array("values", 2).unwrap(), Value::Integer(0));
+
+    // Host writes and arrays round-trip through the checked global type.
+    engine.set_global("total", Value::Integer(10)).unwrap();
+    engine.set_array("values", 2, Value::Integer(20)).unwrap();
+    assert_eq!(engine.global("total"), Some(&Value::Integer(10)));
+    assert_eq!(engine.get_array("values", 2).unwrap(), Value::Integer(20));
+
+    // Stats count only executed set/call statements, not local initialisers.
+    assert_eq!(engine.vm().assignments, 6);
+    assert_eq!(engine.vm().statement_calls, 0);
+    engine.call_name("main", vec![]).unwrap();
+    assert_eq!(engine.vm().assignments, 12);
+    assert_eq!(engine.vm().statement_calls, 2);
+    assert_eq!(engine.global("total"), Some(&Value::Integer(15)));
+}

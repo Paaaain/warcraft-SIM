@@ -26,13 +26,16 @@
 ## Lua 5.3.5 運行時（jass-vm/vendor/lua/bin/）
 
 - 檔案：`lua53.exe`、`lua53.dll`（Windows 32 位），沿用本倉庫主分支既有的 LuaBinaries
-  Lua 5.3.5 運行時，用於 `jass-vm lua-check` 的 Lua 語法編譯檢查。
+  Lua 5.3.5 運行時。`lua53.exe` 用於 `jass-vm lua-check` 的 Lua 語法編譯檢查；
+  `jass_vm.dll`（`crates/jass-vm-lua`）也動態鏈接這份 `lua53.dll`，作為主分支 Lua SIM
+  載入的 Lua 5.3 C 模組。
 - 來源：https://www.lua.org/ 、https://luabinaries.sourceforge.net/ 。
 - 授權：MIT License（見 `jass-vm/vendor/lua/LICENSE`）。
 - 只以子進程方式啟動 `lua53.exe` 執行 `loadfile`；Rust VM 不鏈接此 DLL，也不包含原 Lua SIM
-  的宿主模組/物編資料/入口。
+  的宿主模組/物編資料/入口。`jass-vm-lua` 透過 Lua 5.3 C API 與 `lua53.dll` 交互，不包含
+  Lua 源碼或原 Lua SIM 的 JASS 解釋器。
 
 ## 本專案程式碼
 
-`jass-vm` 新增的宿主、CLI、Lua 語法檢查器與測試採用本倉庫的 MIT 授權（見 `LICENSE`）；
+`jass-vm` 新增的宿主、CLI、Lua 語法檢查器、Lua C 模組橋接與測試採用本倉庫的 MIT 授權（見 `LICENSE`）；
 vendored `ow3-jass`/`ow3-math` 仍依其原授權 MIT OR Apache-2.0 提供。
