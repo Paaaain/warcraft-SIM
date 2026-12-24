@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 211 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 224 個外仍暫由 VM native API
   綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
@@ -106,6 +106,9 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 - **狀態型 common 遷移：image 切片**：image 的尺寸／位置／原點／渲染旗標／型別／高度與
   RGBA 顏色遷入通用 object-field 儲存（新增 Real 欄位）；8 個 ShowImage／SetImage*
   函式由 bridge 執行，透明純量／顏色快照代理相容現有 UI／BJ 測試。
+- **狀態型 common 遷移：ubersplat／lightning 切片**：ubersplat 的座標／顏色／渲染／顯示
+  狀態與 lightning 的 code／可見性／兩端座標／RGBA 顏色遷入 VM；5 個 Ubersplat* 與 8 個
+  Lightning／MoveLightning* 函式由 bridge 執行，透明純量／顏色快照代理相容現有程式碼。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

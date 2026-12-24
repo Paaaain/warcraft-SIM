@@ -114,6 +114,13 @@
   `SetImageAboveWater` / `SetImageType` / `SetImageConstantHeight` 共 8 个 native 由
   VM bridge 执行；SIM image 状态保留透明标量/颜色快照代理。`CreateImage`/`DestroyImage`
   句柄生命周期仍在 Lua。
+- **状态型 common 第十八切片（ubersplat / lightning）已迁移**：ubersplat 的 x/y/name/
+  color/paused/no_birth_time/shown/render/render_always/finished 字段迁入通用 object-field
+  存储；`SetUbersplatRender` / `SetUbersplatRenderAlways` / `ShowUbersplat` /
+  `ResetUbersplat` / `FinishUbersplat` 由 VM bridge 执行。lightning 的 code、check_visibility、
+  两端坐标、RGBA 颜色迁入 VM；`MoveLightning` / `MoveLightningEx` / `SetLightningColor` /
+  `GetLightningColorA/B/G/R` 由 bridge 执行。SIM 状态保留透明标量/颜色快照代理；
+  Create/Destroy 句柄生命周期仍在 Lua。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -139,7 +146,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：867 个 common.j native 仍由 Lua 实现
+## 缺口 2：854 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -147,7 +154,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | Lua 源文件（主要归属，已去重） | 剩余 common native |
 | --- | ---: |
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
-| `common_ui.lua`（UI/sound/effect/lightning/multiboard…；timerdialog 7 + quest 16 + dialog 2 + fog 2 + image 8 已迁移） | 173 |
+| `common_ui.lua`（UI/sound/effect/multiboard…；timerdialog 7 + quest 16 + dialog 2 + fog 2 + image 8 + ubersplat/lightning 13 已迁移） | 160 |
 | `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 8 |
 | `common_game.lua`（camera/game/selection/settings…；force 成员状态 + 4 个 force 原生已迁移） | 123 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
@@ -157,7 +164,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **867** |
+| **合计** | **854** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -173,8 +180,8 @@ VM 内，则需要按子系统迁移状态模型。
 `ReloadGameCachesFromDisk`、`ReloadGame`、`GetGamePlacement`、`SetGamePlacement`、
 `GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected`）迁入 bridge；随后新增
 time/game state 4 个、core setter 3 个、group 4 个、force 4 个、region 5 个、rect 8 个、
-location 9 个、timerdialog 7 个、quest 16 个、dialog/defeat/fog 5 个与 image 8 个，
-状态型合计 211 个。
+location 9 个、timerdialog 7 个、quest 16 个、dialog/defeat/fog 5 个、image 8 个与
+ubersplat/lightning 13 个，状态型合计 224 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

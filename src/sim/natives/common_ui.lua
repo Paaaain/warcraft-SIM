@@ -283,6 +283,33 @@ local function make_image_state(ctx, handle_id)
     })
 end
 
+local function make_color_fields_state(ctx, handle_id, default_color)
+    local vm = ctx.handle.vm
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'color' then
+                return {
+                    r = vm:obj_get_field(handle_id, 'color:r') or default_color,
+                    g = vm:obj_get_field(handle_id, 'color:g') or default_color,
+                    b = vm:obj_get_field(handle_id, 'color:b') or default_color,
+                    a = vm:obj_get_field(handle_id, 'color:a') or default_color,
+                }
+            end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'color' then
+                vm:obj_set_field(handle_id, 'color:r', value.r or default_color)
+                vm:obj_set_field(handle_id, 'color:g', value.g or default_color)
+                vm:obj_set_field(handle_id, 'color:b', value.b or default_color)
+                vm:obj_set_field(handle_id, 'color:a', value.a or default_color)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1594,18 +1621,21 @@ function R.install(ctx, api)
     -------------------------------------------------------------------
     common.CreateUbersplat = function(_, x, y, name, red, green, blue, alpha,
                                       force_paused, no_birth_time)
-        return ctx.handle:create('ubersplat', {
-            x = H.real(x, 'CreateUbersplat'),
-            y = H.real(y, 'CreateUbersplat'),
-            name = H.string(name, 'CreateUbersplat'),
-            color = color_state(red, green, blue, alpha, 'CreateUbersplat'),
-            paused = H.boolean(force_paused, 'CreateUbersplat'),
-            no_birth_time = H.boolean(no_birth_time, 'CreateUbersplat'),
-            shown = true,
-            render = true,
-            render_always = false,
-            finished = false,
-        })
+        local splat = ctx.handle:create('ubersplat', {})
+        local rec = ctx.handle:rec_of(splat)
+        local st = make_color_fields_state(ctx, rec.id, 255)
+        rec.state = st
+        st.x = H.real(x, 'CreateUbersplat')
+        st.y = H.real(y, 'CreateUbersplat')
+        st.name = H.string(name, 'CreateUbersplat')
+        st.color = color_state(red, green, blue, alpha, 'CreateUbersplat')
+        st.paused = H.boolean(force_paused, 'CreateUbersplat')
+        st.no_birth_time = H.boolean(no_birth_time, 'CreateUbersplat')
+        st.shown = true
+        st.render = true
+        st.render_always = false
+        st.finished = false
+        return splat
     end
     common.DestroyUbersplat = function(_, which_splat)
         H.state(ctx, which_splat, 'ubersplat', 'DestroyUbersplat')
@@ -1640,30 +1670,36 @@ function R.install(ctx, api)
         return { r = r, g = g, b = b, a = a }
     end
     common.AddLightning = function(_, code_name, check_visibility, x1, y1, x2, y2)
-        return ctx.handle:create('lightning', {
-            code = H.string(code_name, 'AddLightning'),
-            check_visibility = H.boolean(check_visibility, 'AddLightning'),
-            x1 = H.real(x1, 'AddLightning'),
-            y1 = H.real(y1, 'AddLightning'),
-            z1 = 0.0,
-            x2 = H.real(x2, 'AddLightning'),
-            y2 = H.real(y2, 'AddLightning'),
-            z2 = 0.0,
-            color = lightning_color(1.0, 1.0, 1.0, 1.0),
-        })
+        local bolt = ctx.handle:create('lightning', {})
+        local rec = ctx.handle:rec_of(bolt)
+        local st = make_color_fields_state(ctx, rec.id, 1.0)
+        rec.state = st
+        st.code = H.string(code_name, 'AddLightning')
+        st.check_visibility = H.boolean(check_visibility, 'AddLightning')
+        st.x1 = H.real(x1, 'AddLightning')
+        st.y1 = H.real(y1, 'AddLightning')
+        st.z1 = 0.0
+        st.x2 = H.real(x2, 'AddLightning')
+        st.y2 = H.real(y2, 'AddLightning')
+        st.z2 = 0.0
+        st.color = lightning_color(1.0, 1.0, 1.0, 1.0)
+        return bolt
     end
     common.AddLightningEx = function(_, code_name, check_visibility, x1, y1, z1, x2, y2, z2)
-        return ctx.handle:create('lightning', {
-            code = H.string(code_name, 'AddLightningEx'),
-            check_visibility = H.boolean(check_visibility, 'AddLightningEx'),
-            x1 = H.real(x1, 'AddLightningEx'),
-            y1 = H.real(y1, 'AddLightningEx'),
-            z1 = H.real(z1, 'AddLightningEx'),
-            x2 = H.real(x2, 'AddLightningEx'),
-            y2 = H.real(y2, 'AddLightningEx'),
-            z2 = H.real(z2, 'AddLightningEx'),
-            color = lightning_color(1.0, 1.0, 1.0, 1.0),
-        })
+        local bolt = ctx.handle:create('lightning', {})
+        local rec = ctx.handle:rec_of(bolt)
+        local st = make_color_fields_state(ctx, rec.id, 1.0)
+        rec.state = st
+        st.code = H.string(code_name, 'AddLightningEx')
+        st.check_visibility = H.boolean(check_visibility, 'AddLightningEx')
+        st.x1 = H.real(x1, 'AddLightningEx')
+        st.y1 = H.real(y1, 'AddLightningEx')
+        st.z1 = H.real(z1, 'AddLightningEx')
+        st.x2 = H.real(x2, 'AddLightningEx')
+        st.y2 = H.real(y2, 'AddLightningEx')
+        st.z2 = H.real(z2, 'AddLightningEx')
+        st.color = lightning_color(1.0, 1.0, 1.0, 1.0)
+        return bolt
     end
     common.MoveLightning = function(_, which_bolt, check_visibility, x1, y1, x2, y2)
         local st = H.state(ctx, which_bolt, 'lightning', 'MoveLightning')

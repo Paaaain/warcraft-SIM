@@ -121,6 +121,18 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetImageAboveWater",
     "SetImageType",
     "SetImageConstantHeight",
+    "SetUbersplatRender",
+    "SetUbersplatRenderAlways",
+    "ShowUbersplat",
+    "ResetUbersplat",
+    "FinishUbersplat",
+    "MoveLightning",
+    "MoveLightningEx",
+    "SetLightningColor",
+    "GetLightningColorA",
+    "GetLightningColorB",
+    "GetLightningColorG",
+    "GetLightningColorR",
 ];
 
 #[derive(Clone, Debug)]
@@ -1675,6 +1687,14 @@ fn real_value(value: Option<&Value>) -> f32 {
     match value {
         Some(Value::Real(bits)) => f32::from_bits(*bits),
         Some(Value::Integer(value)) => *value as f32,
+        _ => 0.0,
+    }
+}
+
+fn field_f64(value: Option<FieldValue>) -> f64 {
+    match value {
+        Some(FieldValue::Real(value)) => value,
+        Some(FieldValue::Int(value)) => value as f64,
         _ => 0.0,
     }
 }
@@ -3571,6 +3591,180 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             },
         ),
     );
+    let ubersplat_render_shared = shared.clone();
+    table.register(
+        "native SetUbersplatRender takes ubersplat whichSplat, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                ubersplat_render_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "render",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let ubersplat_render_always_shared = shared.clone();
+    table.register(
+        "native SetUbersplatRenderAlways takes ubersplat whichSplat, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                ubersplat_render_always_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "render_always",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let ubersplat_show_shared = shared.clone();
+    table.register(
+        "native ShowUbersplat takes ubersplat whichSplat, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                ubersplat_show_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "shown",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let ubersplat_reset_shared = shared.clone();
+    table.register(
+        "native ResetUbersplat takes ubersplat whichSplat returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                ubersplat_reset_shared.set_object_bool(handle, "finished", false);
+                ubersplat_reset_shared.set_object_bool(handle, "shown", true);
+                Ok(None)
+            },
+        ),
+    );
+    let ubersplat_finish_shared = shared.clone();
+    table.register(
+        "native FinishUbersplat takes ubersplat whichSplat returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                ubersplat_finish_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "finished",
+                    true,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let move_lightning_shared = shared.clone();
+    table.register(
+        "native MoveLightning takes lightning whichBolt, boolean checkVisibility, real x1, real y1, real x2, real y2 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                move_lightning_shared.set_object_bool(
+                    handle,
+                    "check_visibility",
+                    bool_value(args.get(1)),
+                );
+                for (key, index) in [("x1", 2), ("y1", 3), ("x2", 4), ("y2", 5)] {
+                    move_lightning_shared.set_object_real(
+                        handle,
+                        key,
+                        f64::from(real_value(args.get(index))),
+                    );
+                }
+                Ok(Some(Value::Boolean(true)))
+            },
+        ),
+    );
+    let move_lightning_ex_shared = shared.clone();
+    table.register(
+        "native MoveLightningEx takes lightning whichBolt, boolean checkVisibility, real x1, real y1, real z1, real x2, real y2, real z2 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                move_lightning_ex_shared.set_object_bool(
+                    handle,
+                    "check_visibility",
+                    bool_value(args.get(1)),
+                );
+                for (key, index) in [
+                    ("x1", 2),
+                    ("y1", 3),
+                    ("z1", 4),
+                    ("x2", 5),
+                    ("y2", 6),
+                    ("z2", 7),
+                ] {
+                    move_lightning_ex_shared.set_object_real(
+                        handle,
+                        key,
+                        f64::from(real_value(args.get(index))),
+                    );
+                }
+                Ok(Some(Value::Boolean(true)))
+            },
+        ),
+    );
+    let lightning_color_shared = shared.clone();
+    table.register(
+        "native SetLightningColor takes lightning whichBolt, real r, real g, real b, real a returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                for (key, index) in [("color:r", 1), ("color:g", 2), ("color:b", 3), ("color:a", 4)] {
+                    lightning_color_shared.set_object_real(
+                        handle,
+                        key,
+                        f64::from(real_value(args.get(index))),
+                    );
+                }
+                Ok(Some(Value::Boolean(true)))
+            },
+        ),
+    );
+    for (name, key) in [
+        ("GetLightningColorA", "color:a"),
+        ("GetLightningColorB", "color:b"),
+        ("GetLightningColorG", "color:g"),
+        ("GetLightningColorR", "color:r"),
+    ] {
+        let lightning_get_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes lightning whichBolt returns real"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let value = field_f64(
+                        lightning_get_shared
+                            .object_field(handle_id_value(args.first()) as u32, key),
+                    );
+                    Ok(Some(Value::Real((value as f32).to_bits())))
+                },
+            ),
+        );
+    }
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {
