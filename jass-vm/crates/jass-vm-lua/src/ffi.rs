@@ -12,6 +12,7 @@ use std::ffi::{c_char, c_double, c_int, c_void};
 pub const LUA_REGISTRYINDEX: c_int = -1001000;
 
 pub const LUA_TNIL: c_int = 0;
+pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 4;
 pub const LUA_TTABLE: c_int = 5;

@@ -92,6 +92,22 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "TimerDialogSetRealTimeRemaining",
     "TimerDialogDisplay",
     "IsTimerDialogDisplayed",
+    "QuestSetTitle",
+    "QuestSetDescription",
+    "QuestSetIconPath",
+    "QuestSetRequired",
+    "QuestSetCompleted",
+    "QuestSetFailed",
+    "QuestSetDiscovered",
+    "QuestSetEnabled",
+    "IsQuestCompleted",
+    "IsQuestFailed",
+    "IsQuestDiscovered",
+    "IsQuestEnabled",
+    "IsQuestRequired",
+    "QuestItemSetCompleted",
+    "QuestItemSetDescription",
+    "IsQuestItemCompleted",
 ];
 
 #[derive(Clone, Debug)]
@@ -180,6 +196,13 @@ pub struct TimerDialogState {
     pub shown: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldValue {
+    Bool(bool),
+    Int(i64),
+    Str(String),
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -221,6 +244,8 @@ pub struct Shared {
     pub locations: RefCell<HashMap<u32, LocationCoords>>,
     /// Per-runtime timer-dialog state.
     pub timer_dialogs: RefCell<HashMap<u32, TimerDialogState>>,
+    /// Generic per-handle scalar fields (quest/questitem and future simple states).
+    pub object_fields: RefCell<HashMap<u32, HashMap<String, FieldValue>>>,
 }
 
 impl Shared {
@@ -254,6 +279,7 @@ impl Shared {
             rects: RefCell::new(HashMap::new()),
             locations: RefCell::new(HashMap::new()),
             timer_dialogs: RefCell::new(HashMap::new()),
+            object_fields: RefCell::new(HashMap::new()),
         })
     }
 
@@ -850,6 +876,40 @@ impl Shared {
             _ => return false,
         }
         true
+    }
+
+    pub fn object_field(&self, handle: u32, key: &str) -> Option<FieldValue> {
+        self.object_fields.borrow().get(&handle)?.get(key).cloned()
+    }
+
+    pub fn set_object_bool(&self, handle: u32, key: &str, value: bool) {
+        self.object_fields
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .insert(key.to_owned(), FieldValue::Bool(value));
+    }
+
+    pub fn set_object_int(&self, handle: u32, key: &str, value: i64) {
+        self.object_fields
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .insert(key.to_owned(), FieldValue::Int(value));
+    }
+
+    pub fn set_object_str(&self, handle: u32, key: &str, value: &str) {
+        self.object_fields
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .insert(key.to_owned(), FieldValue::Str(value.to_owned()));
+    }
+
+    pub fn clear_object_field(&self, handle: u32, key: &str) {
+        if let Some(fields) = self.object_fields.borrow_mut().get_mut(&handle) {
+            fields.remove(key);
+        }
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -2994,6 +3054,256 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     td_displayed_shared
                         .timerdialog_bool(handle_id_value(args.first()) as u32, 1)
                         .unwrap_or(false),
+                )))
+            },
+        ),
+    );
+    let quest_title_shared = shared.clone();
+    table.register(
+        "native QuestSetTitle takes quest whichQuest, string title returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_title_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "title",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_description_shared = shared.clone();
+    table.register(
+        "native QuestSetDescription takes quest whichQuest, string description returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_description_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "description",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_icon_shared = shared.clone();
+    table.register(
+        "native QuestSetIconPath takes quest whichQuest, string iconPath returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_icon_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "icon",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_required_shared = shared.clone();
+    table.register(
+        "native QuestSetRequired takes quest whichQuest, boolean required returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_required_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "required",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_completed_shared = shared.clone();
+    table.register(
+        "native QuestSetCompleted takes quest whichQuest, boolean completed returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_completed_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "completed",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_failed_shared = shared.clone();
+    table.register(
+        "native QuestSetFailed takes quest whichQuest, boolean failed returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_failed_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "failed",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_discovered_shared = shared.clone();
+    table.register(
+        "native QuestSetDiscovered takes quest whichQuest, boolean discovered returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_discovered_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "discovered",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_enabled_shared = shared.clone();
+    table.register(
+        "native QuestSetEnabled takes quest whichQuest, boolean enabled returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_enabled_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "enabled",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_is_completed_shared = shared.clone();
+    table.register(
+        "native IsQuestCompleted takes quest whichQuest returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    quest_is_completed_shared
+                        .object_field(handle_id_value(args.first()) as u32, "completed")
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let quest_is_failed_shared = shared.clone();
+    table.register(
+        "native IsQuestFailed takes quest whichQuest returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    quest_is_failed_shared
+                        .object_field(handle_id_value(args.first()) as u32, "failed")
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let quest_is_discovered_shared = shared.clone();
+    table.register(
+        "native IsQuestDiscovered takes quest whichQuest returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    quest_is_discovered_shared
+                        .object_field(handle_id_value(args.first()) as u32, "discovered")
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let quest_is_enabled_shared = shared.clone();
+    table.register(
+        "native IsQuestEnabled takes quest whichQuest returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    quest_is_enabled_shared
+                        .object_field(handle_id_value(args.first()) as u32, "enabled")
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let quest_is_required_shared = shared.clone();
+    table.register(
+        "native IsQuestRequired takes quest whichQuest returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    quest_is_required_shared
+                        .object_field(handle_id_value(args.first()) as u32, "required")
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let quest_item_completed_shared = shared.clone();
+    table.register(
+        "native QuestItemSetCompleted takes questitem whichItem, boolean completed returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_item_completed_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "completed",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_item_description_shared = shared.clone();
+    table.register(
+        "native QuestItemSetDescription takes questitem whichItem, string description returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                quest_item_description_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "description",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let quest_item_is_completed_shared = shared.clone();
+    table.register(
+        "native IsQuestItemCompleted takes questitem whichItem returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    quest_item_is_completed_shared
+                        .object_field(handle_id_value(args.first()) as u32, "completed")
+                        == Some(FieldValue::Bool(true)),
                 )))
             },
         ),

@@ -94,6 +94,86 @@ local function make_timerdialog_state(ctx, handle_id, timer)
     })
 end
 
+-- Quest/questitem scalar fields live in the VM's generic object-field store.
+-- Quest items stay an ordered handle list (shared VM group-list storage with
+-- a proxy view), so DestroyQuest/QuestCreateItem and direct field reads keep
+-- working while bridge closures share the same state.
+local function make_quest_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local items_proxy = setmetatable({}, {
+        __len = function()
+            return vm:group_list_len(handle_id)
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            local item_id = vm:group_list_get(handle_id, index)
+            if item_id == nil then return nil end
+            local rec = ctx.handle:rec_of(item_id)
+            return rec and ctx.handle:wrap(rec) or nil
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' then return end
+            if value == nil then
+                vm:group_list_remove(handle_id, index)
+                return
+            end
+            local item_id = ctx.handle:id_of(value)
+            if item_id and item_id ~= 0 then
+                vm:group_list_set(handle_id, index, item_id)
+            end
+        end,
+    })
+    local state = setmetatable({}, {
+        __index = function(t, key)
+            if key == 'items' then return items_proxy end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'items' then
+                vm:group_clear(handle_id)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+    state.title = ''
+    state.description = ''
+    state.icon = ''
+    state.required = false
+    state.completed = false
+    state.failed = false
+    state.discovered = false
+    state.enabled = true
+    return state
+end
+
+local function make_questitem_state(ctx, handle_id, quest)
+    local vm = ctx.handle.vm
+    local state = setmetatable({}, {
+        __index = function(t, key)
+            if key == 'quest' then
+                local id = vm:obj_get_field(handle_id, 'quest')
+                if id == nil or id == 0 then return nil end
+                local rec = ctx.handle:rec_of(id)
+                return rec and ctx.handle:wrap(rec) or nil
+            end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'quest' then
+                vm:obj_set_field(handle_id, 'quest',
+                    value and ctx.handle:id_of(value) or 0)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+    state.quest = quest
+    state.description = ''
+    state.completed = false
+    return state
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -298,7 +378,10 @@ function R.install(ctx, api)
     end
 
     common.CreateQuest = function()
-        return ctx.handle:create('quest', new_quest())
+        local quest = ctx.handle:create('quest', {})
+        local rec = ctx.handle:rec_of(quest)
+        rec.state = make_quest_state(ctx, rec.id)
+        return quest
     end
     common.DestroyQuest = function(_, quest)
         local st = H.state(ctx, quest, 'quest', 'DestroyQuest')
@@ -349,11 +432,9 @@ function R.install(ctx, api)
     end
     common.QuestCreateItem = function(_, quest)
         local st = H.state(ctx, quest, 'quest', 'QuestCreateItem')
-        local item = ctx.handle:create('questitem', {
-            quest = quest,
-            description = '',
-            completed = false,
-        })
+        local item = ctx.handle:create('questitem', {})
+        local rec = ctx.handle:rec_of(item)
+        rec.state = make_questitem_state(ctx, rec.id, quest)
         st.items[#st.items + 1] = item
         return item
     end
