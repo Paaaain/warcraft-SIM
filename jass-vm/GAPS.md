@@ -1,0 +1,120 @@
+# VM 缺口清单（离线代码检查视角）
+
+快照：`feat/jass-vm-dll` @ `8e47432`（2026-12-24）。
+目标：不启动 Warcraft，尽可能完整地检查地图代码。
+
+## 当前已经内置到 VM 的内容
+
+- `crates/jass-vm/src/common.j`：由 `data/api_db.lua` 生成的内置 common.j 声明
+  （93 个句柄类型、1162 个 native 声明、426 个常量）。
+- `crates/jass-vm/src/common.rs`：75 个纯 common.j 实现（44 个 `Convert*`、
+  转换/字符串/数学、`GetHandleId`），由 DLL bridge 跳过 Lua hook 直接执行。
+- `vm:check`：对 common.j + 调用方扩展 prelude + `war3map.j` 做不执行的
+  语法/类型/名称/参数/重复声明检查。
+- `run.cmd <script.lua> --check`：递归检查项目/`--path`/`--map` 下 Lua 语法，
+  自动发现 `war3map.j` 并做上述 JASS 检查。
+
+## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
+
+与 Warcraft III 脚本对比（1.27.1 与 1.32.8 的 `Common.j` / `Blizzard.j`）：
+
+| 对象 | 1.27.1 | 1.32.8 |
+| --- | --- | --- |
+| VM/common.j 的 native | 全部覆盖（VM 1162；实际 1160，另 2 个扩展名） | **缺 374** |
+| 类型 | 全部覆盖（VM 93；实际 91，另 2 个扩展类型） | **缺 43** |
+| 常量 | 全部覆盖（426/426） | **缺 1253** |
+| Blizzard.j 函数声明（`jass.code`） | 全部覆盖（API 925；实际 923） | **缺 62** |
+
+1.32.8 缺失 native 的构成：`Blz*` 283 个、`Automation*` 4 个、其余 87 个
+（`ConvertAbility*`、`ConvertUnitWeapon*`、`ConvertFrame*`、`MathRound`、
+`RequestExtra*`、`TriggerRegisterCommandEvent` 等）。
+缺失类型主要是 frame / ability / unit / item 字段枚举及
+`framehandle`、`oskeytype`、`subanimtype` 等。
+缺失常量主要来自 `ABILITY_*`（727）、`OSKEY_*`（189）、`UNIT_*`（119）、
+`SUBANIM_*`（52）、`ORIGIN_*`（23）等。
+
+后果：对 1.32.8 的 `war3map.j`，`--check` 会把合法的 `Blz*` / 新常量报告为
+未知函数/未知常量（目前 API 数据库是 1.27 时代数据）。
+如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
+若只检查 1.27 地图，这一项不缺声明。
+
+## 缺口 2：1087 个 common.j native 仍由 Lua 实现
+
+在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
+VM 目前只拥有它们的声明，不拥有实现与状态：
+
+| Lua 源文件（主要归属，已去重） | 剩余 common native |
+| --- | ---: |
+| `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
+| `common_ui.lua`（UI/sound/effect/lightning/multiboard/dialog…） | 208 |
+| `common_data.lua`（hashtable/game cache/pool/stock…） | 140 |
+| `common_game.lua`（camera/game/selection/settings…） | 127 |
+| `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
+| `common_world_ext.lua` | 72 |
+| `common_meta_ext.lua` | 66 |
+| `common_group.lua`（group/region/force/trackable） | 61 |
+| `common_core.lua`（game state/random/time/save…） | 25 |
+| `common_event_ext.lua` | 11 |
+| `common_data_ext.lua` | 1 |
+| **合计** | **1087** |
+
+另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
+这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
+不是声明缺失。若最终目标只是静态检查，这一项不是阻塞项；若要让执行也完全在
+VM 内，则需要按子系统迁移状态模型。
+
+建议迁移顺序（从自包含到强耦合）：
+
+1. `common_data`（hashtable/game cache/pool）——状态较独立；
+2. `common_group`（group/region/force/trackable）；
+3. `common_core` + `common_game`（time/random/game state/camera）；
+4. `common_event`（timer/trigger/boolexpr，必须与 SIM 调度器统一）；
+5. `common_unit`（295，依赖单位/世界状态，最大）；
+6. `common_ui`（208，部分仅表现层/可安全默认值，但测试会检查 Lua 状态）。
+
+## 缺口 3：VM 核心尚未自动使用内置 common.j
+
+内置 `common.j` 与 75 个纯函数目前只在 **DLL bridge**（`vm:load` 自动加载
+common.j，并为纯函数跳过 Lua hook）和 `check_with_common` 中生效。
+
+- Rust 核心 `Engine::load` / `Host::build_natives` 不会自动加载内置 common.j，
+  也不会自动注册 75 个纯函数；`jass-vm` CLI 默认仍加载 `prelude/core.j`
+  （53 个 native），而不是内置 common.j。
+- `Host` 自带 58 个 native 名称：56 个 common 名（其中 23 个与纯函数重叠，
+  33 个是 timer/trigger/player/random/time 等状态型）+ 2 个非 common
+  （`Print`、`GetGameTime`）。
+- 在 SIM 集成里，33 个状态型 Host builtin 中除 `ExecuteFunc` /
+  `TriggerSleepAction` 保留外，其余都被 Lua hook 覆盖；Host 的 timer/trigger/
+  player 状态与 SIM 的 Lua 状态并不共享。
+- `TriggerSleepAction` 仍未与 SIM 调度器合并；`ExecuteFunc` /
+  `TriggerSleepAction` 是保留内置，不能通过 `vm:register_native` 覆盖。
+
+如果要让 `jass-vm` 本身（不只是 DLL 桥接）成为“自带 common.j 的 JASS 虚拟机”，
+需要把内置 common.j / 纯函数注册下沉到 `Engine`/`Host`，并决定 CLI 默认是否
+使用内置目录；否则 Rust CLI/嵌入方仍需手动传 prelude 或调用
+`register_pure_natives`。
+
+## 缺口 4：静态检查边界
+
+- `run --check` 的 Lua 部分只有 `loadfile` 语法检查：不解析/验证 `require`
+  目标是否存在，不检查未定义全局、动态加载、运行时逻辑；这些仍需 `--time 0`
+  或定向测试。
+- JASS 检查不检查“声明的 native 是否有实现”（这对离线检查是合理的），
+  也不执行全局初始化；它检查的是语法/类型/名称/参数/重复声明。
+- `vm:check` 的扩展 prelude 由调用方提供；`run --check` 自动从
+  `data/api_db.lua` 生成（1.27 时代）。如果直接调用 DLL 且不传扩展声明，
+  只能看到 common.j 范围。
+- 若地图把完整的 `Blizzard.j` 函数实现直接内联进 `war3map.j`，当前扩展 prelude
+  已把这些名字声明为 native，会与脚本内实现发生重复声明；这种“整包脚本”场景
+  需要单独处理。
+
+## 下一步优先级（按“离线检查”目标）
+
+1. **P0**：补 1.32.8 的 common.j / Blizzard.j 声明目录，并提供版本选择
+   （至少让 `--check` 可按地图版本使用 1.27 或 1.32 目录）。
+2. **P1**：把内置 common.j + 纯函数注册下沉到核心 `Engine`/`Host`，
+   让 `jass-vm` CLI/嵌入方不依赖 SIM 也能默认完整检查。
+3. **P1**：`--check` 的 Lua 检查增强（至少验证静态 `require` 目标）。
+4. **P2**：状态型 common 实现迁移（若最终要求执行也在 VM；
+   按上面的 1→6 顺序）。
+5. **P2**：`TriggerSleepAction` 与 SIM 调度器合并；决定保留 native 的覆盖方式。

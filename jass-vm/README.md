@@ -177,6 +177,9 @@ cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 集成 8 个、common 内置 2 个、check-only 1 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
+尚未补齐的 VM 项（1.32 API 目录、Lua 状态型 common、核心 VM 与 common.j 的
+结合、静态检查边界）见 [GAPS.md](GAPS.md)。
+
 ## 命令行用法
 
 ```powershell
