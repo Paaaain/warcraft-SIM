@@ -567,3 +567,42 @@ endfunction
         Some(Value::Integer(1))
     );
 }
+
+#[test]
+fn check_only_validates_against_common_and_reports_code_errors() {
+    let report = jass_vm::check_with_common(
+        "",
+        "function ok takes nothing returns string\n    return I2S(42)\nendfunction\n",
+    )
+    .expect("common.j-only script should check");
+    assert_eq!(report.files, 2);
+    assert!(report.functions >= 1);
+    assert_eq!(report.globals, 426);
+
+    let unknown = jass_vm::check_with_common(
+        "",
+        "function bad takes nothing returns nothing\n    call NoSuchFunction()\nendfunction\n",
+    )
+    .expect_err("unknown function must fail the static check");
+    assert_eq!(unknown[0].file, "war3map.j");
+    assert_eq!(unknown[0].line, 2);
+    assert!(
+        unknown[0]
+            .message
+            .contains("unknown function 'NoSuchFunction'")
+    );
+
+    let wrong_type = jass_vm::check_with_common(
+        "",
+        "function bad takes nothing returns nothing\n    call I2S(\"text\")\nendfunction\n",
+    )
+    .expect_err("wrong argument type must fail the static check");
+    assert_eq!(wrong_type[0].file, "war3map.j");
+    assert!(wrong_type[0].message.contains("argument"));
+    assert!(wrong_type[0].message.contains("integer"));
+
+    let syntax = jass_vm::check_with_common("", "function bad takes nothing returns nothing\n")
+        .expect_err("syntax error must fail the static check");
+    assert_eq!(syntax[0].file, "war3map.j");
+    assert!(syntax[0].line >= 1);
+}

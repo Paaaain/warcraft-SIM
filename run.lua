@@ -48,15 +48,15 @@ if not opts.script then
     os.exit(2)
 end
 
--- 只做语法检查
+-- 离线检查：Lua 语法 + JASS 语法/类型/名称检查，不执行地图脚本
 if opts.check_only then
-    local chunk, cerr = loadfile(opts.script)
-    if not chunk then
-        io.stderr:write('[语法错误] ' .. tostring(cerr) .. '\n')
-        os.exit(1)
+    local ok_check, OfflineCheck = pcall(require, 'sim.offline_check')
+    if not ok_check then
+        io.stderr:write('无法加载离线检查模块: ' .. tostring(OfflineCheck) .. '\n')
+        os.exit(2)
     end
-    io.write('[语法检查通过] ' .. opts.script .. '\n')
-    os.exit(0)
+    local code = OfflineCheck.run(opts, SIM_ROOT)
+    os.exit(code)
 end
 
 local ok_runtime, Runtime = pcall(require, 'sim.runtime')

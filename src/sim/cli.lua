@@ -14,7 +14,7 @@ CLI.USAGE = [[
   --warmup N        先推进 N 秒再建立泄漏基线（忽略初始化噪音）
   --sample N        每 N 虚拟秒采样一次瞬时句柄数，观察是否持续增长
   --call NAME       运行结束后调用全局函数 NAME（例如 main）
-  --check           只做语法检查，不执行脚本
+  --check           离线完整检查：Lua 语法（主脚本及项目/--path/--map 下 .lua）+ JASS 语法/类型/名称检查，不执行脚本
 
 泄漏检查:
   --leak / --no-leak      开关句柄检查（默认开）

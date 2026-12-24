@@ -52,6 +52,90 @@ impl SourceFile {
     }
 }
 
+/// One source-located JASS validation error (syntax or type/name check).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckDiagnostic {
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+    pub message: String,
+}
+
+impl fmt::Display for CheckDiagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}:{}:{}: {}",
+            self.file, self.line, self.column, self.message
+        )
+    }
+}
+
+/// Successful check-only statistics. Nothing is executed by a check.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CheckReport {
+    pub files: usize,
+    pub functions: usize,
+    pub globals: usize,
+}
+
+/// Parse and type-check JASS sources without compiling or executing them.
+///
+/// Unlike `Engine::load`, this does not synthesise unknown functions and does
+/// not need native implementations: undeclared functions/natives, wrong
+/// argument counts/types, duplicate names and invalid returns are reported.
+pub fn validate_sources(sources: &[SourceFile]) -> Result<CheckReport, Vec<CheckDiagnostic>> {
+    let mut scripts = Vec::with_capacity(sources.len());
+    for source in sources {
+        match ow3_jass::parse(&source.text) {
+            Ok(script) => scripts.push(script),
+            Err(error) => {
+                return Err(vec![CheckDiagnostic {
+                    file: source.name.clone(),
+                    line: error.position.line,
+                    column: error.position.column,
+                    message: error.message,
+                }]);
+            }
+        }
+    }
+    let refs: Vec<&ow3_jass::ast::Script> = scripts.iter().collect();
+    match check::check(&refs) {
+        Ok(program) => Ok(CheckReport {
+            files: sources.len(),
+            functions: program.functions.len(),
+            globals: program.globals.len(),
+        }),
+        Err(diagnostics) => Err(diagnostics
+            .into_iter()
+            .map(|diagnostic| CheckDiagnostic {
+                file: sources
+                    .get(diagnostic.script)
+                    .map(|source| source.name.clone())
+                    .unwrap_or_else(|| "<script>".to_owned()),
+                line: diagnostic.position.line,
+                column: diagnostic.position.column,
+                message: diagnostic.message,
+            })
+            .collect()),
+    }
+}
+
+/// Validate a map script against the VM-built common.j plus non-common API
+/// declarations supplied by the caller. No native implementation or Lua hook
+/// is needed and nothing is executed.
+pub fn check_with_common(
+    extension_prelude: &str,
+    script: &str,
+) -> Result<CheckReport, Vec<CheckDiagnostic>> {
+    let mut sources = vec![SourceFile::new("common.j", common::COMMON_PRELUDE)];
+    if !extension_prelude.trim().is_empty() {
+        sources.push(SourceFile::new("extensions.j", extension_prelude));
+    }
+    sources.push(SourceFile::new("war3map.j", script));
+    validate_sources(&sources)
+}
+
 /// Result of a run, including captured output and errors from detached
 /// threads (timer/trigger callbacks).
 #[derive(Clone, Debug, Default)]

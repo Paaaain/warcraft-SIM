@@ -430,6 +430,53 @@ unsafe extern "C" fn lua_handle_stats(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_check(state: *mut c_void) -> c_int {
+    let prelude = if unsafe { lua_type(state, 2) } == LUA_TNIL {
+        String::new()
+    } else {
+        match unsafe { read_string_argument(state, 2, "extension prelude") } {
+            Ok(value) => value,
+            Err(message) => return unsafe { push_error(state, &message) },
+        }
+    };
+    let script = match unsafe { read_string_argument(state, 3, "JASS script") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    match jass_vm::check_with_common(&prelude, &script) {
+        Ok(report) => {
+            unsafe {
+                lua_pushboolean(state, 1);
+                lua_createtable(state, 0, 3);
+                let table = lua_gettop(state);
+                set_table_integer(state, table, b"files\0", report.files as i64);
+                set_table_integer(state, table, b"functions\0", report.functions as i64);
+                set_table_integer(state, table, b"globals\0", report.globals as i64);
+            }
+            2
+        }
+        Err(errors) => {
+            unsafe {
+                lua_pushboolean(state, 0);
+                lua_createtable(state, errors.len() as c_int, 0);
+                let table = lua_gettop(state);
+                for (index, error) in errors.iter().enumerate() {
+                    lua_createtable(state, 0, 4);
+                    let entry = lua_gettop(state);
+                    push_str(state, &error.file);
+                    lua_setfield(state, entry, b"file\0".as_ptr().cast::<c_char>());
+                    set_table_integer(state, entry, b"line\0", i64::from(error.line));
+                    set_table_integer(state, entry, b"column\0", i64::from(error.column));
+                    push_str(state, &error.message);
+                    lua_setfield(state, entry, b"message\0".as_ptr().cast::<c_char>());
+                    lua_rawseti(state, table, (index + 1) as i64);
+                }
+            }
+            2
+        }
+    }
+}
+
 unsafe extern "C" fn lua_register_native(state: *mut c_void) -> c_int {
     let name = match unsafe { read_string_argument(state, 2, "native name") } {
         Ok(value) => value,
@@ -533,6 +580,7 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "stats", lua_stats);
         set_module_function(state, module, "warnings", lua_warnings);
         set_module_function(state, module, "function_index", lua_function_index);
+        set_module_function(state, module, "check", lua_check);
         set_module_function(state, module, "handle_alloc", lua_handle_alloc);
         set_module_function(state, module, "handle_release", lua_handle_release);
         set_module_function(state, module, "handle_count", lua_handle_count);

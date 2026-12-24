@@ -92,6 +92,9 @@ vm:call_name('main')
 vm:get_global('udg_x'); vm:set_global('udg_x', 42)
 vm:get_array('udg_values', 0); vm:set_array('udg_values', 0, 7)
 vm:globals(); vm:functions(); vm:stats(); vm:warnings(); vm:call_index(index)
+-- 不执行的离线检查：true, {files, functions, globals}；
+-- 或 false, { {file='war3map.j', line=..., column=..., message=...}, ... }
+local ok_check, result = vm:check(prelude_text, script_text)
 -- 句柄 ID 与计数由 VM 持有；SIM 的 Handle 表只保存状态/代理：
 -- handle_alloc 返回 (id, sequence)；handle_release(id) 更新 destroyed/counts
 local id, seq = vm:handle_alloc('unit')
@@ -116,6 +119,13 @@ native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现
 `vm:registered_natives()` 查询）。回调的 `name, args, info` 与通用 hook 相同，
 返回 `(值, 可选警告)`。`ExecuteFunc` 与 `TriggerSleepAction` 是 VM 保留内置，
 不走该绑定。japi / Blizzard.j / common.ai 等非 common 模块由 Lua 侧注册到 VM。
+
+`vm:check(extension_prelude, script)` 是 check-only 接口：它只做解析、类型与名称检查
+（未知函数/变量、参数数量/类型、重复声明、返回值等），**不执行全局初始化、不调用
+native、不需要 Lua hook 或 native 实现**；输入同样自动加上 VM 内置的 `common.j`。
+返回 `(true, {files, functions, globals})`，失败返回 `(false, errors)`，其中每个
+error 含 `file/line/column/message`。SIM 的 `run.cmd <脚本> --check` 就是用它来做
+`war3map.j` 的离线检查（同时递归检查项目 `.lua` 语法）。
 
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
@@ -163,8 +173,8 @@ cargo build --release
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**51 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 8 个、common 内置 2 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
+当前测试：**52 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、common 内置 2 个、check-only 1 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
 ## 命令行用法

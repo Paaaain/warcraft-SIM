@@ -50,6 +50,13 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
   instead of the Lua hook. Stateful common.j natives are still bound from Lua through the
   VM native API for now. These changes live on `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
+- **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
+  recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
+  then finds `war3map.j` and runs full JASS syntax/type/name validation (unknown functions,
+  arity/argument types, duplicate declarations, returns, …). JASS validation uses the
+  VM-built `common.j` plus API-database extension declarations, needs no installed
+  Warcraft, and executes no natives or global initialisers; `vm:check(extension_prelude, script)`
+  returns structured diagnostics.
 - Full Rust source, tests and rebuild instructions are in [jass-vm/README.md](jass-vm/README.md).
   To rebuild the DLL: `cd jass-vm`, `rustup target add i686-pc-windows-msvc`,
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy/rename the
@@ -65,7 +72,7 @@ are included; run `setup.cmd` if the Lua runtime is missing or broken.
 # Show CLI help
 .\run.cmd --help
 
-# Syntax check only
+# Offline check: Lua syntax + JASS syntax/type/names (no execution)
 .\run.cmd "D:\MyMap\scripts\main.lua" --check
 
 # Load smoke test (0 seconds, list stubs, skip init-handle leak check)
@@ -83,7 +90,7 @@ errors/strict leaks, `2` usage or environment error.
 
 | Option | Purpose |
 | --- | --- |
-| `--check` | Syntax check only; do not execute |
+| `--check` | Offline check without executing: recursive Lua syntax + JASS syntax/type/name validation of `war3map.j` |
 | `--time N` | Advance N virtual seconds after loading |
 | `--warmup N` | Advance N seconds before taking the leak baseline |
 | `--sample N` | Sample handle counts every N seconds |

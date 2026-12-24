@@ -46,6 +46,11 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
   调用不再经过 Lua hook；状态型 common.j 仍暂由 VM native API 绑定 SIM。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
+- **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
+  检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，并自动发现 `war3map.j`
+  做完整 JASS 语法/类型/名称检查（未知函数、参数数量/类型、重复声明、返回值等）。
+  JASS 检查使用 VM 内置 `common.j` + API 数据库扩展声明，不需要本机安装 Warcraft，
+  也不调用 native/不初始化全局；`vm:check(extension_prelude, script)` 提供结构化诊断。
 - 完整 Rust 源码、测试与重建方法在 [jass-vm/README.md](jass-vm/README.md)。需要重建 DLL 时：
   `cd jass-vm` → `rustup target add i686-pc-windows-msvc` →
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`，把生成的
@@ -61,7 +66,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 # 查看命令行帮助
 .\run.cmd --help
 
-# 只检查语法
+# 离线检查：Lua 语法 + JASS 语法/类型/名称（不执行）
 .\run.cmd "D:\MyMap\scripts\main.lua" --check
 
 # 加载冒烟（0 秒，列出未实现 native，暂不检查初始化常驻句柄）
@@ -78,7 +83,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 
 | 选项 | 作用 |
 | --- | --- |
-| `--check` | 只检查语法，不执行脚本 |
+| `--check` | 不执行脚本的离线检查：Lua 递归语法 + `war3map.j` 的 JASS 语法/类型/名称检查 |
 | `--time N` | 加载后推进 N 秒虚拟时间 |
 | `--warmup N` | 先推进 N 秒再建立泄漏基线 |
 | `--sample N` | 每 N 秒采样一次句柄数量 |
