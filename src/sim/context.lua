@@ -39,6 +39,7 @@ local function make_game_proxy(game, vm)
         speed = { get = 'game_get_speed', set = 'game_set_speed' },
         difficulty = { get = 'game_get_difficulty', set = 'game_set_difficulty' },
         paused = { get = 'game_get_paused', set = 'game_set_paused' },
+        ended = { get = 'game_get_ended', set = 'game_set_ended' },
     }
     return setmetatable(game, {
         __index = function(t, key)

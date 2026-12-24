@@ -109,10 +109,14 @@ vm:rng_seed(123); vm:rng_next_int(1, 10); vm:rng_next_real()
 vm:game_get_speed(); vm:game_set_speed(3)
 vm:game_get_difficulty(); vm:game_set_difficulty(1)
 vm:game_get_paused(); vm:game_set_paused(true)
+vm:game_get_ended(); vm:game_set_ended(true)
+vm:game_type_supported(3); vm:game_type_set(3, true)
 -- gamecache 状态：key 为 mission\0key
 vm:cache_set(handle_id, key, 'integer', 42); vm:cache_get(handle_id, key, 'integer')
 -- hashtable 状态：parent/child 整数键，entry 打包为 kind/value/handle_type
 vm:hashtable_set(handle_id, 1, 2, 'integer', 42, nil); vm:hashtable_get(handle_id, 1, 2)
+-- pool 加权状态 / VM RNG 抽取
+vm:pool_add(handle_id, type_id, 1.0); vm:pool_pick(handle_id)
 
 -- 非 common.j 的 native 可通过 VM 的 Lua native API 逐个注册；
 -- 回调签名与 set_native_hook 相同，优先级高于通用 hook。
@@ -179,6 +183,16 @@ gamecache 包装改为调用 `vm:cache_set` / `cache_get` / `cache_has` / `cache
 Lua 包装与 JASS bridge 共享同一份 VM 条目；DLL 提供 `vm:hashtable_set` /
 `hashtable_get` / `hashtable_remove` / `hashtable_flush` / `hashtable_flush_child`。
 
+### 状态型 common：core/pool 切片
+
+`EndGame`、`IsGameTypeSupported`、`SetGameTypeSupported` 由 VM bridge 状态执行；
+`ctx.game.ended` 是 VM 代理字段。`UnitPoolAddUnitType` / `UnitPoolRemoveUnitType` /
+`ItemPoolAddItemType` / `ItemPoolRemoveItemType` 的权重表迁入 VM，
+`PlaceRandomUnit` / `PlaceRandomItem` 使用 VM RNG 从 VM pool 状态加权抽取，再交给
+Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` /
+`game_type_supported` / `game_type_set` / `pool_add` / `pool_remove` / `pool_clear` /
+`pool_pick`。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -203,7 +217,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 5 + gamecache 26 + hashtable 97 已迁入 VM；其余 956 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 6 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 已迁入 VM；其余 949 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

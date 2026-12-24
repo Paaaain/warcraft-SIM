@@ -221,11 +221,12 @@ function R.install(ctx, api)
     common.SetGamePlacement = function() end
     common.GetGameTypeSelected = function() return 0 end
     common.IsGameTypeSupported = function(_, t)
-        return ctx.game.supported_types and ctx.game.supported_types[H.integer(t, 'IsGameTypeSupported')] or false
+        return ctx.handle.vm:game_type_supported(H.integer(t, 'IsGameTypeSupported'))
     end
     common.SetGameTypeSupported = function(_, t, supported)
-        ctx.game.supported_types = ctx.game.supported_types or {}
-        ctx.game.supported_types[H.integer(t, 'SetGameTypeSupported')] = H.boolean(supported, 'SetGameTypeSupported')
+        ctx.handle.vm:game_type_set(
+            H.integer(t, 'SetGameTypeSupported'),
+            H.boolean(supported, 'SetGameTypeSupported'))
     end
     common.PauseGame = function(_, flag) ctx.game.paused = H.boolean(flag, 'PauseGame') end
     common.GetIntegerGameState = function(_, state)

@@ -344,40 +344,25 @@ function R.install(ctx, api)
         return ctx.handle:create('unitpool', { types = {}, total_weight = 0.0 })
     end
     common.DestroyUnitPool = function(_, pool)
-        local st = H.state(ctx, pool, 'unitpool', 'DestroyUnitPool')
-        st.types = {}
+        local _, proxy = H.state(ctx, pool, 'unitpool', 'DestroyUnitPool')
+        ctx.handle.vm:pool_clear(ctx.handle:id_of(proxy))
         ctx.handle:destroy(pool, 'DestroyUnitPool')
     end
     common.UnitPoolAddUnitType = function(_, pool, type_id, weight)
-        local st = H.state(ctx, pool, 'unitpool', 'UnitPoolAddUnitType')
+        local _, proxy = H.state(ctx, pool, 'unitpool', 'UnitPoolAddUnitType')
         local w = math.max(0.0, H.real(weight, 'UnitPoolAddUnitType'))
-        st.types[#st.types + 1] = { type_id = H.integer(type_id, 'UnitPoolAddUnitType'), weight = w }
-        st.total_weight = (st.total_weight or 0.0) + w
+        ctx.handle.vm:pool_add(
+            ctx.handle:id_of(proxy), H.integer(type_id, 'UnitPoolAddUnitType'), w)
     end
     common.UnitPoolRemoveUnitType = function(_, pool, type_id)
-        local st = H.state(ctx, pool, 'unitpool', 'UnitPoolRemoveUnitType')
-        local id = H.integer(type_id, 'UnitPoolRemoveUnitType')
-        for i, entry in ipairs(st.types) do
-            if entry.type_id == id then
-                st.total_weight = st.total_weight - entry.weight
-                table.remove(st.types, i)
-                return
-            end
-        end
+        local _, proxy = H.state(ctx, pool, 'unitpool', 'UnitPoolRemoveUnitType')
+        ctx.handle.vm:pool_remove(
+            ctx.handle:id_of(proxy), H.integer(type_id, 'UnitPoolRemoveUnitType'))
     end
     common.PlaceRandomUnit = function(_, pool, player, x, y, facing)
-        local st = H.state(ctx, pool, 'unitpool', 'PlaceRandomUnit')
-        if #st.types == 0 then return nil end
-        local roll = ctx.rng:next_real_range(0.0, math.max(st.total_weight, 0.0001))
-        local acc = 0.0
-        local chosen = st.types[#st.types].type_id
-        for _, entry in ipairs(st.types) do
-            acc = acc + entry.weight
-            if roll <= acc then
-                chosen = entry.type_id
-                break
-            end
-        end
+        local _, proxy = H.state(ctx, pool, 'unitpool', 'PlaceRandomUnit')
+        local chosen = ctx.handle.vm:pool_pick(ctx.handle:id_of(proxy))
+        if chosen == nil then return nil end
         return ctx:create_unit(player, chosen,
             H.real(x, 'PlaceRandomUnit'), H.real(y, 'PlaceRandomUnit'),
             H.real(facing, 'PlaceRandomUnit'))
@@ -387,40 +372,25 @@ function R.install(ctx, api)
         return ctx.handle:create('itempool', { types = {}, total_weight = 0.0 })
     end
     common.DestroyItemPool = function(_, pool)
-        local st = H.state(ctx, pool, 'itempool', 'DestroyItemPool')
-        st.types = {}
+        local _, proxy = H.state(ctx, pool, 'itempool', 'DestroyItemPool')
+        ctx.handle.vm:pool_clear(ctx.handle:id_of(proxy))
         ctx.handle:destroy(pool, 'DestroyItemPool')
     end
     common.ItemPoolAddItemType = function(_, pool, type_id, weight)
-        local st = H.state(ctx, pool, 'itempool', 'ItemPoolAddItemType')
+        local _, proxy = H.state(ctx, pool, 'itempool', 'ItemPoolAddItemType')
         local w = math.max(0.0, H.real(weight, 'ItemPoolAddItemType'))
-        st.types[#st.types + 1] = { type_id = H.integer(type_id, 'ItemPoolAddItemType'), weight = w }
-        st.total_weight = (st.total_weight or 0.0) + w
+        ctx.handle.vm:pool_add(
+            ctx.handle:id_of(proxy), H.integer(type_id, 'ItemPoolAddItemType'), w)
     end
     common.ItemPoolRemoveItemType = function(_, pool, type_id)
-        local st = H.state(ctx, pool, 'itempool', 'ItemPoolRemoveItemType')
-        local id = H.integer(type_id, 'ItemPoolRemoveItemType')
-        for i, entry in ipairs(st.types) do
-            if entry.type_id == id then
-                st.total_weight = st.total_weight - entry.weight
-                table.remove(st.types, i)
-                return
-            end
-        end
+        local _, proxy = H.state(ctx, pool, 'itempool', 'ItemPoolRemoveItemType')
+        ctx.handle.vm:pool_remove(
+            ctx.handle:id_of(proxy), H.integer(type_id, 'ItemPoolRemoveItemType'))
     end
     common.PlaceRandomItem = function(_, pool, x, y)
-        local st = H.state(ctx, pool, 'itempool', 'PlaceRandomItem')
-        if #st.types == 0 then return nil end
-        local roll = ctx.rng:next_real_range(0.0, math.max(st.total_weight, 0.0001))
-        local acc = 0.0
-        local chosen = st.types[#st.types].type_id
-        for _, entry in ipairs(st.types) do
-            acc = acc + entry.weight
-            if roll <= acc then
-                chosen = entry.type_id
-                break
-            end
-        end
+        local _, proxy = H.state(ctx, pool, 'itempool', 'PlaceRandomItem')
+        local chosen = ctx.handle.vm:pool_pick(ctx.handle:id_of(proxy))
+        if chosen == nil then return nil end
         local impl = api:impl_of('jass.common', 'CreateItem')
         if impl then
             return impl(ctx, chosen, H.real(x, 'PlaceRandomItem'), H.real(y, 'PlaceRandomItem'))

@@ -46,7 +46,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 131 个外仍暂由 VM native API
+  调用不再经过 Lua hook；状态型 common 除已迁移的 138 个外仍暂由 VM native API
   绑定 SIM。当前改动仅在 `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
   的状态已移入 VM bridge（xorshift64*，与 SIM `U.rng` 序列一致）；`ctx.rng` 改为 VM
@@ -61,6 +61,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 - **状态型 common 迁移：hashtable 切片**：97 个 `Save*/Load*/HaveSaved*/RemoveSaved*`、
   `FlushParentHashtable`、`FlushChildHashtable` 由 VM typed hashtable 状态执行；
   `state.parents` 保留为兼容代理，JAPI `handle_type` 与全部 `*Handle` 类型继续可用。
+- **状态型 common 迁移：core/pool 切片**：`EndGame`、`IsGameTypeSupported`、
+  `SetGameTypeSupported` 与 unit/item pool 权重状态迁入 VM；`ctx.game.ended` 为代理字段，
+  `PlaceRandom*` 用 VM RNG + VM pool 状态加权抽取（世界对象创建仍由 Lua 完成）。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

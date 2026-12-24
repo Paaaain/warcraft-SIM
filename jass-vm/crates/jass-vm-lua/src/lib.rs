@@ -574,6 +574,117 @@ unsafe extern "C" fn lua_game_set_paused(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_game_get_ended(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushboolean(state, i32::from(bridge.shared.game_ended())) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_ended(state: *mut c_void) -> c_int {
+    let ended = unsafe { lua_toboolean(state, 2) } != 0;
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_game_ended(ended);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_type_supported(state: *mut c_void) -> c_int {
+    let Some(game_type) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game type must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.is_game_type_supported(game_type as i32)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_game_type_set(state: *mut c_void) -> c_int {
+    let Some(game_type) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game type must be an integer") };
+    };
+    let supported = unsafe { lua_toboolean(state, 3) } != 0;
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge
+        .shared
+        .set_game_type_supported(game_type as i32, supported);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_pool_add(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(type_id), Some(weight)) = (
+        unsafe { get_integer(state, 2) },
+        unsafe { get_integer(state, 3) },
+        unsafe { get_number(state, 4) },
+    ) else {
+        return unsafe { push_error(state, "pool add expects handle, integer type, real weight") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge
+        .shared
+        .pool_add(handle as u32, type_id as i32, weight);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_pool_remove(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(type_id)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "pool remove expects handle and integer type") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.pool_remove(handle as u32, type_id as i32)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_pool_clear(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "pool handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.pool_clear(handle as u32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_pool_pick(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "pool handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.shared.pool_pick(handle as u32) {
+        Some(type_id) => unsafe { lua_pushinteger(state, i64::from(type_id)) },
+        None => unsafe { lua_pushnil(state) },
+    }
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -984,6 +1095,19 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         );
         set_module_function(state, module, "game_get_paused", lua_game_get_paused);
         set_module_function(state, module, "game_set_paused", lua_game_set_paused);
+        set_module_function(state, module, "game_get_ended", lua_game_get_ended);
+        set_module_function(state, module, "game_set_ended", lua_game_set_ended);
+        set_module_function(
+            state,
+            module,
+            "game_type_supported",
+            lua_game_type_supported,
+        );
+        set_module_function(state, module, "game_type_set", lua_game_type_set);
+        set_module_function(state, module, "pool_add", lua_pool_add);
+        set_module_function(state, module, "pool_remove", lua_pool_remove);
+        set_module_function(state, module, "pool_clear", lua_pool_clear);
+        set_module_function(state, module, "pool_pick", lua_pool_pick);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

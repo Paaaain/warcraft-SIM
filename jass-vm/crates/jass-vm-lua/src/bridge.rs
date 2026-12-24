@@ -32,6 +32,13 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GetGameDifficulty",
     "SetGameDifficulty",
     "PauseGame",
+    "EndGame",
+    "IsGameTypeSupported",
+    "SetGameTypeSupported",
+    "UnitPoolAddUnitType",
+    "UnitPoolRemoveUnitType",
+    "ItemPoolAddItemType",
+    "ItemPoolRemoveItemType",
 ];
 
 #[derive(Clone, Debug)]
@@ -73,6 +80,12 @@ pub struct HashtableEntry {
 
 pub type HashtableBuckets = HashMap<u32, HashMap<i32, HashMap<i32, HashtableEntry>>>;
 
+#[derive(Clone, Debug)]
+pub struct PoolEntry {
+    pub type_id: i32,
+    pub weight: f64,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -85,10 +98,14 @@ pub struct Shared {
     pub game_speed: Cell<i32>,
     pub game_difficulty: Cell<i32>,
     pub game_paused: Cell<bool>,
+    pub game_ended: Cell<bool>,
+    pub game_types: RefCell<HashMap<i32, bool>>,
     /// Per-runtime game-cache entries: cache handle -> `mission\0key` -> entry.
     pub caches: RefCell<HashMap<u32, HashMap<String, CacheEntry>>>,
     /// Per-runtime hashtable entries: handle -> parent -> child -> entry.
     pub hashtables: RefCell<HashtableBuckets>,
+    /// Per-runtime unit/item pool entries: pool handle -> ordered weighted types.
+    pub pools: RefCell<HashMap<u32, Vec<PoolEntry>>>,
 }
 
 impl Shared {
@@ -102,8 +119,11 @@ impl Shared {
             game_speed: Cell::new(2),
             game_difficulty: Cell::new(2),
             game_paused: Cell::new(false),
+            game_ended: Cell::new(false),
+            game_types: RefCell::new(HashMap::new()),
             caches: RefCell::new(HashMap::new()),
             hashtables: RefCell::new(HashMap::new()),
+            pools: RefCell::new(HashMap::new()),
         })
     }
 
@@ -149,6 +169,74 @@ impl Shared {
 
     pub fn set_game_paused(&self, paused: bool) {
         self.game_paused.set(paused);
+    }
+
+    pub fn game_ended(&self) -> bool {
+        self.game_ended.get()
+    }
+
+    pub fn set_game_ended(&self, ended: bool) {
+        self.game_ended.set(ended);
+    }
+
+    pub fn is_game_type_supported(&self, game_type: i32) -> bool {
+        self.game_types
+            .borrow()
+            .get(&game_type)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    pub fn set_game_type_supported(&self, game_type: i32, supported: bool) {
+        self.game_types.borrow_mut().insert(game_type, supported);
+    }
+
+    pub fn pool_add(&self, handle: u32, type_id: i32, weight: f64) {
+        self.pools
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .push(PoolEntry {
+                type_id,
+                weight: weight.max(0.0),
+            });
+    }
+
+    pub fn pool_remove(&self, handle: u32, type_id: i32) -> bool {
+        let mut pools = self.pools.borrow_mut();
+        let Some(entries) = pools.get_mut(&handle) else {
+            return false;
+        };
+        if let Some(index) = entries.iter().position(|entry| entry.type_id == type_id) {
+            entries.remove(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn pool_clear(&self, handle: u32) {
+        self.pools.borrow_mut().remove(&handle);
+    }
+
+    pub fn pool_pick(&self, handle: u32) -> Option<i32> {
+        let pools = self.pools.borrow();
+        let entries = pools.get(&handle)?;
+        if entries.is_empty() {
+            return None;
+        }
+        let total = entries.iter().map(|entry| entry.weight).sum::<f64>();
+        let roll = self.next_random_real() * total.max(0.0001);
+        let mut acc = 0.0;
+        let mut chosen = entries.last().map(|entry| entry.type_id);
+        for entry in entries {
+            acc += entry.weight;
+            if roll <= acc {
+                chosen = Some(entry.type_id);
+                break;
+            }
+        }
+        chosen
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -1281,6 +1369,109 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                   args: &[Value]|
                   -> Result<Option<Value>, RuntimeError> {
                 pause_shared.set_game_paused(bool_value(args.first()));
+                Ok(None)
+            },
+        ),
+    );
+    let ended_shared = shared.clone();
+    table.register(
+        "native EndGame takes boolean showScores returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                ended_shared.set_game_ended(true);
+                Ok(None)
+            },
+        ),
+    );
+    let game_type_get_shared = shared.clone();
+    table.register(
+        "native IsGameTypeSupported takes gametype gameType returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    game_type_get_shared
+                        .is_game_type_supported(handle_id_value(args.first()) as i32),
+                )))
+            },
+        ),
+    );
+    let game_type_set_shared = shared.clone();
+    table.register(
+        "native SetGameTypeSupported takes gametype gameType, boolean supported returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                game_type_set_shared.set_game_type_supported(
+                    handle_id_value(args.first()) as i32,
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let unit_pool_add_shared = shared.clone();
+    table.register(
+        "native UnitPoolAddUnitType takes unitpool whichPool, integer unitId, real weight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                unit_pool_add_shared.pool_add(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)) as i32,
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let unit_pool_remove_shared = shared.clone();
+    table.register(
+        "native UnitPoolRemoveUnitType takes unitpool whichPool, integer unitId returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                unit_pool_remove_shared.pool_remove(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)) as i32,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let item_pool_add_shared = shared.clone();
+    table.register(
+        "native ItemPoolAddItemType takes itempool whichPool, integer itemId, real weight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                item_pool_add_shared.pool_add(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)) as i32,
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let item_pool_remove_shared = shared.clone();
+    table.register(
+        "native ItemPoolRemoveItemType takes itempool whichPool, integer itemId returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                item_pool_remove_shared.pool_remove(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)) as i32,
+                );
                 Ok(None)
             },
         ),
