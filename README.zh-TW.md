@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 392 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 413 個外仍暫由 VM native API
   綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
@@ -159,6 +159,10 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   遷入固定狀態，4 個 FogEnable/IsFogEnabled/FogMaskEnable/IsFogMaskEnabled 由 bridge
   執行；doodad animation 請求列表遷入 world ops 儲存，2 個 SetDoodadAnimation* 由
   bridge 執行；`world.doodad_animations` 保留 live 列表代理。
+- **狀態型 common 遷移：camera 切片**：鏡頭純量、camera fields map 與 bounds 陣列遷入
+  固定狀態；21 個 GetCamera*／SetCamera*／PanCamera*／ResetToGameCamera／
+  CameraSetSmoothingFactor 函式由 bridge 執行；`ctx.game.camera` 保留 raw 後備表 + VM
+  純量／fields map／bounds live 代理並預初始化。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

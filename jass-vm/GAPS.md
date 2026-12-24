@@ -244,6 +244,18 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
   world 固定状态 ops 存储，`SetDoodadAnimation` / `SetDoodadAnimationRect` 共 2 个
   native 由 bridge 执行；list 代理保留 mode/x/y/radius/doodad_id/nearest_only/anim_name/
   anim_random/minx/miny/maxx/maxy 字段，Lua `remember` 路径与 bridge 共享状态。
+- **状态型 common 第三十二切片（camera）已迁移**：镜头标量（x/y/z/distance/far_z/aoa/
+  fov/roll/rotation/smoothing_factor）、按 camera field 的字段表与 bounds[1..4] 迁入固定
+  状态 id `0xFFFF000A` 的 object-field 存储；`GetCameraField` / `SetCameraField` /
+  `AdjustCameraField`、`SetCameraPosition` / `PanCameraTo` / `PanCameraToTimed` /
+  `PanCameraToWithZ` / `PanCameraToTimedWithZ` / `ResetToGameCamera`、
+  `GetCameraTargetPositionX/Y/Z`、`GetCameraEyePositionX/Y/Z`、
+  `GetCameraBoundMinX/MinY/MaxX/MaxY`、`SetCameraBounds`、`CameraSetSmoothingFactor`
+  共 21 个 native 由 VM bridge 执行。SIM 的 `ctx.game.camera` 为 raw 后备表 + VM
+  标量/fields map/bounds 数组的 live 代理并预初始化，兼容 bj/code_ext 直接写
+  `camera.bounds` / `camera.fields` / `camera.smoothing_factor`；Lua 的 SetCameraBounds /
+  CameraSetSmoothingFactor 也改为写同一代理。CameraSetup* 句柄生命周期与 GetCamera*Loc
+  仍在 Lua（坐标从 VM 代理读取）。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -269,7 +281,7 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：686 个 common.j native 仍由 Lua 实现
+## 缺口 2：665 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -279,7 +291,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
 | `common_ui.lua`（UI/effect…；timerdialog 7 + quest 16 + dialog 2 + fog 2 + image 8 + ubersplat/lightning 13 + leaderboard 23 + texttag/weather 7 + music/cinefilter 22 + sound 17 + multiboard 22 已迁移） | 69 |
 | `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 8 |
-| `common_game.lua`（camera/selection/player…；force 4 + fog enable 4 已迁移） | 119 |
+| `common_game.lua`（selection/player…；force 4 + fog enable 4 + camera 21 已迁移） | 98 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua`（world 设置 19 + terrain/pathing/camera noise 10 + blight/fog 8 + doodad 2 迁移） | 33 |
 | `common_meta_ext.lua`（defeatcondition 1 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI 输入显示 3 迁移） | 31 |
@@ -287,7 +299,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **686** |
+| **合计** | **665** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -312,6 +324,7 @@ sound 17 个、multiboard 22 个、start location 8 个、map meta 9 个，状�
 随后新增 terrain/pathing/camera noise 10 个，状态型合计 378 个。
 随后新增 blight/fog state 8 个，状态型合计 386 个。
 随后新增 fog enable 4 + doodad animation 2 个，状态型合计 392 个。
+随后新增 camera 21 个，状态型合计 413 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

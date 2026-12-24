@@ -5,6 +5,105 @@ local U = require 'sim.util'
 local R = {}
 
 local GAME_SETTINGS_ID = 0xFFFF0009
+local CAMERA_STATE_ID = 0xFFFF000A
+local CAMERA_PROXIES = setmetatable({}, { __mode = 'k' })
+local CAMERA_SCALAR_DEFAULTS = {
+    x = 0.0, y = 0.0, z = 0.0,
+    distance = 1650.0, far_z = 5000.0, aoa = 304.0,
+    fov = 70.0, roll = 0.0, rotation = 90.0,
+    smoothing_factor = 0.0,
+}
+local CAMERA_BOUND_DEFAULTS = { -16384.0, -16384.0, 16384.0, 16384.0 }
+
+-- Camera scalar fields, camera fields map and bounds array live in VM object
+-- fields under a fixed state id; the camera table is a proxy over a raw backing
+-- table so code that injects extra camera keys (stopped/rotate/cinematic_model)
+-- keeps working.
+local function make_camera_proxy(ctx, raw)
+    raw = raw or {}
+    local vm = ctx.handle.vm
+    local id = CAMERA_STATE_ID
+    for key, default in pairs(CAMERA_SCALAR_DEFAULTS) do
+        if vm:obj_get_field(id, key) == nil then
+            local value = raw[key]
+            if value == nil then value = default end
+            vm:obj_set_field(id, key, value)
+        end
+    end
+    if type(raw.bounds) == 'table' then
+        for i = 1, 4 do
+            if vm:obj_get_field(id, 'bounds:' .. i) == nil
+                and raw.bounds[i] ~= nil then
+                vm:obj_set_field(id, 'bounds:' .. i, raw.bounds[i])
+            end
+        end
+    end
+    if type(raw.fields) == 'table' then
+        for field, value in pairs(raw.fields) do
+            local key = 'field:' .. tostring(field)
+            if vm:obj_get_field(id, key) == nil then
+                vm:obj_set_field(id, key, value)
+            end
+        end
+    end
+    local bounds = setmetatable({}, {
+        __index = function(_, index)
+            local value = vm:obj_get_field(id, 'bounds:' .. tostring(index))
+            if value ~= nil then return value end
+            return CAMERA_BOUND_DEFAULTS[index]
+        end,
+        __newindex = function(_, index, value)
+            vm:obj_set_field(id, 'bounds:' .. tostring(index), value)
+        end,
+        __len = function() return 4 end,
+    })
+    local fields = setmetatable({}, {
+        __index = function(_, field)
+            return vm:obj_get_field(id, 'field:' .. tostring(field))
+        end,
+        __newindex = function(_, field, value)
+            vm:obj_set_field(id, 'field:' .. tostring(field), value)
+        end,
+    })
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'bounds' then return bounds end
+            if key == 'fields' then return fields end
+            local default = CAMERA_SCALAR_DEFAULTS[key]
+            if default ~= nil then
+                local value = vm:obj_get_field(id, key)
+                if value ~= nil then return value end
+                return default
+            end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            if key == 'bounds' then
+                if type(value) == 'table' then
+                    for i = 1, 4 do
+                        vm:obj_set_field(id, 'bounds:' .. i, value[i])
+                    end
+                end
+                return
+            end
+            if key == 'fields' then
+                if type(value) == 'table' then
+                    for field, field_value in pairs(value) do
+                        vm:obj_set_field(id, 'field:' .. tostring(field), field_value)
+                    end
+                end
+                return
+            end
+            if CAMERA_SCALAR_DEFAULTS[key] ~= nil then
+                vm:obj_set_field(id, key, value)
+                return
+            end
+            raw[key] = value
+        end,
+    })
+    CAMERA_PROXIES[proxy] = true
+    return proxy
+end
 
 local function fourcc(s)
     s = tostring(s or '')
@@ -515,20 +614,15 @@ function R.install(ctx, api)
     -- 镜头
     -------------------------------------------------------------------
     local function camera()
-        ctx.game.camera = ctx.game.camera or {
-            x = 0.0,
-            y = 0.0,
-            z = 0.0,
-            distance = 1650.0,
-            far_z = 5000.0,
-            aoa = 304.0,
-            fov = 70.0,
-            roll = 0.0,
-            rotation = 90.0,
-            fields = {},
-            bounds = { -16384, -16384, 16384, 16384 },
-        }
-        return ctx.game.camera
+        local cam = ctx.game.camera
+        if not cam then
+            cam = make_camera_proxy(ctx, {})
+            ctx.game.camera = cam
+        elseif not CAMERA_PROXIES[cam] then
+            cam = make_camera_proxy(ctx, cam)
+            ctx.game.camera = cam
+        end
+        return cam
     end
     local CF = {}
     for name, value in pairs(C) do
@@ -607,9 +701,29 @@ function R.install(ctx, api)
         camera().x, camera().y, camera().z = 0.0, 0.0, 0.0
     end
     common.StopCamera = function() end
-    common.SetCameraBounds = function(_, x1, y1, x2, y2, x3, y3, x4, y4) end
+    common.SetCameraBounds = function(_, x1, y1, x2, y2, x3, y3, x4, y4)
+        local xs = {
+            H.real(x1, 'SetCameraBounds'), H.real(x2, 'SetCameraBounds'),
+            H.real(x3, 'SetCameraBounds'), H.real(x4, 'SetCameraBounds'),
+        }
+        local ys = {
+            H.real(y1, 'SetCameraBounds'), H.real(y2, 'SetCameraBounds'),
+            H.real(y3, 'SetCameraBounds'), H.real(y4, 'SetCameraBounds'),
+        }
+        local minx, maxx = xs[1], xs[1]
+        local miny, maxy = ys[1], ys[1]
+        for i = 2, 4 do
+            if xs[i] < minx then minx = xs[i] end
+            if xs[i] > maxx then maxx = xs[i] end
+            if ys[i] < miny then miny = ys[i] end
+            if ys[i] > maxy then maxy = ys[i] end
+        end
+        camera().bounds = { minx, miny, maxx, maxy }
+    end
     common.SetCameraRotateMode = function(_, x, y, radians, duration) end
-    common.CameraSetSmoothingFactor = function(_, factor) end
+    common.CameraSetSmoothingFactor = function(_, factor)
+        camera().smoothing_factor = H.real(factor, 'CameraSetSmoothingFactor')
+    end
     common.SetCameraTargetController = function(_, unit, x, y, inherit) end
     common.SetCameraOrientController = function(_, unit, x, y) end
     common.SetCinematicCamera = function(_, path) end
@@ -647,6 +761,8 @@ function R.install(ctx, api)
     common.SetOpCinematicAvailable = function(_, campaign, available) end
     common.SetEdCinematicAvailable = function(_, campaign, available) end
 
+    -- 预初始化镜头代理，兼容 JASS-first bridge 写 VM 后直接读取 ctx.game.camera.*。
+    camera()
     api:impls_table('jass.common', common)
     -- 顺便注册给 jass.code（Blizzard.j 里也有同名包装）
     for name, fn in pairs(common) do

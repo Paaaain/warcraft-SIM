@@ -32,6 +32,7 @@ const CAMPAIGN_STATE_ID: u32 = 0xFFFF_0006;
 const META_UI_STATE_ID: u32 = 0xFFFF_0007;
 const WORLD_STATE_ID: u32 = 0xFFFF_0008;
 const GAME_SETTINGS_ID: u32 = 0xFFFF_0009;
+const CAMERA_STATE_ID: u32 = 0xFFFF_000A;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -310,6 +311,27 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "IsFogMaskEnabled",
     "SetDoodadAnimation",
     "SetDoodadAnimationRect",
+    "GetCameraField",
+    "SetCameraField",
+    "AdjustCameraField",
+    "SetCameraPosition",
+    "PanCameraTo",
+    "PanCameraToTimed",
+    "PanCameraToWithZ",
+    "PanCameraToTimedWithZ",
+    "ResetToGameCamera",
+    "GetCameraTargetPositionX",
+    "GetCameraTargetPositionY",
+    "GetCameraTargetPositionZ",
+    "GetCameraEyePositionX",
+    "GetCameraEyePositionY",
+    "GetCameraEyePositionZ",
+    "GetCameraBoundMinX",
+    "GetCameraBoundMinY",
+    "GetCameraBoundMaxX",
+    "GetCameraBoundMaxY",
+    "SetCameraBounds",
+    "CameraSetSmoothingFactor",
 ];
 
 #[derive(Clone, Debug)]
@@ -2562,6 +2584,14 @@ fn world_op_prefix(shared: &Shared, count_key: &str, prefix: &str) -> String {
     } + 1;
     shared.set_object_int(WORLD_STATE_ID, count_key, count);
     format!("{prefix}:{count}:")
+}
+
+fn camera_number(shared: &Shared, key: &str, default: f64) -> f64 {
+    match shared.object_field(CAMERA_STATE_ID, key) {
+        Some(FieldValue::Real(value)) => value,
+        Some(FieldValue::Int(value)) => value as f64,
+        _ => default,
+    }
 }
 
 /// `(operation, kind)` for game-cache natives that the VM serves directly.
@@ -7568,6 +7598,206 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 doodad_rect_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}anim_name"), &string_value(args.get(2)));
                 doodad_rect_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}anim_random"), bool_value(args.get(3)));
                 doodad_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let cam_field_get_shared = shared.clone();
+    table.register(
+        "native GetCameraField takes camerafield whichField returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = int_value(args.first());
+                let value = camera_number(&cam_field_get_shared, &format!("field:{id}"), 0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let cam_field_set_shared = shared.clone();
+    table.register(
+        "native SetCameraField takes camerafield whichField, real value, real duration returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cam_field_set_shared.set_object_real(
+                    CAMERA_STATE_ID,
+                    &format!("field:{}", int_value(args.first())),
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let cam_field_adjust_shared = shared.clone();
+    table.register(
+        "native AdjustCameraField takes camerafield whichField, real offset, real duration returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let key = format!("field:{}", int_value(args.first()));
+                let current = camera_number(&cam_field_adjust_shared, &key, 0.0);
+                cam_field_adjust_shared.set_object_real(
+                    CAMERA_STATE_ID,
+                    &key,
+                    current + f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for name in ["SetCameraPosition", "PanCameraTo", "PanCameraToTimed"] {
+        let cam_set_shared = shared.clone();
+        let declaration = if name == "PanCameraToTimed" {
+            format!("native {name} takes real x, real y, real duration returns nothing")
+        } else {
+            format!("native {name} takes real x, real y returns nothing")
+        };
+        table.register(
+            &declaration,
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    cam_set_shared.set_object_real(
+                        CAMERA_STATE_ID,
+                        "x",
+                        f64::from(real_value(args.first())),
+                    );
+                    cam_set_shared.set_object_real(
+                        CAMERA_STATE_ID,
+                        "y",
+                        f64::from(real_value(args.get(1))),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    for name in ["PanCameraToWithZ", "PanCameraToTimedWithZ"] {
+        let cam_set_z_shared = shared.clone();
+        let declaration = if name == "PanCameraToTimedWithZ" {
+            format!("native {name} takes real x, real y, real z, real duration returns nothing")
+        } else {
+            format!("native {name} takes real x, real y, real z returns nothing")
+        };
+        table.register(
+            &declaration,
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    cam_set_z_shared.set_object_real(
+                        CAMERA_STATE_ID,
+                        "x",
+                        f64::from(real_value(args.first())),
+                    );
+                    cam_set_z_shared.set_object_real(
+                        CAMERA_STATE_ID,
+                        "y",
+                        f64::from(real_value(args.get(1))),
+                    );
+                    cam_set_z_shared.set_object_real(
+                        CAMERA_STATE_ID,
+                        "z",
+                        f64::from(real_value(args.get(2))),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    let cam_reset_shared = shared.clone();
+    table.register(
+        "native ResetToGameCamera takes real duration returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cam_reset_shared.set_object_real(CAMERA_STATE_ID, "x", 0.0);
+                cam_reset_shared.set_object_real(CAMERA_STATE_ID, "y", 0.0);
+                cam_reset_shared.set_object_real(CAMERA_STATE_ID, "z", 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    for (name, key, default) in [
+        ("GetCameraTargetPositionX", "x", 0.0),
+        ("GetCameraTargetPositionY", "y", 0.0),
+        ("GetCameraTargetPositionZ", "z", 0.0),
+        ("GetCameraEyePositionX", "x", 0.0),
+        ("GetCameraEyePositionY", "y", 0.0),
+        ("GetCameraBoundMinX", "bounds:1", -16384.0),
+        ("GetCameraBoundMinY", "bounds:2", -16384.0),
+        ("GetCameraBoundMaxX", "bounds:3", 16384.0),
+        ("GetCameraBoundMaxY", "bounds:4", 16384.0),
+    ] {
+        let cam_get_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes nothing returns real"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      _args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let value = camera_number(&cam_get_shared, key, default);
+                    Ok(Some(Value::Real((value as f32).to_bits())))
+                },
+            ),
+        );
+    }
+    let cam_eye_z_shared = shared.clone();
+    table.register(
+        "native GetCameraEyePositionZ takes nothing returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = camera_number(&cam_eye_z_shared, "z", 0.0)
+                    + camera_number(&cam_eye_z_shared, "far_z", 5000.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let cam_bounds_shared = shared.clone();
+    table.register(
+        "native SetCameraBounds takes real x1, real y1, real x2, real y2, real x3, real y3, real x4, real y4 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let mut xs = [0.0f64; 4];
+                let mut ys = [0.0f64; 4];
+                for i in 0..4 {
+                    xs[i] = f64::from(real_value(args.get(i * 2)));
+                    ys[i] = f64::from(real_value(args.get(i * 2 + 1)));
+                }
+                let minx = xs.iter().copied().fold(f64::INFINITY, f64::min);
+                let maxx = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let miny = ys.iter().copied().fold(f64::INFINITY, f64::min);
+                let maxy = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                cam_bounds_shared.set_object_real(CAMERA_STATE_ID, "bounds:1", minx);
+                cam_bounds_shared.set_object_real(CAMERA_STATE_ID, "bounds:2", miny);
+                cam_bounds_shared.set_object_real(CAMERA_STATE_ID, "bounds:3", maxx);
+                cam_bounds_shared.set_object_real(CAMERA_STATE_ID, "bounds:4", maxy);
+                Ok(None)
+            },
+        ),
+    );
+    let cam_smooth_shared = shared.clone();
+    table.register(
+        "native CameraSetSmoothingFactor takes real factor returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cam_smooth_shared.set_object_real(
+                    CAMERA_STATE_ID,
+                    "smoothing_factor",
+                    f64::from(real_value(args.first())),
+                );
                 Ok(None)
             },
         ),
