@@ -105,6 +105,10 @@ vm:handle_stats()  -- {created, destroyed, alive, max_id, next_id, counts}
 vm:handle_count('unit')
 -- 状态型 common 首个切片：RNG 状态在 VM（bridge）内，SIM ctx.rng 为适配器
 vm:rng_seed(123); vm:rng_next_int(1, 10); vm:rng_next_real()
+-- 第二个切片：游戏速度/难度/暂停状态；SIM ctx.game 对应字段为 VM 代理
+vm:game_get_speed(); vm:game_set_speed(3)
+vm:game_get_difficulty(); vm:game_set_difficulty(1)
+vm:game_get_paused(); vm:game_set_paused(true)
 
 -- 非 common.j 的 native 可通过 VM 的 Lua native API 逐个注册；
 -- 回调签名与 set_native_hook 相同，优先级高于通用 hook。
@@ -143,6 +147,16 @@ error 含 `file/line/column/message`。SIM 的 `run.cmd <脚本> --check` 就是
   与 Lua 的 `jass.common.*`、AI/BJ/战斗等调用共享同一条随机序列；
 - `Host` 内置 RNG 也改用同一算法，Rust CLI/嵌入方的随机序列与 SIM 对齐。
 
+### 状态型 common：游戏状态切片
+
+`GetGameSpeed`、`SetGameSpeed`、`GetGameDifficulty`、`SetGameDifficulty`、`PauseGame`
+已迁入 VM bridge 状态（默认速度/难度 2、未暂停）。`ctx.game` 的 `speed` / `difficulty` /
+`paused` 改为元表代理，其他字段仍是普通 Lua 字段；因此直接写
+`ctx.game.speed = 3`、`ctx.game.difficulty = 1`、`ctx.game.paused = true` 也会落到 VM
+（JAPI `NetSetGameSpeed`、AI 难度映射、`CinematicModeBJ` 的保存/恢复等均继续共用状态）。
+DLL 提供 `vm:game_get_speed` / `game_set_speed` / `game_get_difficulty` /
+`game_set_difficulty` / `game_get_paused` / `game_set_paused`。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -167,7 +181,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 个已迁入 VM；其余 1084 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 5 个已迁入 VM；其余 1079 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

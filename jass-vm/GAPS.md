@@ -20,6 +20,11 @@
   `GetRandomReal` 由 VM bridge 的 `Rng` 状态执行（与 `sim.util.U.rng` 位级一致）；
   新增 `vm:rng_seed` / `vm:rng_next_int` / `vm:rng_next_real`，SIM 的 `ctx.rng`
   改为 VM 适配器，JASS 与 Lua 调用共享同一序列。
+- **状态型 common 第二切片（游戏状态）已迁移**：`GetGameSpeed` / `SetGameSpeed` /
+  `GetGameDifficulty` / `SetGameDifficulty` / `PauseGame` 由 VM bridge 状态执行；
+  新增 `vm:game_get_speed` / `game_set_speed` / `game_get_difficulty` /
+  `game_set_difficulty` / `game_get_paused` / `game_set_paused`。SIM `ctx.game`
+  的 `speed` / `difficulty` / `paused` 改为元表代理，直接读写也会落到 VM。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -45,7 +50,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：1084 个 common.j native 仍由 Lua 实现
+## 缺口 2：1079 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -60,17 +65,19 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_world_ext.lua` | 72 |
 | `common_meta_ext.lua` | 66 |
 | `common_group.lua`（group/region/force/trackable） | 61 |
-| `common_core.lua`（game state/time/save…；RNG 3 个已迁移） | 22 |
+| `common_core.lua`（time/save/game type…；RNG 3 + 游戏状态 5 个已迁移） | 17 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **1084** |
+| **合计** | **1079** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
 不是声明缺失。若最终目标只是静态检查，这一项不是阻塞项；若要让执行也完全在
 VM 内，则需要按子系统迁移状态模型。
 
-已迁移：`common_core` 的 RNG 3 个（`SetRandomSeed`、`GetRandomInt`、`GetRandomReal`）。
+已迁移：`common_core` 的 RNG 3 个（`SetRandomSeed`、`GetRandomInt`、`GetRandomReal`）
+与游戏状态 5 个（`GetGameSpeed`、`SetGameSpeed`、`GetGameDifficulty`、
+`SetGameDifficulty`、`PauseGame`）。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；
@@ -95,7 +102,8 @@ VM 内，则需要按子系统迁移状态模型。
 - `Host` 自带 33 个状态型 common 名（timer/trigger/player/random/time 等）；
   SIM 集成时其中除 `ExecuteFunc` / `TriggerSleepAction` 保留、RNG 3 个由 bridge 状态
   实现外，其余被 Lua hook 覆盖，Host 的 timer/trigger/player 状态与 SIM 的 Lua 状态
-  并不共享。RNG 的 SIM 适配器使用 bridge 状态（不是 Host 的内部 RNG），但两边算法一致。
+  并不共享。另有游戏状态 5 个（RNG 之外）由 bridge 状态实现；`ctx.game` 的对应字段
+  是 VM 代理。RNG 的 SIM 适配器使用 bridge 状态（不是 Host 的内部 RNG），但两边算法一致。
 - `TriggerSleepAction` 仍未与 SIM 调度器合并；`ExecuteFunc` /
   `TriggerSleepAction` 是保留内置，不能通过 `vm:register_native` 覆盖。
 

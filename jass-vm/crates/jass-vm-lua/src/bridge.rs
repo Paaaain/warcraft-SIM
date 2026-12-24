@@ -23,7 +23,16 @@ use ow3_jass::vm::RuntimeError;
 use crate::ffi::*;
 
 const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
-const BRIDGE_STATEFUL_NATIVES: &[&str] = &["SetRandomSeed", "GetRandomInt", "GetRandomReal"];
+const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
+    "SetRandomSeed",
+    "GetRandomInt",
+    "GetRandomReal",
+    "GetGameSpeed",
+    "SetGameSpeed",
+    "GetGameDifficulty",
+    "SetGameDifficulty",
+    "PauseGame",
+];
 
 pub struct Shared {
     pub lua: *mut c_void,
@@ -34,6 +43,9 @@ pub struct Shared {
     pub warnings: RefCell<Vec<String>>,
     /// Per-runtime RNG state shared by JASS natives and the SIM Lua adapter.
     pub rng: Cell<Rng>,
+    pub game_speed: Cell<i32>,
+    pub game_difficulty: Cell<i32>,
+    pub game_paused: Cell<bool>,
 }
 
 impl Shared {
@@ -44,6 +56,9 @@ impl Shared {
             native_refs: RefCell::new(HashMap::new()),
             warnings: RefCell::new(Vec::new()),
             rng: Cell::new(Rng::new(None)),
+            game_speed: Cell::new(2),
+            game_difficulty: Cell::new(2),
+            game_paused: Cell::new(false),
         })
     }
 
@@ -65,6 +80,30 @@ impl Shared {
         let value = rng.next_real();
         self.rng.set(rng);
         value
+    }
+
+    pub fn game_speed(&self) -> i32 {
+        self.game_speed.get()
+    }
+
+    pub fn set_game_speed(&self, speed: i64) {
+        self.game_speed.set(speed as i32);
+    }
+
+    pub fn game_difficulty(&self) -> i32 {
+        self.game_difficulty.get()
+    }
+
+    pub fn set_game_difficulty(&self, difficulty: i64) {
+        self.game_difficulty.set(difficulty as i32);
+    }
+
+    pub fn game_paused(&self) -> bool {
+        self.game_paused.get()
+    }
+
+    pub fn set_game_paused(&self, paused: bool) {
+        self.game_paused.set(paused);
     }
 }
 
@@ -642,6 +681,18 @@ fn int_value(value: Option<&Value>) -> i64 {
     }
 }
 
+fn handle_id_value(value: Option<&Value>) -> i64 {
+    match value {
+        Some(Value::Handle(Some(id))) => i64::from(*id),
+        Some(Value::Integer(value)) => i64::from(*value),
+        _ => 0,
+    }
+}
+
+fn bool_value(value: Option<&Value>) -> bool {
+    matches!(value, Some(Value::Boolean(true)))
+}
+
 fn real_value(value: Option<&Value>) -> f32 {
     match value {
         Some(Value::Real(bits)) => f32::from_bits(*bits),
@@ -695,6 +746,68 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 let unit = real_shared.next_random_real();
                 let value = f64::from(low) + (f64::from(high) - f64::from(low)) * unit;
                 Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let speed_get_shared = shared.clone();
+    table.register(
+        "native GetGameSpeed takes nothing returns gamespeed",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Handle(Some(
+                    speed_get_shared.game_speed() as u32
+                ))))
+            },
+        ),
+    );
+    let speed_set_shared = shared.clone();
+    table.register(
+        "native SetGameSpeed takes gamespeed speed returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                speed_set_shared.set_game_speed(handle_id_value(args.first()));
+                Ok(None)
+            },
+        ),
+    );
+    let difficulty_get_shared = shared.clone();
+    table.register(
+        "native GetGameDifficulty takes nothing returns gamedifficulty",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Handle(Some(
+                    difficulty_get_shared.game_difficulty() as u32,
+                ))))
+            },
+        ),
+    );
+    let difficulty_set_shared = shared.clone();
+    table.register(
+        "native SetGameDifficulty takes gamedifficulty difficulty returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                difficulty_set_shared.set_game_difficulty(handle_id_value(args.first()));
+                Ok(None)
+            },
+        ),
+    );
+    let pause_shared = shared.clone();
+    table.register(
+        "native PauseGame takes boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                pause_shared.set_game_paused(bool_value(args.first()));
+                Ok(None)
             },
         ),
     );

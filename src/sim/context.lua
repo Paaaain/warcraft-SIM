@@ -32,6 +32,31 @@ local function make_vm_rng(vm)
     return rng
 end
 
+-- 游戏速度/难度状态由 JASS VM（DLL bridge）持有；Lua 的 ctx.game 通过
+-- 元表代理这两个字段，其他 ctx.game 字段仍是普通 Lua 表字段。
+local function make_game_proxy(game, vm)
+    local fields = {
+        speed = { get = 'game_get_speed', set = 'game_set_speed' },
+        difficulty = { get = 'game_get_difficulty', set = 'game_set_difficulty' },
+        paused = { get = 'game_get_paused', set = 'game_set_paused' },
+    }
+    return setmetatable(game, {
+        __index = function(t, key)
+            local field = fields[key]
+            if field then return vm[field.get](vm) end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            local field = fields[key]
+            if field then
+                vm[field.set](vm, value)
+                return
+            end
+            rawset(t, key, value)
+        end,
+    })
+end
+
 -----------------------------------------------------------------------------
 -- 构造
 -----------------------------------------------------------------------------
@@ -59,18 +84,16 @@ function Ctx.new(opts)
         abort_reason = nil,
         abort_reported = false,
         game = {
-            difficulty = 2,
             time_of_day = 8.0,
             game_time = 0.0,
             random_seed = 0,
-            speed = 2, -- 2 = MAP_SPEED_NORMAL
-            paused = false,
         },
         stats = { events = 0, conditions = 0, actions = 0, native_calls = 0 },
     }, Ctx)
     self.handle = Handle.new(self)
     self.rng = make_vm_rng(self.handle.vm)
     self.rng:seed(opts.seed)
+    self.game = make_game_proxy(self.game, self.handle.vm)
     self.sched = Sched.new(self)
     self.errors = Errors.new(self)
     self.leak = Leak.new(self)

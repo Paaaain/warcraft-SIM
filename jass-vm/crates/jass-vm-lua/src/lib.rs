@@ -516,6 +516,64 @@ unsafe extern "C" fn lua_rng_next_real(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_game_get_speed(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, i64::from(bridge.shared.game_speed())) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_speed(state: *mut c_void) -> c_int {
+    let Some(speed) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game speed must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_game_speed(speed);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_get_difficulty(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, i64::from(bridge.shared.game_difficulty())) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_difficulty(state: *mut c_void) -> c_int {
+    let Some(difficulty) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "game difficulty must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_game_difficulty(difficulty);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_game_get_paused(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushboolean(state, i32::from(bridge.shared.game_paused())) };
+    1
+}
+
+unsafe extern "C" fn lua_game_set_paused(state: *mut c_void) -> c_int {
+    let paused = unsafe { lua_toboolean(state, 2) } != 0;
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_game_paused(paused);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_register_native(state: *mut c_void) -> c_int {
     let name = match unsafe { read_string_argument(state, 2, "native name") } {
         Ok(value) => value,
@@ -623,6 +681,22 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "rng_seed", lua_rng_seed);
         set_module_function(state, module, "rng_next_int", lua_rng_next_int);
         set_module_function(state, module, "rng_next_real", lua_rng_next_real);
+        set_module_function(state, module, "game_get_speed", lua_game_get_speed);
+        set_module_function(state, module, "game_set_speed", lua_game_set_speed);
+        set_module_function(
+            state,
+            module,
+            "game_get_difficulty",
+            lua_game_get_difficulty,
+        );
+        set_module_function(
+            state,
+            module,
+            "game_set_difficulty",
+            lua_game_set_difficulty,
+        );
+        set_module_function(state, module, "game_get_paused", lua_game_get_paused);
+        set_module_function(state, module, "game_set_paused", lua_game_set_paused);
         set_module_function(state, module, "handle_alloc", lua_handle_alloc);
         set_module_function(state, module, "handle_release", lua_handle_release);
         set_module_function(state, module, "handle_count", lua_handle_count);
