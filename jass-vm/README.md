@@ -220,7 +220,7 @@ Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` 
 `SaveGameExists`、`LoadGame`、`SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、
 `GetGamePlacement`、`SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、
 `GetGameTypeSelected` 共 9 个函数已由 bridge 直接返回兼容默认值（不持有状态，也不计入
-386 个状态型迁移）。
+392 个状态型迁移）。
 
 ### 状态型 common：time/game state 切片
 
@@ -462,6 +462,16 @@ bridge 执行。SIM 的 `world.blight`（cells live map + ops 列表代理）、
 （ops 列表）保持兼容直读；Lua 包装的 `remember` 追加和状态写入经代理落到 VM，
 fog 包装新增 `fog_cells` 辅助先写存在标记再取行代理。
 
+### 状态型 common：fog enable / doodad animation
+
+战争迷雾总开关 `fog_enabled` / `fog_mask_enabled` 迁入固定状态 id `0xFFFF0009` 的
+object-field 存储，`FogEnable` / `IsFogEnabled` / `FogMaskEnable` / `IsFogMaskEnabled`
+共 4 个 native 由 VM bridge 执行（缺省 true；Lua 包装同时同步 ctx.game 字段）。
+`world.doodad_animations` 请求列表迁入 world 固定状态 ops 存储，`SetDoodadAnimation` /
+`SetDoodadAnimationRect` 共 2 个 native 由 bridge 执行；list 代理保留 mode/x/y/radius/
+doodad_id/nearest_only/anim_name/anim_random/minx/miny/maxx/maxy 字段，Lua `remember`
+路径与 bridge 共享状态。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -486,7 +496,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 + region 5 + rect 8 + location 9 + timerdialog 7 + quest 16 + dialog/defeat/fog 5 + image 8 + ubersplat/lightning 13 + leaderboard 23 + texttag/weather 7 + music/cinefilter 22 + sound 17 + multiboard 22 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI input/display 3 + world settings 19 + terrain/pathing/camera noise 10 + blight/fog 8 已迁入 VM；另有 9 个 core 非状态桩；其余 692 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 + region 5 + rect 8 + location 9 + timerdialog 7 + quest 16 + dialog/defeat/fog 5 + image 8 + ubersplat/lightning 13 + leaderboard 23 + texttag/weather 7 + music/cinefilter 22 + sound 17 + multiboard 22 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI input/display 3 + world settings 19 + terrain/pathing/camera noise 10 + blight/fog 8 + fog enable/doodad 6 已迁入 VM；另有 9 个 core 非状态桩；其余 686 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

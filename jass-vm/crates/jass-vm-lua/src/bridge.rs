@@ -31,6 +31,7 @@ const META_STATE_ID: u32 = 0xFFFF_0005;
 const CAMPAIGN_STATE_ID: u32 = 0xFFFF_0006;
 const META_UI_STATE_ID: u32 = 0xFFFF_0007;
 const WORLD_STATE_ID: u32 = 0xFFFF_0008;
+const GAME_SETTINGS_ID: u32 = 0xFFFF_0009;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -303,6 +304,12 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetFogStateRadius",
     "SetFogStateRadiusLoc",
     "SetFogStateRect",
+    "FogEnable",
+    "IsFogEnabled",
+    "FogMaskEnable",
+    "IsFogMaskEnabled",
+    "SetDoodadAnimation",
+    "SetDoodadAnimationRect",
 ];
 
 #[derive(Clone, Debug)]
@@ -7474,6 +7481,93 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxy"), rect.maxy);
                 fog_rect_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}shared"), shared);
                 fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    for (name, key) in [
+        ("FogEnable", "fog_enabled"),
+        ("FogMaskEnable", "fog_mask_enabled"),
+    ] {
+        let fog_enable_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes boolean flag returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    fog_enable_shared.set_object_bool(
+                        GAME_SETTINGS_ID,
+                        key,
+                        bool_value(args.first()),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    for (name, key) in [
+        ("IsFogEnabled", "fog_enabled"),
+        ("IsFogMaskEnabled", "fog_mask_enabled"),
+    ] {
+        let fog_is_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes nothing returns boolean"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      _args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let value = match fog_is_shared.object_field(GAME_SETTINGS_ID, key) {
+                        Some(FieldValue::Bool(value)) => value,
+                        _ => true,
+                    };
+                    Ok(Some(Value::Boolean(value)))
+                },
+            ),
+        );
+    }
+    let doodad_circle_shared = shared.clone();
+    table.register(
+        "native SetDoodadAnimation takes real x, real y, real radius, integer doodadID, boolean nearestOnly, string animName, boolean animRandom returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let prefix = world_op_prefix(&doodad_circle_shared, "doodad.count", "doodad");
+                doodad_circle_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}mode"), "radius");
+                doodad_circle_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}x"), f64::from(real_value(args.first())));
+                doodad_circle_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}y"), f64::from(real_value(args.get(1))));
+                doodad_circle_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}radius"), f64::from(real_value(args.get(2))));
+                doodad_circle_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}doodad_id"), int_value(args.get(3)));
+                doodad_circle_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}nearest_only"), bool_value(args.get(4)));
+                doodad_circle_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}anim_name"), &string_value(args.get(5)));
+                doodad_circle_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}anim_random"), bool_value(args.get(6)));
+                doodad_circle_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let doodad_rect_shared = shared.clone();
+    table.register(
+        "native SetDoodadAnimationRect takes rect r, integer doodadID, string animName, boolean animRandom returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let Some(rect) = doodad_rect_shared.rect_get(handle_id_value(args.first()) as u32)
+                else {
+                    return Ok(None);
+                };
+                let prefix = world_op_prefix(&doodad_rect_shared, "doodad.count", "doodad");
+                doodad_rect_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}mode"), "rect");
+                doodad_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}minx"), rect.minx);
+                doodad_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}miny"), rect.miny);
+                doodad_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxx"), rect.maxx);
+                doodad_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxy"), rect.maxy);
+                doodad_rect_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}doodad_id"), int_value(args.get(1)));
+                doodad_rect_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}anim_name"), &string_value(args.get(2)));
+                doodad_rect_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}anim_random"), bool_value(args.get(3)));
+                doodad_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
                 Ok(None)
             },
         ),

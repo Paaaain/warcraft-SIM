@@ -4,6 +4,8 @@ local U = require 'sim.util'
 
 local R = {}
 
+local GAME_SETTINGS_ID = 0xFFFF0009
+
 local function fourcc(s)
     s = tostring(s or '')
     if #s ~= 4 then return 0 end
@@ -459,13 +461,25 @@ function R.install(ctx, api)
     -- 战争迷雾 / 小地图 / 选择
     -------------------------------------------------------------------
     common.FogEnable = function(_, flag)
-        ctx.game.fog_enabled = H.boolean(flag, 'FogEnable')
+        local value = H.boolean(flag, 'FogEnable')
+        ctx.game.fog_enabled = value
+        ctx.handle.vm:obj_set_field(GAME_SETTINGS_ID, 'fog_enabled', value)
     end
-    common.IsFogEnabled = function() return ctx.game.fog_enabled ~= false end
+    common.IsFogEnabled = function()
+        local value = ctx.handle.vm:obj_get_field(GAME_SETTINGS_ID, 'fog_enabled')
+        if value ~= nil then return value end
+        return ctx.game.fog_enabled ~= false
+    end
     common.FogMaskEnable = function(_, flag)
-        ctx.game.fog_mask_enabled = H.boolean(flag, 'FogMaskEnable')
+        local value = H.boolean(flag, 'FogMaskEnable')
+        ctx.game.fog_mask_enabled = value
+        ctx.handle.vm:obj_set_field(GAME_SETTINGS_ID, 'fog_mask_enabled', value)
     end
-    common.IsFogMaskEnabled = function() return ctx.game.fog_mask_enabled ~= false end
+    common.IsFogMaskEnabled = function()
+        local value = ctx.handle.vm:obj_get_field(GAME_SETTINGS_ID, 'fog_mask_enabled')
+        if value ~= nil then return value end
+        return ctx.game.fog_mask_enabled ~= false
+    end
     common.EnableWorldFogBoundary = function(_, flag) end
     common.SetAltMinimapIcon = function(_, path) end
     common.EnableMinimapFilterButtons = function(_, a, b) end

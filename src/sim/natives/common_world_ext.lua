@@ -287,6 +287,7 @@ local function make_world_proxy(ctx, raw)
     local OP_FIELDS = {
         'kind', 'player', 'state', 'shared', 'radius', 'x', 'y',
         'add', 'minx', 'miny', 'maxx', 'maxy', 'time',
+        'mode', 'doodad_id', 'nearest_only', 'anim_name', 'anim_random',
     }
     local function make_op_list(count_key, prefix)
         return setmetatable({}, {
@@ -372,6 +373,7 @@ local function make_world_proxy(ctx, raw)
         end,
     })
     local fog_state_ops = make_op_list('fog_ops.count', 'fog_op')
+    local doodad_animations = make_op_list('doodad.count', 'doodad')
     local proxy = setmetatable({}, {
         __index = function(_, key)
             if key == 'filters' then return filters end
@@ -385,6 +387,7 @@ local function make_world_proxy(ctx, raw)
             if key == 'blight' then return blight end
             if key == 'fog_states' then return fog_states end
             if key == 'fog_state_ops' then return fog_state_ops end
+            if key == 'doodad_animations' then return doodad_animations end
             return raw[key]
         end,
         __newindex = function(_, key, value)
