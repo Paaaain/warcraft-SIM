@@ -1950,7 +1950,9 @@ function R.install(ctx, api)
         H.real(rect_height, 'UnregisterStackedSound', 0.0)
     end
     common.NewSoundEnvironment = function(_, environment_name)
-        ctx.game.sound_environment = H.string(environment_name, 'NewSoundEnvironment')
+        local value = H.string(environment_name, 'NewSoundEnvironment')
+        ctx.game.sound_environment = value
+        ctx.handle.vm:obj_set_field(0xFFFF0009, 'sound_environment', value)
     end
     common.TriggerWaitForSound = function(_, sound, offset)
         local st = H.state(ctx, sound, 'sound', 'TriggerWaitForSound')

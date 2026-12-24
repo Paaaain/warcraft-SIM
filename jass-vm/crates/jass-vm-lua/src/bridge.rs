@@ -415,6 +415,12 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "IsPlayerEnemy",
     "IsPlayerObserver",
     "IsPlayerRacePrefSet",
+    "FlushGameCache",
+    "FlushParentHashtable",
+    "FlushChildHashtable",
+    "NewSoundEnvironment",
+    "Player",
+    "GetLocalPlayer",
 ];
 
 #[derive(Clone, Debug)]
@@ -609,6 +615,8 @@ pub struct Shared {
     pub groups: RefCell<HashMap<u32, GroupMembers>>,
     /// Player handle id -> SIM player index (used by force bridge natives).
     pub player_indices: RefCell<HashMap<u32, i32>>,
+    /// SIM player index -> player handle id (used by Player/GetLocalPlayer bridge natives).
+    pub player_handles: RefCell<HashMap<i32, u32>>,
     /// Per-runtime region rects: region handle -> ordered rect snapshots.
     pub regions: RefCell<HashMap<u32, Vec<RegionRect>>>,
     /// Per-runtime rect state: rect handle -> min/max coordinates.
@@ -652,6 +660,7 @@ impl Shared {
             pools: RefCell::new(HashMap::new()),
             groups: RefCell::new(HashMap::new()),
             player_indices: RefCell::new(HashMap::new()),
+            player_handles: RefCell::new(HashMap::new()),
             regions: RefCell::new(HashMap::new()),
             rects: RefCell::new(HashMap::new()),
             locations: RefCell::new(HashMap::new()),
@@ -943,10 +952,15 @@ impl Shared {
 
     pub fn set_player_index(&self, handle: u32, index: i32) {
         self.player_indices.borrow_mut().insert(handle, index);
+        self.player_handles.borrow_mut().insert(index, handle);
     }
 
     pub fn player_index(&self, handle: u32) -> Option<i32> {
         self.player_indices.borrow().get(&handle).copied()
+    }
+
+    pub fn player_handle(&self, index: i32) -> Option<u32> {
+        self.player_handles.borrow().get(&index).copied()
     }
 
     pub fn region_add(&self, handle: u32, rect: RegionRect) {
@@ -8729,6 +8743,90 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     (mask & pref) != 0
                 };
                 Ok(Some(Value::Boolean(value)))
+            },
+        ),
+    );
+    let flush_cache_shared = shared.clone();
+    table.register(
+        "native FlushGameCache takes gamecache p0 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                flush_cache_shared.cache_flush(handle_id_value(args.first()) as u32);
+                Ok(None)
+            },
+        ),
+    );
+    let flush_parent_shared = shared.clone();
+    table.register(
+        "native FlushParentHashtable takes hashtable p0 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                flush_parent_shared.hashtable_flush(handle_id_value(args.first()) as u32);
+                Ok(None)
+            },
+        ),
+    );
+    let flush_child_shared = shared.clone();
+    table.register(
+        "native FlushChildHashtable takes hashtable p0, integer p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                flush_child_shared.hashtable_flush_child(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)) as i32,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_env_shared = shared.clone();
+    table.register(
+        "native NewSoundEnvironment takes string p0 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_env_shared.set_object_str(
+                    GAME_SETTINGS_ID,
+                    "sound_environment",
+                    &string_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let player_get_shared = shared.clone();
+    table.register(
+        "native Player takes integer p0 returns player",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let index = int_value(args.first()).clamp(0, 15) as i32;
+                Ok(Some(match player_get_shared.player_handle(index) {
+                    Some(handle) => Value::Handle(Some(handle)),
+                    None => Value::Handle(None),
+                }))
+            },
+        ),
+    );
+    let local_player_shared = shared.clone();
+    table.register(
+        "native GetLocalPlayer takes nothing returns player",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(match local_player_shared.player_handle(0) {
+                    Some(handle) => Value::Handle(Some(handle)),
+                    None => Value::Handle(None),
+                }))
             },
         ),
     );
