@@ -168,6 +168,13 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
   multiboarditem 句柄到 (board,row,col) 的映射写入 VM 以便 bridge 的单格 setter 使用；
   MultiboardGetItem/ReleaseItem 与创建/销毁句柄仍在 Lua；MultiboardSuppressDisplay
   写入 `ctx.game` 与 VM 固定状态 id，供 bridge 的 IsMultiboardDisplayed 使用。
+- **状态型 common 第二十四切片（start location / prio）已迁移**：出生点 defined 坐标、
+  prio_count 与 prio 槽位迁入通用 object-field 存储（固定状态 id `0xFFFF0004`）；
+  `DefineStartLocation`、`DefineStartLocationLoc`、`GetStartLocationX/Y`、
+  `SetStartLocPrioCount`、`SetStartLocPrio`、`GetStartLocPrioSlot`、`GetStartLocPrio`
+  共 8 个 native 由 VM bridge 执行；`GetStartLocationLoc` 仍在 Lua 创建新 location 句柄
+  （坐标从 VM 代理读取）。SIM 的 `ctx.game.start_locations` 保留 live defined/prio_count/
+  prio map 代理并在安装时预初始化，兼容 JASS-first 与直接字段读取。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -193,7 +200,7 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：763 个 common.j native 仍由 Lua 实现
+## 缺口 2：755 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -206,12 +213,12 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_game.lua`（camera/game/selection/settings…；force 成员状态 + 4 个 force 原生已迁移） | 123 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
-| `common_meta_ext.lua`（defeatcondition description 迁移） | 65 |
+| `common_meta_ext.lua`（defeatcondition description + start location/prio 8 迁移） | 57 |
 | `common_group.lua`（trackable…；group 4 + region 5 + rect 8 + location 9 等已迁移） | 35 |
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **763** |
+| **合计** | **755** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -229,7 +236,7 @@ VM 内，则需要按子系统迁移状态模型。
 time/game state 4 个、core setter 3 个、group 4 个、force 4 个、region 5 个、rect 8 个、
 location 9 个、timerdialog 7 个、quest 16 个、dialog/defeat/fog 5 个、image 8 个与
 ubersplat/lightning 13 个、leaderboard 23 个、texttag/weather 7 个、music/cinefilter 22 个，
-sound 17 个、multiboard 22 个，状态型合计 315 个。
+sound 17 个、multiboard 22 个、start location 8 个，状态型合计 323 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

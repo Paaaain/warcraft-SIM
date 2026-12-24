@@ -81,6 +81,72 @@ local H = require 'sim.check'
 
 local R = {}
 
+local START_LOC_STATE_ID = 0xFFFF0004
+
+-- Start locations live in VM object fields under a fixed state id; the SIM
+-- ctx.game.start_locations table is a live proxy for direct reads/writes.
+local function make_start_locations_proxy(ctx)
+    local vm = ctx.handle.vm
+    local id = START_LOC_STATE_ID
+    local defined = setmetatable({}, {
+        __index = function(_, index)
+            local prefix = 'defined:' .. tostring(index) .. ':'
+            local x = vm:obj_get_field(id, prefix .. 'x')
+            if x == nil then return nil end
+            return { x = x, y = vm:obj_get_field(id, prefix .. 'y') or 0.0 }
+        end,
+        __newindex = function(_, index, value)
+            local prefix = 'defined:' .. tostring(index) .. ':'
+            if value == nil then
+                vm:obj_set_field(id, prefix .. 'x', nil)
+                vm:obj_set_field(id, prefix .. 'y', nil)
+                return
+            end
+            vm:obj_set_field(id, prefix .. 'x', value.x)
+            vm:obj_set_field(id, prefix .. 'y', value.y)
+        end,
+    })
+    local prio_count = setmetatable({}, {
+        __index = function(_, index)
+            return vm:obj_get_field(id, 'prio_count:' .. tostring(index))
+        end,
+        __newindex = function(_, index, value)
+            vm:obj_set_field(id, 'prio_count:' .. tostring(index), value)
+        end,
+    })
+    local prio_rows = {}
+    local prio = setmetatable({}, {
+        __index = function(_, index)
+            local existing = prio_rows[index]
+            if existing then return existing end
+            local row = setmetatable({}, {
+                __index = function(_, slot)
+                    local prefix = 'prio:' .. tostring(index) .. ':' .. tostring(slot) .. ':'
+                    local other = vm:obj_get_field(id, prefix .. 'other')
+                    if other == nil then return nil end
+                    return {
+                        other = other,
+                        prio = vm:obj_get_field(id, prefix .. 'prio') or 2,
+                    }
+                end,
+                __newindex = function(_, slot, value)
+                    local prefix = 'prio:' .. tostring(index) .. ':' .. tostring(slot) .. ':'
+                    if value == nil then
+                        vm:obj_set_field(id, prefix .. 'other', nil)
+                        vm:obj_set_field(id, prefix .. 'prio', nil)
+                        return
+                    end
+                    vm:obj_set_field(id, prefix .. 'other', value.other)
+                    vm:obj_set_field(id, prefix .. 'prio', value.prio)
+                end,
+            })
+            prio_rows[index] = row
+            return row
+        end,
+    })
+    return { defined = defined, prio_count = prio_count, prio = prio }
+end
+
 function R.install(ctx, api)
     local common = {}
     local C = api.modules['jass.common'] or {}
@@ -240,12 +306,8 @@ function R.install(ctx, api)
     local function start_locations()
         local s = ctx.game.start_locations
         if not s then
-            s = { defined = {}, prio_count = {}, prio = {} }
+            s = make_start_locations_proxy(ctx)
             ctx.game.start_locations = s
-        else
-            s.defined = s.defined or {}
-            s.prio_count = s.prio_count or {}
-            s.prio = s.prio or {}
         end
         return s
     end
@@ -838,14 +900,13 @@ function R.install(ctx, api)
         local n = H.integer(prio_slot_count, 'SetStartLocPrioCount')
         if n < 0 then n = 0 end
         local s = start_locations()
-        s.prio_count[index] = n
-        local slots = s.prio[index]
-        if slots then
-            -- 缩小槽位数时丢弃越界项，GetStartLocPrio* 对越界槽位一律给默认值
-            for slot in pairs(slots) do
-                if slot >= n or slot < 0 then slots[slot] = nil end
-            end
+        local old_count = s.prio_count[index] or 0
+        -- 缩小槽位数时丢弃越界项，GetStartLocPrio* 对越界槽位一律给默认值
+        for slot = n, old_count - 1 do
+            local slots = s.prio[index]
+            slots[slot] = nil
         end
+        s.prio_count[index] = n
     end
 
     common.SetStartLocPrio = function(_, which_start_loc, prio_slot_index, other_start_loc_index, priority)
@@ -1047,6 +1108,10 @@ function R.install(ctx, api)
         return ctx:player(t.finish_now_player_index)
     end
 
+    -- 预初始化，使 JASS-first 的 bridge 写到 VM 后，直接读取 ctx.game.start_locations 也可见。
+    if not ctx.game.start_locations then
+        ctx.game.start_locations = make_start_locations_proxy(ctx)
+    end
     api:impls_table('jass.common', common)
     return common
 end

@@ -26,6 +26,7 @@ const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
 const MUSIC_STATE_ID: u32 = 0xFFFF_0001;
 const CINE_FILTER_STATE_ID: u32 = 0xFFFF_0002;
 const MULTIBOARD_SUPPRESS_ID: u32 = 0xFFFF_0003;
+const START_LOC_STATE_ID: u32 = 0xFFFF_0004;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -227,6 +228,14 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "MultiboardSetItemsIcon",
     "MultiboardSetItemsWidth",
     "MultiboardSetItemsValueColor",
+    "DefineStartLocation",
+    "DefineStartLocationLoc",
+    "GetStartLocationX",
+    "GetStartLocationY",
+    "SetStartLocPrioCount",
+    "SetStartLocPrio",
+    "GetStartLocPrioSlot",
+    "GetStartLocPrio",
 ];
 
 #[derive(Clone, Debug)]
@@ -1549,6 +1558,81 @@ impl Shared {
 
     pub fn multiboard_suppressed(&self) -> bool {
         self.object_field(MULTIBOARD_SUPPRESS_ID, "suppressed") == Some(FieldValue::Bool(true))
+    }
+
+    pub fn start_loc_define(&self, index: i64, x: f64, y: f64) {
+        self.set_object_real(START_LOC_STATE_ID, &format!("defined:{index}:x"), x);
+        self.set_object_real(START_LOC_STATE_ID, &format!("defined:{index}:y"), y);
+    }
+
+    pub fn start_loc_defined(&self, index: i64) -> Option<(f64, f64)> {
+        let x = match self.object_field(START_LOC_STATE_ID, &format!("defined:{index}:x")) {
+            Some(FieldValue::Real(value)) => value,
+            Some(FieldValue::Int(value)) => value as f64,
+            _ => return None,
+        };
+        let y = match self.object_field(START_LOC_STATE_ID, &format!("defined:{index}:y")) {
+            Some(FieldValue::Real(value)) => value,
+            Some(FieldValue::Int(value)) => value as f64,
+            _ => 0.0,
+        };
+        Some((x, y))
+    }
+
+    pub fn start_loc_prio_count(&self, index: i64) -> i64 {
+        match self.object_field(START_LOC_STATE_ID, &format!("prio_count:{index}")) {
+            Some(FieldValue::Int(value)) => value,
+            Some(FieldValue::Real(value)) => value as i64,
+            _ => 0,
+        }
+    }
+
+    pub fn start_loc_set_prio_count(&self, index: i64, count: i64) {
+        let count = count.max(0);
+        let old_count = self.start_loc_prio_count(index);
+        for slot in count..old_count {
+            self.clear_object_field(START_LOC_STATE_ID, &format!("prio:{index}:{slot}:other"));
+            self.clear_object_field(START_LOC_STATE_ID, &format!("prio:{index}:{slot}:prio"));
+        }
+        self.set_object_int(START_LOC_STATE_ID, &format!("prio_count:{index}"), count);
+    }
+
+    pub fn start_loc_set_prio(&self, index: i64, slot: i64, other: i64, prio: i64) {
+        self.set_object_int(
+            START_LOC_STATE_ID,
+            &format!("prio:{index}:{slot}:other"),
+            other,
+        );
+        self.set_object_int(
+            START_LOC_STATE_ID,
+            &format!("prio:{index}:{slot}:prio"),
+            prio,
+        );
+        if slot >= 0 && self.start_loc_prio_count(index) <= slot {
+            self.set_object_int(START_LOC_STATE_ID, &format!("prio_count:{index}"), slot + 1);
+        }
+    }
+
+    pub fn start_loc_prio_slot(&self, index: i64, slot: i64) -> i64 {
+        let count = self.start_loc_prio_count(index);
+        if slot < 0 || slot >= count {
+            return -1;
+        }
+        match self.object_field(START_LOC_STATE_ID, &format!("prio:{index}:{slot}:other")) {
+            Some(FieldValue::Int(value)) => value,
+            _ => -1,
+        }
+    }
+
+    pub fn start_loc_prio(&self, index: i64, slot: i64) -> i64 {
+        let count = self.start_loc_prio_count(index);
+        if slot < 0 || slot >= count {
+            return 2;
+        }
+        match self.object_field(START_LOC_STATE_ID, &format!("prio:{index}:{slot}:prio")) {
+            Some(FieldValue::Int(value)) => value,
+            _ => 2,
+        }
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -5866,6 +5950,150 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     lb_color_from(args, 1),
                 );
                 Ok(None)
+            },
+        ),
+    );
+    let define_start_shared = shared.clone();
+    table.register(
+        "native DefineStartLocation takes integer whichStartLoc, real x, real y returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                define_start_shared.start_loc_define(
+                    int_value(args.first()),
+                    f64::from(real_value(args.get(1))),
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let define_start_loc_shared = shared.clone();
+    table.register(
+        "native DefineStartLocationLoc takes integer whichStartLoc, location whichLocation returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some(loc) =
+                    define_start_loc_shared.location_get(handle_id_value(args.get(1)) as u32)
+                {
+                    define_start_loc_shared.start_loc_define(
+                        int_value(args.first()),
+                        loc.x,
+                        loc.y,
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let start_x_shared = shared.clone();
+    table.register(
+        "native GetStartLocationX takes integer whichStartLocation returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let index = int_value(args.first());
+                let value = start_x_shared
+                    .start_loc_defined(index)
+                    .map(|(x, _)| x)
+                    .unwrap_or_else(|| {
+                        if (0..16).contains(&index) {
+                            -3072.0 + (index % 4) as f64 * 2048.0
+                        } else {
+                            0.0
+                        }
+                    });
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let start_y_shared = shared.clone();
+    table.register(
+        "native GetStartLocationY takes integer whichStartLocation returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let index = int_value(args.first());
+                let value = start_y_shared
+                    .start_loc_defined(index)
+                    .map(|(_, y)| y)
+                    .unwrap_or_else(|| {
+                        if (0..16).contains(&index) {
+                            -3072.0 + (index / 4) as f64 * 2048.0
+                        } else {
+                            0.0
+                        }
+                    });
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let prio_count_shared = shared.clone();
+    table.register(
+        "native SetStartLocPrioCount takes integer whichStartLoc, integer prioSlotCount returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                prio_count_shared.start_loc_set_prio_count(
+                    int_value(args.first()),
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let set_prio_shared = shared.clone();
+    table.register(
+        "native SetStartLocPrio takes integer whichStartLoc, integer prioSlotIndex, integer otherStartLocIndex, startlocprio priority returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                set_prio_shared.start_loc_set_prio(
+                    int_value(args.first()),
+                    int_value(args.get(1)),
+                    int_value(args.get(2)),
+                    int_value(args.get(3)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let get_prio_slot_shared = shared.clone();
+    table.register(
+        "native GetStartLocPrioSlot takes integer whichStartLoc, integer prioSlotIndex returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(
+                    get_prio_slot_shared.start_loc_prio_slot(
+                        int_value(args.first()),
+                        int_value(args.get(1)),
+                    ) as i32,
+                )))
+            },
+        ),
+    );
+    let get_prio_shared = shared.clone();
+    table.register(
+        "native GetStartLocPrio takes integer whichStartLoc, integer prioSlotIndex returns startlocprio",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(
+                    get_prio_shared.start_loc_prio(
+                        int_value(args.first()),
+                        int_value(args.get(1)),
+                    ) as i32,
+                )))
             },
         ),
     );
