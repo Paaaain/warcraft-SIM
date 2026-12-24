@@ -89,11 +89,23 @@ vm:call_name('main')
 vm:get_global('udg_x'); vm:set_global('udg_x', 42)
 vm:get_array('udg_values', 0); vm:set_array('udg_values', 0, 7)
 vm:globals(); vm:functions(); vm:stats(); vm:warnings(); vm:call_index(index)
+-- 句柄 ID 与计数由 VM 持有；SIM 的 Handle 表只保存状态/代理：
+-- handle_alloc 返回 (id, sequence)；handle_release(id) 更新 destroyed/counts
+local id, seq = vm:handle_alloc('unit')
+vm:handle_release(id)
+vm:handle_stats()  -- {created, destroyed, alive, max_id, next_id, counts}
+vm:handle_count('unit')
 ```
 
 模块自己负责解析、检查、编译、执行、全局变量访问与 `set`/`call` 统计；宿主只经 hook 提供
 native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现（其余同名 API native
 可以由 hook 覆盖）。Lua 层不复制 JASS 词法/语法/求值器。
+
+句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：
+从 `0x100000` 起分配、不复用 ID，维护 created/destroyed/alive/max 与按类型 counts。
+主分支的 `src/sim/jass_vm.lua` 让每个 SIM runtime 只创建一个 VM 实例，`Handle.new` 在
+启动时就使用它分配 player 等句柄；`src/sim/handle.lua` 只保存 recs/state/代理和泄漏明细，
+`jass.debug.handlemax/handlecount`、`ctx.handle.counts` 都从 VM 统计读取，Lua 不再累加计数。
 
 主分支（`main`）的 SIM 集成：`src/sim/jass_prelude.lua` 从 `data/api_db.lua` 生成前置声明，
 `src/sim/modules/globals.lua` 已改为调用 `bin/jass_vm.dll`（旧 Lua JASS 解释器已移除）。
@@ -111,8 +123,8 @@ cargo build --release
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**48 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 8 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过主分支 SIM 的
+当前测试：**49 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过主分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
 ## 命令行用法

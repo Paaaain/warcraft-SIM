@@ -13,7 +13,7 @@
 mod bridge;
 mod ffi;
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::mem::size_of;
 use std::ptr;
 
@@ -360,6 +360,76 @@ unsafe extern "C" fn lua_function_index(state: *mut c_void) -> c_int {
     }
 }
 
+unsafe extern "C" fn lua_handle_alloc(state: *mut c_void) -> c_int {
+    let kind = match unsafe { read_string_argument(state, 2, "handle type") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let (id, sequence) = bridge.handles.alloc(&kind);
+    unsafe {
+        lua_pushinteger(state, i64::from(id));
+        lua_pushinteger(state, sequence as i64);
+    }
+    2
+}
+
+unsafe extern "C" fn lua_handle_release(state: *mut c_void) -> c_int {
+    let Some(id) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "handle id must be an integer") };
+    };
+    let Ok(id) = u32::try_from(id) else {
+        return unsafe { push_error(state, "handle id out of range") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let released = bridge.handles.release(id);
+    unsafe { lua_pushboolean(state, i32::from(released)) };
+    1
+}
+
+unsafe extern "C" fn lua_handle_count(state: *mut c_void) -> c_int {
+    let kind = match unsafe { read_string_argument(state, 2, "handle type") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, bridge.handles.count(&kind) as i64) };
+    1
+}
+
+unsafe extern "C" fn lua_handle_stats(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let stats = bridge.handles.stats();
+    unsafe {
+        lua_createtable(state, 0, 6);
+        let table = lua_gettop(state);
+        set_table_integer(state, table, b"created\0", stats.created as i64);
+        set_table_integer(state, table, b"destroyed\0", stats.destroyed as i64);
+        set_table_integer(state, table, b"alive\0", stats.alive as i64);
+        set_table_integer(state, table, b"next_id\0", i64::from(stats.next_id));
+        set_table_integer(state, table, b"max_id\0", i64::from(stats.max_id));
+        lua_createtable(state, 0, stats.counts.len() as c_int);
+        let counts = lua_gettop(state);
+        for (kind, count) in &stats.counts {
+            let Ok(key) = CString::new(kind.as_str()) else {
+                continue;
+            };
+            lua_pushinteger(state, *count as i64);
+            lua_setfield(state, counts, key.as_ptr());
+        }
+        lua_setfield(state, table, b"counts\0".as_ptr().cast::<c_char>());
+    }
+    1
+}
+
 unsafe fn set_module_function(
     state: *mut c_void,
     module: c_int,
@@ -397,6 +467,10 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "stats", lua_stats);
         set_module_function(state, module, "warnings", lua_warnings);
         set_module_function(state, module, "function_index", lua_function_index);
+        set_module_function(state, module, "handle_alloc", lua_handle_alloc);
+        set_module_function(state, module, "handle_release", lua_handle_release);
+        set_module_function(state, module, "handle_count", lua_handle_count);
+        set_module_function(state, module, "handle_stats", lua_handle_stats);
 
         lua_settop(state, module);
         let _ = base;

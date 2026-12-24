@@ -7,10 +7,45 @@
 --   * Destroy 之后继续使用会记录 use_after_destroy；重复 Destroy 记录 double_destroy。
 --
 -- 代理对象本身很轻：{ __rec = rec }，状态存放在 recs[id].state，不阻止 __gc。
+--
+-- 句柄 ID 分配与计数（created_total / destroyed_total / counts / max_id /
+-- alive_count）由 Rust JASS VM 的 HandleAllocator 维护；本模块只保留
+-- recs/state/代理对象与泄漏定位信息，并通过 vm:handle_* 读写 VM 统计。
 local U = require 'sim.util'
+local JassVM = require 'sim.jass_vm'
 
 local Handle = {}
-Handle.__index = Handle
+
+local function counts_proxy_for(self)
+    local proxy = rawget(self, '_counts_proxy')
+    if proxy then return proxy end
+    proxy = setmetatable({}, {
+        __index = function(_, type_name)
+            if type(type_name) ~= 'string' then return nil end
+            return self.vm:handle_count(type_name)
+        end,
+        __pairs = function()
+            local stats = self.vm:handle_stats()
+            return next, stats.counts, nil
+        end,
+        __metatable = false,
+    })
+    rawset(self, '_counts_proxy', proxy)
+    return proxy
+end
+
+-- ID 分配与 created/destroyed/alive/max/counts 由 Rust VM 的 HandleAllocator
+-- 维护；这里只在 Lua 侧按需读取，不再保存或递增计数器。
+Handle.__index = function(self, key)
+    if key == 'created_total' or key == 'destroyed_total' or key == 'next_id' or key == 'counts' then
+        if key == 'counts' then return counts_proxy_for(self) end
+        local stats = self.vm:handle_stats()
+        if key == 'created_total' then return stats.created end
+        if key == 'destroyed_total' then return stats.destroyed end
+        return stats.next_id
+    end
+    return Handle[key]
+end
 
 -----------------------------------------------------------------------------
 -- 代理元表
@@ -34,14 +69,13 @@ local proxy_mt = {
 }
 
 function Handle.new(ctx)
+    local vm, err = JassVM.get(ctx)
+    if not vm then error('[handle] ' .. tostring(err), 2) end
     local self = setmetatable({
         ctx = ctx,
+        vm = vm,
         recs = {},                                    -- id -> rec（强引用，保存状态）
         proxies = setmetatable({}, { __mode = 'v' }), -- id -> 代理（弱引用，允许 GC）
-        next_id = 0x100000,
-        created_total = 0,
-        destroyed_total = 0,
-        counts = {}, -- type -> 存活数量
         usage = {},  -- 使用问题："double_destroy" / "use_after_destroy"
         usage_records = {},
         trace_handles = true,
@@ -86,15 +120,15 @@ end
 ---@param meta table?  额外元信息（例如 timer 的周期、trigger 的名字）
 function Handle:create(type_name, state, meta)
     local ctx = self.ctx
-    local id = self.next_id
-    self.next_id = self.next_id + 1
+    local id, seq = self.vm:handle_alloc(type_name)
+    if not id then error('[handle] ' .. tostring(seq), 2) end
     local rec = {
         id = id,
         type = type_name,
         state = state or {},
         meta = meta,
         created = ctx.sched and ctx.sched.now or 0,
-        seq = self.created_total,
+        seq = seq,
         destroyed = false,
         collected = false,
         refcount = 0, -- 显式引用计数（jass.debug.handle_ref / handle_unref），不影响泄漏判定
@@ -105,8 +139,6 @@ function Handle:create(type_name, state, meta)
         rec.site = U.callsite(2, ctx.simRoot)
     end
     self.recs[id] = rec
-    self.created_total = self.created_total + 1
-    self.counts[type_name] = (self.counts[type_name] or 0) + 1
     return self:wrap(rec)
 end
 
@@ -160,14 +192,19 @@ function Handle:ref_count(value)
     return rec and (rec.refcount or 0) or nil
 end
 
---- 当前已经分配过的最大句柄 ID（SIM 不回收、不复用 ID）。
+--- 当前已经分配过的最大句柄 ID（SIM 不回收、不复用 ID；由 VM 维护）。
 function Handle:max_id()
-    return self.next_id - 1
+    return self.vm:handle_stats().max_id
 end
 
---- 当前未销毁的句柄数量。
+--- 当前未销毁的句柄数量（由 VM 维护）。
 function Handle:alive_count()
-    return self.created_total - self.destroyed_total
+    return self.vm:handle_stats().alive
+end
+
+--- VM 维护的句柄统计快照。
+function Handle:handle_stats()
+    return self.vm:handle_stats()
 end
 
 function Handle:is_valid(value)
@@ -237,8 +274,7 @@ function Handle:destroy(value, where)
     rec.destroyed_site = U.short_stack(6, 2, self.ctx.simRoot)
     rec.state_backup = rec.state
     rec.state = nil
-    self.counts[rec.type] = math.max(0, (self.counts[rec.type] or 1) - 1)
-    self.destroyed_total = self.destroyed_total + 1
+    self.vm:handle_release(rec.id)
     self.proxies[rec.id] = nil
     if self.ctx.on_destroy then self.ctx:on_destroy(rec) end
     return true
@@ -306,19 +342,10 @@ end
 
 --- 统计信息快照
 function Handle:snapshot()
-    local types = {}
-    for _, rec in pairs(self.recs) do
-        if not rec.destroyed then
-            types[rec.type] = (types[rec.type] or 0) + 1
-        end
-    end
+    local stats = self.vm:handle_stats()
     return {
-        types = types,
-        total = U.count(types) > 0 and (function()
-            local n = 0
-            for _, c in pairs(types) do n = n + c end
-            return n
-        end)() or 0,
+        types = stats.counts,
+        total = stats.alive,
         time = self.ctx.sched and self.ctx.sched.now or 0,
     }
 end
@@ -334,8 +361,9 @@ function Handle:alive_list(opts)
             list[#list + 1] = rec
         end
     end
+    local counts = self.vm:handle_stats().counts
     table.sort(list, function(a, b)
-        local ca, cb = self.counts[a.type] or 0, self.counts[b.type] or 0
+        local ca, cb = counts[a.type] or 0, counts[b.type] or 0
         if ca ~= cb then return ca > cb end
         return a.id < b.id
     end)

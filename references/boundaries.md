@@ -11,7 +11,7 @@ SIM 是离线、确定性的 Lua 状态模拟器，不是 Warcraft III 引擎的
 | 物编数据 | LNI `data/lni` 基础 + 地图 `table/*.ini` 覆盖 | 不读 MPQ/W3X，不解析二进制 xlsx；`libxl.excel` 需快照 |
 | JASS 初始化 | Rust JASS VM（`bin/jass_vm.dll`）执行 `war3map.j` 的 `globals` + `config`/`main` | 完整经典 JASS 语言，但游戏 native、事件/同步/引擎副作用仍由 SIM 近似；不是 vJASS 编译器 |
 | JASS 原生 | 提供 JASS/Lua 桥接、JASS 回调的常见路径 | JASS 回调内的 `TriggerSleepAction` 暂未合并 SIM 调度；C 内存、真实平台、未注解扩展仍是兼容/占位 |
-| 句柄/泄漏 | 可追踪创建、销毁、引用、自动占位 | 报告不等于真实引擎泄漏；初始化常驻句柄需基线/warmup 处理 |
+| 句柄/泄漏 | Rust VM 分配句柄 ID 并维护 created/destroyed/alive/max/counts；Lua 侧保留 state/代理与泄漏追踪 | 报告不等于真实引擎泄漏；初始化常驻句柄需基线/warmup 处理 |
 | 战斗 | 基于 LNI 的简化护甲/攻防/骰子/攻速/射程 | 演示级模型，无寻路/弹道/闪避/暴击/技能成长 |
 | UI/表现 | 状态建模、可查询状态、部分 frame API | 无渲染、无真实 UI 布局/音频/模型/贴图 |
 | 网络/平台 | 本地记录、安全默认、部分状态 | 无真实 socket、HTTP、多人同步、反作弊/存档平台 |

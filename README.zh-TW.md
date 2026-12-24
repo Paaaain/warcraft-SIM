@@ -30,6 +30,11 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   呼叫 DLL 執行 `war3map.j`。JASS native 呼叫經 hook 回到 SIM 的
   `jass.common`／`code`／`japi`／`ai` 實作；JASS `code` 值會轉成 Lua 回呼，交由 SIM 的
   觸發器／排程器呼叫，因此 JASS 條件與動作仍依虛擬時間驅動。
+- **句柄 ID 分配與計數在 VM 內**：`jass-vm` 的 `HandleAllocator` 維護
+  `created_total`／`destroyed_total`／`alive`／`max_id`／各型別 `counts`，DLL 提供
+  `handle_alloc`／`handle_release`／`handle_stats`／`handle_count`。`src/sim/handle.lua`
+  只保留句柄狀態、代理與洩漏定位，不再於 Lua 內累加計數；`sim/jass_vm.lua` 讓每個
+  runtime 與 `jass.globals` 共用同一個 VM，啟動期的 player 句柄也由 VM 計數。
 - 完整 Rust 原始碼、測試與重建方式見 [jass-vm/README.md](jass-vm/README.md)。重建 DLL：
   `cd jass-vm` → `rustup target add i686-pc-windows-msvc` →
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`，把產生的

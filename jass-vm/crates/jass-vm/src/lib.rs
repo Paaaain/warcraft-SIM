@@ -13,6 +13,7 @@
 //! specification. Gameplay natives are host-provided and are not simulated
 //! by the language VM unless the host registers them.
 
+pub mod handles;
 pub mod host;
 pub mod lua_runtime;
 
@@ -24,6 +25,7 @@ use ow3_jass::parse;
 pub use ow3_jass::semantics::Value;
 pub use ow3_jass::vm::{NativeFn, Natives, RuntimeError, Vm};
 
+pub use handles::{FIRST_HANDLE_ID, HandleAllocator, HandleStats};
 pub use host::Host;
 pub use lua_runtime::{LuaCheckResult, check_lua_files, find_lua_runtime};
 

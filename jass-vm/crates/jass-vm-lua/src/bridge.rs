@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_int, c_void};
 use std::rc::Rc;
 
-use jass_vm::{Engine, SourceFile, Value};
+use jass_vm::{Engine, HandleAllocator, SourceFile, Value};
 use ow3_jass::ast::{
     BinaryOperator, Call, Declaration, Expression, ExpressionKind, Function, Native, Script,
     Statement, StatementKind, UnaryOperator,
@@ -79,6 +79,9 @@ struct SyntheticSpec {
 pub struct Bridge {
     pub shared: Rc<Shared>,
     pub engine: Option<Engine>,
+    /// Handle ids and all numeric handle counters are owned by the VM, even
+    /// before a JASS script is loaded (players and boot handles exist first).
+    pub handles: HandleAllocator,
     pub globals: Vec<GlobalMeta>,
     pub functions: Vec<FunctionMeta>,
     pub map_script_index: usize,
@@ -626,6 +629,7 @@ impl Bridge {
         Self {
             shared: Shared::new(lua),
             engine: None,
+            handles: HandleAllocator::new(),
             globals: Vec::new(),
             functions: Vec::new(),
             map_script_index: 0,

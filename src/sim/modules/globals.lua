@@ -13,6 +13,7 @@
 -- → 脚本/--path 所在目录 → --data/--fixtures/--data-path → 当前目录。
 local U = require 'sim.util'
 local Prelude = require 'sim.jass_prelude'
+local JassVM = require 'sim.jass_vm'
 
 local M = {}
 
@@ -136,34 +137,6 @@ end
 -----------------------------------------------------------------------------
 -- Rust JASS VM DLL
 -----------------------------------------------------------------------------
-local vm_module
-
-local function load_vm_module(root, configured)
-    if vm_module then return vm_module end
-    local candidates = {}
-    local explicit = configured
-    if type(explicit) ~= 'string' or explicit == '' then
-        explicit = rawget(_G, 'JASS_VM_DLL')
-    end
-    if type(explicit) == 'string' and explicit ~= '' then candidates[#candidates + 1] = explicit end
-    candidates[#candidates + 1] = U.joinpath(root or rawget(_G, 'SIM_ROOT') or '.', 'bin', 'jass_vm.dll')
-    local errors = {}
-    for _, path in ipairs(candidates) do
-        local loader, err = package.loadlib(path, 'luaopen_jass_vm')
-        if loader then
-            local ok, mod = pcall(loader)
-            if ok and type(mod) == 'table' then
-                vm_module = mod
-                return mod
-            end
-            errors[#errors + 1] = tostring(mod)
-        else
-            errors[#errors + 1] = tostring(err)
-        end
-    end
-    return nil, ('无法加载 Rust JASS VM DLL（jass_vm.dll）: %s'):format(table.concat(errors, '; '))
-end
-
 local prelude_cache = setmetatable({}, { __mode = 'k' })
 
 local function build_prelude(api)
@@ -539,10 +512,10 @@ function M.new(ctx, api)
             return
         end
 
-        local cfg = ctx.cfg or {}
-        local dll, dll_error = load_vm_module(ctx.simRoot, cfg.jass_vm_dll)
-        if not dll then
-            local msg = ('[globals] %s'):format(tostring(dll_error))
+        -- 与 Handle.new 共享同一个 VM：句柄 ID/计数从启动时就由它维护。
+        local vm, vm_error = JassVM.get(ctx)
+        if not vm then
+            local msg = ('[globals] %s'):format(tostring(vm_error))
             info.errors[#info.errors + 1] = msg
             capture(ctx, msg)
             ctx.globals_finalize = nil
@@ -558,7 +531,6 @@ function M.new(ctx, api)
             return
         end
 
-        local vm = dll.new()
         state.vm = vm
         vm:set_native_hook(make_hook(ctx, api, state))
         local ok, err = vm:load(prelude, text)

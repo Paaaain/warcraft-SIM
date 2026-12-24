@@ -32,6 +32,12 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   entry scheduling; it asks the DLL to run `war3map.j`. JASS native calls are hooked back to
   SIM's `jass.common` / `code` / `japi` / `ai` implementations, and JASS `code` values become
   Lua callbacks driven by SIM's trigger/scheduler.
+- **Handle IDs and counters live in the VM**: `HandleAllocator` in `jass-vm` owns
+  `created_total` / `destroyed_total` / `alive` / `max_id` / per-type `counts`, exposed by the
+  DLL as `handle_alloc` / `handle_release` / `handle_stats` / `handle_count`.
+  `src/sim/handle.lua` keeps only state/proxies/leak metadata and no longer increments
+  counters; `sim/jass_vm.lua` shares one VM per runtime with `jass.globals`, so boot-time
+  player handles are counted by the VM too.
 - Full Rust source, tests and rebuild instructions are in [jass-vm/README.md](jass-vm/README.md).
   To rebuild the DLL: `cd jass-vm`, `rustup target add i686-pc-windows-msvc`,
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy/rename the
