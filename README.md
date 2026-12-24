@@ -39,7 +39,8 @@ cargo run --release -- --check <单个文件.lua>
 # 构建供主分支 Lua SIM 加载的 32 位 DLL
 rustup target add i686-pc-windows-msvc
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
-# -> target/i686-pc-windows-msvc/release/jass_vm.dll
+# -> target/i686-pc-windows-msvc/release/jass_vm_lua.dll
+# 部署到主分支 SIM 时复制并重命名为 bin/jass_vm.dll
 ```
 
 也可使用 `cargo build --release` 后运行 `jass-vm\target\release\jass-vm.exe`。

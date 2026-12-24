@@ -42,7 +42,8 @@ cargo run --release -- --check <single-file.lua>
 # Build the 32-bit DLL loaded by the main-branch Lua SIM
 rustup target add i686-pc-windows-msvc
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
-# -> target/i686-pc-windows-msvc/release/jass_vm.dll
+# -> target/i686-pc-windows-msvc/release/jass_vm_lua.dll
+# Copy/rename to bin/jass_vm.dll when deploying to the main-branch SIM
 ```
 
 Or run `jass-vm\target\release\jass-vm.exe` after `cargo build --release`.

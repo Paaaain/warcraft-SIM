@@ -13,20 +13,6 @@ desktop.ini
 *.swp
 *.bak
 
-# 旧 Lua SIM 仅在主线分支；本分支不跟踪其本地残留
-/bin/
-/data/
-/src/
-/references/
-/tools/
-/tests/
-/examples/
-/docs/
-/third_party/
+# 测试/构建输出
 /logs/
-/SKILL.md
-/run.cmd
-/run.lua
-/setup.cmd
-/setup.ps1
-/test.cmd
+/tests/

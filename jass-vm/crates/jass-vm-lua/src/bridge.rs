@@ -862,12 +862,11 @@ impl Bridge {
                 .functions
                 .get(index)
                 .ok_or_else(|| format!("unknown JASS function index {index}"))?;
-            let params = function
+            function
                 .parameters
                 .iter()
                 .map(|ty| program.type_name(*ty).to_string())
-                .collect::<Vec<_>>();
-            params
+                .collect::<Vec<_>>()
         };
         let top = unsafe { lua_gettop(state) };
         let provided = (top - 2).max(0) as usize;

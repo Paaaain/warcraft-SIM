@@ -305,10 +305,7 @@ impl Engine {
         let deadline = self.host.now() + max_time.max(0.0);
         let mut events = 0usize;
         let mut max_events_hit = false;
-        loop {
-            let Some(next) = self.host.next_wakeup_time() else {
-                break;
-            };
+        while let Some(next) = self.host.next_wakeup_time() {
             if next > deadline + 1e-9 {
                 break;
             }

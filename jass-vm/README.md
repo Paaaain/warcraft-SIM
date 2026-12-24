@@ -68,10 +68,14 @@
 rustup target add i686-pc-windows-msvc
 cd jass-vm
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
-# 产物：target/i686-pc-windows-msvc/release/jass_vm.dll
+# 产物：target/i686-pc-windows-msvc/release/jass_vm_lua.dll
+# 部署时复制并重命名为 jass_vm.dll（主分支 SIM 使用 bin/jass_vm.dll）
 ```
 
-Lua 侧接口（`local jv = require 'jass_vm'`）：
+cdylib 文件名使用 `jass_vm_lua`，是为了避免与 CLI 的 `jass-vm.exe` 在 MSVC
+工作区 release 构建中争用同名 `.pdb`；Lua 入口仍是 `luaopen_jass_vm`。把产物重命名为
+`jass_vm.dll` 后可用 `local jv = require 'jass_vm'`（或直接
+`package.loadlib(".../jass_vm_lua.dll", "luaopen_jass_vm")`）：
 
 ```lua
 local vm = jv.new()
