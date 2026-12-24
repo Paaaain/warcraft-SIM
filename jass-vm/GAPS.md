@@ -311,6 +311,14 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
   `AddPlayerTechResearched` 与 `SetPlayerAbilityAvailable` 共 7 个 native 由 bridge
   执行（AI 直写 tech_researched/tech_count 与 bj 直写 abilities 的兼容保持）。
   stateful 合计 457。
+- **状态型 common 第三十八切片（player 关系 / observer / race pref 查询）已迁移**：
+  `IsPlayerAlly` / `IsPlayerEnemy` 由 bridge 根据 VM 的 alliance 嵌套表（逐 flag 检查）
+  与 team 字段计算（同一玩家 ally=true、enemy=false；同队 ally=true；与旧 is_ally 规则
+  一致）。`IsPlayerObserver` 读取 `player_state` VM map 的 OBSERVER(11)/
+  OBSERVER_ON_DEATH(10)。`IsPlayerRacePrefSet` 读取 VM race 位掩码并支持
+  RACE_PREF_USER_SELECTABLE(64) 的 `race_selectable` 字段；`race_selectable` 也迁入
+  player 标量 VM 字段（SetPlayerRaceSelectable 仍为 Lua 包装，经代理写 VM，JASS 直接
+  调用走 Lua hook）。共 4 个 native 由 bridge 执行，stateful 合计 461。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -336,7 +344,7 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：589 个 common.j native 仍由 Lua 实现
+## 缺口 2：585 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -349,12 +357,12 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_game.lua`（selection/资源/科技…；force 4 + fog enable 4 + camera 21 + 空操作/查询桩 21 + player 标量 21 + camera setup 9 + 可见性/结构查询桩 11 + ping/alliance/score 5 + player_state/tech/abilities 8 已迁移） | 23 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua`（world 设置 19 + terrain/pathing/camera noise 10 + blight/fog 8 + doodad 2 迁移） | 33 |
-| `common_meta_ext.lua`（defeatcondition 1 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI 输入显示 3 迁移） | 31 |
+| `common_meta_ext.lua`（defeatcondition 1 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI 输入显示 3 + player 关系/observer/race pref 4 迁移） | 27 |
 | `common_group.lua`（trackable…；group 4 + region 5 + rect 8 + location 9 等已迁移） | 35 |
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **589** |
+| **合计** | **585** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -388,6 +396,8 @@ sound 17 个、multiboard 22 个、start location 8 个、map meta 9 个，状�
 随后新增 ping 2 + alliance 2 + player score 1 个，状态型合计 449 个。
 随后新增 player_state（GetPlayerState）1 + tech 6 + abilities 1 个，状态型合计 457 个；
 SetPlayerState 保留 Lua 包装以维持玩家状态事件钩子。
+随后新增 IsPlayerAlly/IsPlayerEnemy/IsPlayerObserver/IsPlayerRacePrefSet 4 个，状态型
+合计 461 个；race_selectable 迁入 player VM 标量字段。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

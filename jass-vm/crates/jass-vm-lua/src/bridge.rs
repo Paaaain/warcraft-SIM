@@ -411,6 +411,10 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetPlayerTechResearched",
     "AddPlayerTechResearched",
     "SetPlayerAbilityAvailable",
+    "IsPlayerAlly",
+    "IsPlayerEnemy",
+    "IsPlayerObserver",
+    "IsPlayerRacePrefSet",
 ];
 
 #[derive(Clone, Debug)]
@@ -2763,6 +2767,43 @@ fn set_alliance(shared: &Shared, src: i64, dst: i64, which: i64, value: bool) {
         );
     }
     shared.set_object_bool(PLAYER_STATE_ID, &key, value);
+}
+
+fn player_is_ally(shared: &Shared, src: i64, dst: i64) -> bool {
+    if src < 0 || dst < 0 {
+        return false;
+    }
+    if src == dst {
+        return true;
+    }
+    let count = match shared.object_field(PLAYER_STATE_ID, &alliance_key(src, dst, "count")) {
+        Some(FieldValue::Int(value)) => value,
+        _ => 0,
+    };
+    for i in 1..=count {
+        let Some(which) = (match shared.object_field(
+            PLAYER_STATE_ID,
+            &alliance_key(src, dst, &format!("key:{i}")),
+        ) {
+            Some(FieldValue::Int(value)) => Some(value),
+            _ => None,
+        }) else {
+            continue;
+        };
+        if let Some(FieldValue::Bool(true)) = shared.object_field(
+            PLAYER_STATE_ID,
+            &alliance_key(src, dst, &format!("flag:{which}")),
+        ) {
+            return true;
+        }
+    }
+    match (
+        player_int_opt(shared, src, "team"),
+        player_int_opt(shared, dst, "team"),
+    ) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 fn append_ping(shared: &Shared, x: f64, y: f64, duration: f64) {
@@ -8636,6 +8677,58 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     bool_value(args.get(2)),
                 );
                 Ok(None)
+            },
+        ),
+    );
+    for (name, negate) in [("IsPlayerAlly", false), ("IsPlayerEnemy", true)] {
+        let ally_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes player p0, player p1 returns boolean"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let src = i64::from(player_id_arg(&ally_shared, args.first()).unwrap_or(-1));
+                    let dst = i64::from(player_id_arg(&ally_shared, args.get(1)).unwrap_or(-1));
+                    let mut value = player_is_ally(&ally_shared, src, dst);
+                    if negate {
+                        value = !value;
+                    }
+                    Ok(Some(Value::Boolean(value)))
+                },
+            ),
+        );
+    }
+    let observer_shared = shared.clone();
+    table.register(
+        "native IsPlayerObserver takes player p0 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&observer_shared, args.first()).unwrap_or(-1));
+                let observer = player_int(&observer_shared, pid, "state:11", 0) != 0;
+                let on_death = player_int(&observer_shared, pid, "state:10", 0) != 0;
+                Ok(Some(Value::Boolean(observer || on_death)))
+            },
+        ),
+    );
+    let race_pref_shared = shared.clone();
+    table.register(
+        "native IsPlayerRacePrefSet takes player p0, racepreference p1 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&race_pref_shared, args.first()).unwrap_or(-1));
+                let pref = int_value(args.get(1));
+                let value = if pref == 64 {
+                    player_bool(&race_pref_shared, pid, "race_selectable", true)
+                } else {
+                    let mask = player_int(&race_pref_shared, pid, "race", 1);
+                    (mask & pref) != 0
+                };
+                Ok(Some(Value::Boolean(value)))
             },
         ),
     );

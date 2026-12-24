@@ -20,7 +20,7 @@ local PLAYER_MIGRATED = {
     name = true, color = true, controller = true, slot_state = true,
     race = true, team = true, start_location = true, handicap = true,
     handicap_xp = true, selectable = true, on_score_screen = true,
-    online = true, has_left = true,
+    online = true, has_left = true, race_selectable = true,
 }
 local PLAYER_DEFAULTS = { selectable = true, handicap_xp = 1.0 }
 local CAMERA_SETUP_STATE_ID = 0xFFFF000C
