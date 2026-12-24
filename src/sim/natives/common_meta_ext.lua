@@ -97,6 +97,8 @@ local UI_PROXIES = setmetatable({}, { __mode = 'k' })
 local CAMPAIGN_PROXIES = setmetatable({}, { __mode = 'k' })
 local UI_MIGRATED_KEYS = {
     'occlusion', 'user_control', 'user_ui', 'reserved_local_hero_buttons',
+    'interface_visible', 'interface_fade', 'last_forced_key',
+    'force_ui_cancel_count', 'last_force_ui_cancel_at',
 }
 local UI_MIGRATED_SET = {}
 for _, key in ipairs(UI_MIGRATED_KEYS) do UI_MIGRATED_SET[key] = true end
@@ -115,8 +117,63 @@ local function make_ui_proxy(ctx, raw)
             vm:obj_set_field(id, key, raw[key])
         end
     end
+    if type(raw.forced_keys) == 'table' then
+        local count = 0
+        for i, entry in ipairs(raw.forced_keys) do
+            local key = 'forced_key:' .. i .. ':key'
+            if vm:obj_get_field(id, key) == nil then
+                vm:obj_set_field(id, key, entry.key or '')
+                vm:obj_set_field(id, 'forced_key:' .. i .. ':time', entry.time or 0.0)
+            end
+            count = i
+        end
+        if vm:obj_get_field(id, 'forced_keys_count') == nil and count > 0 then
+            vm:obj_set_field(id, 'forced_keys_count', count)
+        end
+    end
+    local forced_keys = setmetatable({}, {
+        __len = function()
+            local count = vm:obj_get_field(id, 'forced_keys_count')
+            if type(count) == 'number' then return count end
+            return 0
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            local key = vm:obj_get_field(id, 'forced_key:' .. index .. ':key')
+            if key == nil then return nil end
+            return {
+                key = key,
+                time = vm:obj_get_field(id, 'forced_key:' .. index .. ':time') or 0.0,
+            }
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' then return end
+            if value == nil then
+                vm:obj_set_field(id, 'forced_key:' .. index .. ':key', nil)
+                vm:obj_set_field(id, 'forced_key:' .. index .. ':time', nil)
+                return
+            end
+            vm:obj_set_field(id, 'forced_key:' .. index .. ':key', value.key or '')
+            vm:obj_set_field(id, 'forced_key:' .. index .. ':time', value.time or 0.0)
+            local count = vm:obj_get_field(id, 'forced_keys_count')
+            if type(count) ~= 'number' or count < index then
+                vm:obj_set_field(id, 'forced_keys_count', index)
+            end
+        end,
+    })
     local proxy = setmetatable({}, {
         __index = function(_, key)
+            if key == 'forced_keys' then return forced_keys end
+            if key == 'interface_last' then
+                if vm:obj_get_field(id, 'interface_last:exists') == true then
+                    return {
+                        visible = vm:obj_get_field(id, 'interface_last:visible') == true,
+                        fade = vm:obj_get_field(id, 'interface_last:fade') or 0.0,
+                        time = vm:obj_get_field(id, 'interface_last:time') or 0.0,
+                    }
+                end
+                return raw.interface_last
+            end
             if UI_MIGRATED_SET[key] then
                 local value = vm:obj_get_field(id, key)
                 if value ~= nil then return value end
@@ -124,6 +181,17 @@ local function make_ui_proxy(ctx, raw)
             return raw[key]
         end,
         __newindex = function(_, key, value)
+            if key == 'interface_last' then
+                if value == nil then
+                    vm:obj_clear_prefix(id, 'interface_last:')
+                    return
+                end
+                vm:obj_set_field(id, 'interface_last:exists', true)
+                vm:obj_set_field(id, 'interface_last:visible', value.visible and true or false)
+                vm:obj_set_field(id, 'interface_last:fade', value.fade or 0.0)
+                vm:obj_set_field(id, 'interface_last:time', value.time or 0.0)
+                return
+            end
             if UI_MIGRATED_SET[key] then
                 vm:obj_set_field(id, key, value)
                 return

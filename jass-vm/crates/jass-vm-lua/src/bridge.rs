@@ -262,6 +262,9 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetDefaultDifficulty",
     "GetPlayerTaxRate",
     "SetPlayerTaxRate",
+    "ShowInterface",
+    "ForceUIKey",
+    "ForceUICancel",
 ];
 
 #[derive(Clone, Debug)]
@@ -6514,6 +6517,67 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     &format!("tax:{src}:{other}:{res}"),
                     int_value(args.get(3)),
                 );
+                Ok(None)
+            },
+        ),
+    );
+    let show_interface_shared = shared.clone();
+    table.register(
+        "native ShowInterface takes boolean flag, real fadeDuration returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = META_UI_STATE_ID;
+                let visible = bool_value(args.first());
+                let fade = f64::from(real_value(args.get(1)));
+                show_interface_shared.set_object_bool(id, "interface_visible", visible);
+                show_interface_shared.set_object_real(id, "interface_fade", fade);
+                show_interface_shared.set_object_bool(id, "interface_last:exists", true);
+                show_interface_shared.set_object_bool(id, "interface_last:visible", visible);
+                show_interface_shared.set_object_real(id, "interface_last:fade", fade);
+                show_interface_shared.set_object_real(id, "interface_last:time", 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let force_ui_key_shared = shared.clone();
+    table.register(
+        "native ForceUIKey takes string key returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = META_UI_STATE_ID;
+                let key = string_value(args.first());
+                let count = match force_ui_key_shared.object_field(id, "forced_keys_count") {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => 0,
+                } + 1;
+                force_ui_key_shared.set_object_str(id, &format!("forced_key:{count}:key"), &key);
+                force_ui_key_shared.set_object_real(id, &format!("forced_key:{count}:time"), 0.0);
+                force_ui_key_shared.set_object_int(id, "forced_keys_count", count);
+                force_ui_key_shared.set_object_str(id, "last_forced_key", &key);
+                Ok(None)
+            },
+        ),
+    );
+    let force_ui_cancel_shared = shared.clone();
+    table.register(
+        "native ForceUICancel takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = META_UI_STATE_ID;
+                let count = match force_ui_cancel_shared.object_field(id, "force_ui_cancel_count") {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => 0,
+                } + 1;
+                force_ui_cancel_shared.set_object_int(id, "force_ui_cancel_count", count);
+                force_ui_cancel_shared.set_object_real(id, "last_force_ui_cancel_at", 0.0);
                 Ok(None)
             },
         ),
