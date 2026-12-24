@@ -133,6 +133,29 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GetLightningColorB",
     "GetLightningColorG",
     "GetLightningColorR",
+    "IsLeaderboardDisplayed",
+    "LeaderboardAddItem",
+    "LeaderboardClear",
+    "LeaderboardDisplay",
+    "LeaderboardGetItemCount",
+    "LeaderboardGetLabelText",
+    "LeaderboardGetPlayerIndex",
+    "LeaderboardHasPlayerItem",
+    "LeaderboardRemoveItem",
+    "LeaderboardRemovePlayerItem",
+    "LeaderboardSetItemLabel",
+    "LeaderboardSetItemLabelColor",
+    "LeaderboardSetItemStyle",
+    "LeaderboardSetItemValue",
+    "LeaderboardSetItemValueColor",
+    "LeaderboardSetLabel",
+    "LeaderboardSetLabelColor",
+    "LeaderboardSetSizeByItemCount",
+    "LeaderboardSetStyle",
+    "LeaderboardSetValueColor",
+    "LeaderboardSortItemsByLabel",
+    "LeaderboardSortItemsByPlayer",
+    "LeaderboardSortItemsByValue",
 ];
 
 #[derive(Clone, Debug)]
@@ -229,6 +252,50 @@ pub enum FieldValue {
     Str(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LbColor {
+    pub r: i32,
+    pub g: i32,
+    pub b: i32,
+    pub a: i32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct LbLabelStyle {
+    pub label: bool,
+    pub names: bool,
+    pub values: bool,
+    pub icons: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct LbItemStyle {
+    pub label: bool,
+    pub value: bool,
+    pub icon: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct LeaderboardItem {
+    pub label: String,
+    pub value: i64,
+    pub player_id: Option<i32>,
+    pub label_color: LbColor,
+    pub value_color: LbColor,
+    pub style: LbItemStyle,
+}
+
+#[derive(Clone, Debug)]
+pub struct LeaderboardState {
+    pub label: String,
+    pub label_color: LbColor,
+    pub value_color: LbColor,
+    pub style: LbLabelStyle,
+    pub shown: bool,
+    pub size: i64,
+    pub items: Vec<LeaderboardItem>,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -272,6 +339,8 @@ pub struct Shared {
     pub timer_dialogs: RefCell<HashMap<u32, TimerDialogState>>,
     /// Generic per-handle scalar fields (quest/questitem and future simple states).
     pub object_fields: RefCell<HashMap<u32, HashMap<String, FieldValue>>>,
+    /// Per-runtime leaderboard state.
+    pub leaderboards: RefCell<HashMap<u32, LeaderboardState>>,
 }
 
 impl Shared {
@@ -306,6 +375,7 @@ impl Shared {
             locations: RefCell::new(HashMap::new()),
             timer_dialogs: RefCell::new(HashMap::new()),
             object_fields: RefCell::new(HashMap::new()),
+            leaderboards: RefCell::new(HashMap::new()),
         })
     }
 
@@ -950,6 +1020,216 @@ impl Shared {
         if let Some(fields) = self.object_fields.borrow_mut().get_mut(&handle) {
             fields.retain(|key, _| !key.starts_with(prefix));
         }
+    }
+
+    fn leaderboard_edit<F: FnOnce(&mut LeaderboardState)>(&self, handle: u32, edit: F) {
+        if let Some(state) = self.leaderboards.borrow_mut().get_mut(&handle) {
+            edit(state);
+        }
+    }
+
+    pub fn leaderboard_init(&self, handle: u32) {
+        let white = LbColor {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 255,
+        };
+        self.leaderboards.borrow_mut().insert(
+            handle,
+            LeaderboardState {
+                label: String::new(),
+                label_color: white,
+                value_color: white,
+                style: LbLabelStyle {
+                    label: true,
+                    names: true,
+                    values: true,
+                    icons: true,
+                },
+                shown: false,
+                size: 0,
+                items: Vec::new(),
+            },
+        );
+    }
+
+    pub fn leaderboard_add(&self, handle: u32, label: String, value: i64, player_id: Option<i32>) {
+        let white = LbColor {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 255,
+        };
+        self.leaderboard_edit(handle, |state| {
+            if let Some(pid) = player_id {
+                state.items.retain(|item| item.player_id != Some(pid));
+            }
+            state.items.push(LeaderboardItem {
+                label,
+                value,
+                player_id,
+                label_color: white,
+                value_color: white,
+                style: LbItemStyle {
+                    label: true,
+                    value: true,
+                    icon: true,
+                },
+            });
+        });
+    }
+
+    pub fn leaderboard_remove(&self, handle: u32, index0: i64) {
+        self.leaderboard_edit(handle, |state| {
+            if index0 >= 0 && (index0 as usize) < state.items.len() {
+                state.items.remove(index0 as usize);
+            }
+        });
+    }
+
+    pub fn leaderboard_remove_player(&self, handle: u32, player_id: i32) {
+        self.leaderboard_edit(handle, |state| {
+            state.items.retain(|item| item.player_id != Some(player_id));
+        });
+    }
+
+    pub fn leaderboard_clear(&self, handle: u32) {
+        self.leaderboard_edit(handle, |state| state.items.clear());
+    }
+
+    pub fn leaderboard_sort(&self, handle: u32, key: u8, ascending: bool) {
+        self.leaderboard_edit(handle, |state| {
+            state.items.sort_by(|a, b| {
+                let ordering = match key {
+                    0 => a.label.to_lowercase().cmp(&b.label.to_lowercase()),
+                    1 => a.player_id.unwrap_or(16).cmp(&b.player_id.unwrap_or(16)),
+                    _ => a.value.cmp(&b.value),
+                };
+                if ascending {
+                    ordering
+                } else {
+                    ordering.reverse()
+                }
+            });
+        });
+    }
+
+    pub fn leaderboard_set_item_label(&self, handle: u32, index0: i64, label: String) {
+        self.leaderboard_edit(handle, |state| {
+            if let Some(item) = leaderboard_item_at(state, index0) {
+                item.label = label;
+            }
+        });
+    }
+
+    pub fn leaderboard_set_item_label_color(&self, handle: u32, index0: i64, color: LbColor) {
+        self.leaderboard_edit(handle, |state| {
+            if let Some(item) = leaderboard_item_at(state, index0) {
+                item.label_color = color;
+            }
+        });
+    }
+
+    pub fn leaderboard_set_item_value(&self, handle: u32, index0: i64, value: i64) {
+        self.leaderboard_edit(handle, |state| {
+            if let Some(item) = leaderboard_item_at(state, index0) {
+                item.value = value;
+            }
+        });
+    }
+
+    pub fn leaderboard_set_item_value_color(&self, handle: u32, index0: i64, color: LbColor) {
+        self.leaderboard_edit(handle, |state| {
+            if let Some(item) = leaderboard_item_at(state, index0) {
+                item.value_color = color;
+            }
+        });
+    }
+
+    pub fn leaderboard_set_item_style(&self, handle: u32, index0: i64, style: LbItemStyle) {
+        self.leaderboard_edit(handle, |state| {
+            if let Some(item) = leaderboard_item_at(state, index0) {
+                item.style = style;
+            }
+        });
+    }
+
+    pub fn leaderboard_set_label(&self, handle: u32, label: String) {
+        self.leaderboard_edit(handle, |state| state.label = label);
+    }
+
+    pub fn leaderboard_set_label_color(&self, handle: u32, color: LbColor) {
+        self.leaderboard_edit(handle, |state| state.label_color = color);
+    }
+
+    pub fn leaderboard_set_value_color(&self, handle: u32, color: LbColor) {
+        self.leaderboard_edit(handle, |state| state.value_color = color);
+    }
+
+    pub fn leaderboard_set_style(&self, handle: u32, style: LbLabelStyle) {
+        self.leaderboard_edit(handle, |state| state.style = style);
+    }
+
+    pub fn leaderboard_display(&self, handle: u32, shown: bool) {
+        self.leaderboard_edit(handle, |state| state.shown = shown);
+    }
+
+    pub fn leaderboard_set_size(&self, handle: u32, size: i64) {
+        self.leaderboard_edit(handle, |state| state.size = size);
+    }
+
+    pub fn leaderboard_shown(&self, handle: u32) -> bool {
+        self.leaderboards
+            .borrow()
+            .get(&handle)
+            .is_some_and(|state| state.shown)
+    }
+
+    pub fn leaderboard_label(&self, handle: u32) -> String {
+        self.leaderboards
+            .borrow()
+            .get(&handle)
+            .map(|state| state.label.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn leaderboard_item_count(&self, handle: u32) -> i64 {
+        self.leaderboards
+            .borrow()
+            .get(&handle)
+            .map(|state| state.items.len() as i64)
+            .unwrap_or(0)
+    }
+
+    pub fn leaderboard_player_index(&self, handle: u32, player_id: i32) -> i64 {
+        self.leaderboards
+            .borrow()
+            .get(&handle)
+            .and_then(|state| {
+                state
+                    .items
+                    .iter()
+                    .position(|item| item.player_id == Some(player_id))
+            })
+            .map(|index| index as i64)
+            .unwrap_or(-1)
+    }
+
+    pub fn leaderboard_has_player(&self, handle: u32, player_id: i32) -> bool {
+        self.leaderboards
+            .borrow()
+            .get(&handle)
+            .is_some_and(|state| {
+                state
+                    .items
+                    .iter()
+                    .any(|item| item.player_id == Some(player_id))
+            })
+    }
+
+    pub fn leaderboard_snapshot(&self, handle: u32) -> Option<LeaderboardState> {
+        self.leaderboards.borrow().get(&handle).cloned()
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -1696,6 +1976,31 @@ fn field_f64(value: Option<FieldValue>) -> f64 {
         Some(FieldValue::Real(value)) => value,
         Some(FieldValue::Int(value)) => value as f64,
         _ => 0.0,
+    }
+}
+
+fn leaderboard_item_at(state: &mut LeaderboardState, index0: i64) -> Option<&mut LeaderboardItem> {
+    if index0 < 0 {
+        return None;
+    }
+    state.items.get_mut(index0 as usize)
+}
+
+fn lb_color_from(args: &[Value], start: usize) -> LbColor {
+    LbColor {
+        r: int_value(args.get(start)) as i32,
+        g: int_value(args.get(start + 1)) as i32,
+        b: int_value(args.get(start + 2)) as i32,
+        a: int_value(args.get(start + 3)) as i32,
+    }
+}
+
+fn player_id_arg(shared: &Shared, value: Option<&Value>) -> Option<i32> {
+    let handle = handle_id_value(value);
+    if handle == 0 {
+        None
+    } else {
+        shared.player_index(handle as u32)
     }
 }
 
@@ -3761,6 +4066,338 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                             .object_field(handle_id_value(args.first()) as u32, key),
                     );
                     Ok(Some(Value::Real((value as f32).to_bits())))
+                },
+            ),
+        );
+    }
+    let lb_is_displayed_shared = shared.clone();
+    table.register(
+        "native IsLeaderboardDisplayed takes leaderboard p0 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    lb_is_displayed_shared.leaderboard_shown(handle_id_value(args.first()) as u32),
+                )))
+            },
+        ),
+    );
+    let lb_add_shared = shared.clone();
+    table.register(
+        "native LeaderboardAddItem takes leaderboard p0, string p1, integer p2, player p3 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let player_id = player_id_arg(&lb_add_shared, args.get(3));
+                lb_add_shared.leaderboard_add(
+                    handle_id_value(args.first()) as u32,
+                    string_value(args.get(1)),
+                    int_value(args.get(2)),
+                    player_id,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_clear_shared = shared.clone();
+    table.register(
+        "native LeaderboardClear takes leaderboard p0 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_clear_shared.leaderboard_clear(handle_id_value(args.first()) as u32);
+                Ok(None)
+            },
+        ),
+    );
+    let lb_display_shared = shared.clone();
+    table.register(
+        "native LeaderboardDisplay takes leaderboard p0, boolean p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_display_shared.leaderboard_display(
+                    handle_id_value(args.first()) as u32,
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_item_count_shared = shared.clone();
+    table.register(
+        "native LeaderboardGetItemCount takes leaderboard p0 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(
+                    lb_item_count_shared
+                        .leaderboard_item_count(handle_id_value(args.first()) as u32)
+                        as i32,
+                )))
+            },
+        ),
+    );
+    let lb_label_text_shared = shared.clone();
+    table.register(
+        "native LeaderboardGetLabelText takes leaderboard p0 returns string",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::string(
+                    &lb_label_text_shared.leaderboard_label(handle_id_value(args.first()) as u32),
+                )))
+            },
+        ),
+    );
+    let lb_player_index_shared = shared.clone();
+    table.register(
+        "native LeaderboardGetPlayerIndex takes leaderboard p0, player p1 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = player_id_arg(&lb_player_index_shared, args.get(1)).unwrap_or(-1);
+                Ok(Some(Value::Integer(
+                    lb_player_index_shared
+                        .leaderboard_player_index(handle_id_value(args.first()) as u32, pid)
+                        as i32,
+                )))
+            },
+        ),
+    );
+    let lb_has_player_shared = shared.clone();
+    table.register(
+        "native LeaderboardHasPlayerItem takes leaderboard p0, player p1 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = player_id_arg(&lb_has_player_shared, args.get(1)).unwrap_or(-1);
+                Ok(Some(Value::Boolean(
+                    lb_has_player_shared
+                        .leaderboard_has_player(handle_id_value(args.first()) as u32, pid),
+                )))
+            },
+        ),
+    );
+    let lb_remove_item_shared = shared.clone();
+    table.register(
+        "native LeaderboardRemoveItem takes leaderboard p0, integer p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_remove_item_shared.leaderboard_remove(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_remove_player_shared = shared.clone();
+    table.register(
+        "native LeaderboardRemovePlayerItem takes leaderboard p0, player p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = player_id_arg(&lb_remove_player_shared, args.get(1)).unwrap_or(-1);
+                lb_remove_player_shared
+                    .leaderboard_remove_player(handle_id_value(args.first()) as u32, pid);
+                Ok(None)
+            },
+        ),
+    );
+    let lb_item_label_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetItemLabel takes leaderboard p0, integer p1, string p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_item_label_shared.leaderboard_set_item_label(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                    string_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_item_label_color_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetItemLabelColor takes leaderboard p0, integer p1, integer p2, integer p3, integer p4, integer p5 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_item_label_color_shared.leaderboard_set_item_label_color(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                    lb_color_from(args, 2),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_item_style_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetItemStyle takes leaderboard p0, integer p1, boolean p2, boolean p3, boolean p4 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_item_style_shared.leaderboard_set_item_style(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                    LbItemStyle {
+                        label: bool_value(args.get(2)),
+                        value: bool_value(args.get(3)),
+                        icon: bool_value(args.get(4)),
+                    },
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_item_value_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetItemValue takes leaderboard p0, integer p1, integer p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_item_value_shared.leaderboard_set_item_value(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                    int_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_item_value_color_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetItemValueColor takes leaderboard p0, integer p1, integer p2, integer p3, integer p4, integer p5 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_item_value_color_shared.leaderboard_set_item_value_color(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                    lb_color_from(args, 2),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_label_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetLabel takes leaderboard p0, string p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_label_shared.leaderboard_set_label(
+                    handle_id_value(args.first()) as u32,
+                    string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_label_color_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetLabelColor takes leaderboard p0, integer p1, integer p2, integer p3, integer p4 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_label_color_shared.leaderboard_set_label_color(
+                    handle_id_value(args.first()) as u32,
+                    lb_color_from(args, 1),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_size_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetSizeByItemCount takes leaderboard p0, integer p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_size_shared.leaderboard_set_size(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_style_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetStyle takes leaderboard p0, boolean p1, boolean p2, boolean p3, boolean p4 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_style_shared.leaderboard_set_style(
+                    handle_id_value(args.first()) as u32,
+                    LbLabelStyle {
+                        label: bool_value(args.get(1)),
+                        names: bool_value(args.get(2)),
+                        values: bool_value(args.get(3)),
+                        icons: bool_value(args.get(4)),
+                    },
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let lb_value_color_shared = shared.clone();
+    table.register(
+        "native LeaderboardSetValueColor takes leaderboard p0, integer p1, integer p2, integer p3, integer p4 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                lb_value_color_shared.leaderboard_set_value_color(
+                    handle_id_value(args.first()) as u32,
+                    lb_color_from(args, 1),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for (name, key) in [
+        ("LeaderboardSortItemsByLabel", 0u8),
+        ("LeaderboardSortItemsByPlayer", 1u8),
+        ("LeaderboardSortItemsByValue", 2u8),
+    ] {
+        let lb_sort_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes leaderboard p0, boolean p1 returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    lb_sort_shared.leaderboard_sort(
+                        handle_id_value(args.first()) as u32,
+                        key,
+                        bool_value(args.get(1)),
+                    );
+                    Ok(None)
                 },
             ),
         );

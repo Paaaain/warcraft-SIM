@@ -310,6 +310,22 @@ local function make_color_fields_state(ctx, handle_id, default_color)
     })
 end
 
+-- Leaderboard state is typed in the VM; the SIM state is a read-only snapshot
+-- view (tests read size/items/style/colors directly, all writes go through the
+-- rewritten common_ui wrappers and VM bridge closures).
+local function make_leaderboard_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    return setmetatable({}, {
+        __index = function(t, key)
+            local snapshot = vm:lb_snapshot(handle_id)
+            return snapshot[key]
+        end,
+        __newindex = function(t, key, value)
+            rawset(t, key, value)
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -789,6 +805,152 @@ function R.install(ctx, api)
         local lb = pst.leaderboard
         if lb and ctx.handle:is_valid(lb) then return lb end
         return nil
+    end
+
+    -------------------------------------------------------------------
+    -- Leaderboard VM 实现（覆盖上方旧 Lua 版）：全部状态在 Rust VM，
+    -- SIM 只保留只读快照视图供测试/调试字段读取。
+    -------------------------------------------------------------------
+    local function leaderboard_vm(lb, where)
+        H.state(ctx, lb, 'leaderboard', where)
+        return ctx.handle:id_of(lb), ctx.handle.vm
+    end
+
+    local function leaderboard_args_color(red, green, blue, alpha, where)
+        return H.integer(red, where), H.integer(green, where),
+            H.integer(blue, where), H.integer(alpha, where)
+    end
+
+    common.CreateLeaderboard = function()
+        local lb = ctx.handle:create('leaderboard', {})
+        local rec = ctx.handle:rec_of(lb)
+        rec.state = make_leaderboard_state(ctx, rec.id)
+        ctx.handle.vm:lb_op('init', rec.id)
+        return lb
+    end
+    common.DestroyLeaderboard = function(_, lb)
+        leaderboard_vm(lb, 'DestroyLeaderboard')
+        ctx.handle:destroy(lb, 'DestroyLeaderboard')
+    end
+    common.LeaderboardAddItem = function(_, lb, label, value, player)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardAddItem')
+        local player_proxy = H.opt_handle(ctx, player, 'player', 'LeaderboardAddItem')
+        local pid = -1
+        if player_proxy then
+            pid = player_state_of(ctx, player_proxy, 'LeaderboardAddItem').index
+        end
+        vm:lb_op('add', id, H.string(label, 'LeaderboardAddItem'),
+            H.integer(value, 'LeaderboardAddItem'), pid)
+    end
+    common.LeaderboardRemoveItem = function(_, lb, index)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardRemoveItem')
+        vm:lb_op('remove', id, H.integer(index, 'LeaderboardRemoveItem'))
+    end
+    common.LeaderboardRemovePlayerItem = function(_, lb, player)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardRemovePlayerItem')
+        local pid = player_state_of(ctx, player, 'LeaderboardRemovePlayerItem').index
+        vm:lb_op('remove_player', id, pid)
+    end
+    common.LeaderboardClear = function(_, lb)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardClear')
+        vm:lb_op('clear', id)
+    end
+    common.LeaderboardSortItemsByLabel = function(_, lb, ascending)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSortItemsByLabel')
+        vm:lb_op('sort', id, 0, H.boolean(ascending, 'LeaderboardSortItemsByLabel', true))
+    end
+    common.LeaderboardSortItemsByPlayer = function(_, lb, ascending)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSortItemsByPlayer')
+        vm:lb_op('sort', id, 1, H.boolean(ascending, 'LeaderboardSortItemsByPlayer', true))
+    end
+    common.LeaderboardSortItemsByValue = function(_, lb, ascending)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSortItemsByValue')
+        vm:lb_op('sort', id, 2, H.boolean(ascending, 'LeaderboardSortItemsByValue', true))
+    end
+    common.LeaderboardSetItemLabel = function(_, lb, index, val)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetItemLabel')
+        vm:lb_op('set_item_label', id, H.integer(index, 'LeaderboardSetItemLabel'),
+            H.string(val, 'LeaderboardSetItemLabel'))
+    end
+    common.LeaderboardSetItemLabelColor = function(_, lb, index, red, green, blue, alpha)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetItemLabelColor')
+        local r, g, b, a = leaderboard_args_color(red, green, blue, alpha,
+            'LeaderboardSetItemLabelColor')
+        vm:lb_op('set_item_label_color', id,
+            H.integer(index, 'LeaderboardSetItemLabelColor'), r, g, b, a)
+    end
+    common.LeaderboardSetItemStyle = function(_, lb, index, show_label, show_value, show_icon)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetItemStyle')
+        vm:lb_op('set_item_style', id, H.integer(index, 'LeaderboardSetItemStyle'),
+            H.boolean(show_label, 'LeaderboardSetItemStyle'),
+            H.boolean(show_value, 'LeaderboardSetItemStyle'),
+            H.boolean(show_icon, 'LeaderboardSetItemStyle'))
+    end
+    common.LeaderboardSetItemValue = function(_, lb, index, val)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetItemValue')
+        vm:lb_op('set_item_value', id, H.integer(index, 'LeaderboardSetItemValue'),
+            H.integer(val, 'LeaderboardSetItemValue'))
+    end
+    common.LeaderboardSetItemValueColor = function(_, lb, index, red, green, blue, alpha)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetItemValueColor')
+        local r, g, b, a = leaderboard_args_color(red, green, blue, alpha,
+            'LeaderboardSetItemValueColor')
+        vm:lb_op('set_item_value_color', id,
+            H.integer(index, 'LeaderboardSetItemValueColor'), r, g, b, a)
+    end
+    common.LeaderboardSetLabel = function(_, lb, label)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetLabel')
+        vm:lb_op('set_label', id, H.string(label, 'LeaderboardSetLabel'))
+    end
+    common.LeaderboardSetLabelColor = function(_, lb, red, green, blue, alpha)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetLabelColor')
+        local r, g, b, a = leaderboard_args_color(red, green, blue, alpha,
+            'LeaderboardSetLabelColor')
+        vm:lb_op('set_label_color', id, r, g, b, a)
+    end
+    common.LeaderboardSetStyle = function(_, lb, show_label, show_names, show_values, show_icons)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetStyle')
+        vm:lb_op('set_style', id,
+            H.boolean(show_label, 'LeaderboardSetStyle'),
+            H.boolean(show_names, 'LeaderboardSetStyle'),
+            H.boolean(show_values, 'LeaderboardSetStyle'),
+            H.boolean(show_icons, 'LeaderboardSetStyle'))
+    end
+    common.LeaderboardSetValueColor = function(_, lb, red, green, blue, alpha)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetValueColor')
+        local r, g, b, a = leaderboard_args_color(red, green, blue, alpha,
+            'LeaderboardSetValueColor')
+        vm:lb_op('set_value_color', id, r, g, b, a)
+    end
+    common.LeaderboardDisplay = function(_, lb, show)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardDisplay')
+        vm:lb_op('display', id, H.boolean(show, 'LeaderboardDisplay'))
+    end
+    common.IsLeaderboardDisplayed = function(_, lb)
+        local id, vm = leaderboard_vm(lb, 'IsLeaderboardDisplayed')
+        return vm:lb_op('is_displayed', id)
+    end
+    common.LeaderboardGetItemCount = function(_, lb)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardGetItemCount')
+        return vm:lb_op('item_count', id)
+    end
+    common.LeaderboardGetLabelText = function(_, lb)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardGetLabelText')
+        return vm:lb_op('get_label', id)
+    end
+    common.LeaderboardGetPlayerIndex = function(_, lb, player)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardGetPlayerIndex')
+        local pid = player_state_of(ctx, player, 'LeaderboardGetPlayerIndex').index
+        return vm:lb_op('player_index', id, pid)
+    end
+    common.LeaderboardHasPlayerItem = function(_, lb, player)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardHasPlayerItem')
+        local pid = player_state_of(ctx, player, 'LeaderboardHasPlayerItem').index
+        return vm:lb_op('has_player', id, pid)
+    end
+    common.LeaderboardSetSizeByItemCount = function(_, lb, count)
+        local id, vm = leaderboard_vm(lb, 'LeaderboardSetSizeByItemCount')
+        vm:lb_op('set_size', id, H.integer(count, 'LeaderboardSetSizeByItemCount'))
     end
 
     -------------------------------------------------------------------

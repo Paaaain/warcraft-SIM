@@ -1601,6 +1601,202 @@ unsafe extern "C" fn lua_obj_clear_prefix(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe fn push_lb_color(state: *mut c_void, color: bridge::LbColor) {
+    unsafe {
+        lua_createtable(state, 0, 4);
+        let table = lua_gettop(state);
+        set_table_integer(state, table, b"r\0", i64::from(color.r));
+        set_table_integer(state, table, b"g\0", i64::from(color.g));
+        set_table_integer(state, table, b"b\0", i64::from(color.b));
+        set_table_integer(state, table, b"a\0", i64::from(color.a));
+    }
+}
+
+unsafe extern "C" fn lua_lb_op(state: *mut c_void) -> c_int {
+    let op = match unsafe { read_string_argument(state, 2, "leaderboard operation") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(handle) = (unsafe { get_integer(state, 3) }) else {
+        return unsafe { push_error(state, "leaderboard handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let shared = &bridge.shared;
+    let handle = handle as u32;
+    let color_at = |start: c_int| bridge::LbColor {
+        r: unsafe { get_integer(state, start) }.unwrap_or(0) as i32,
+        g: unsafe { get_integer(state, start + 1) }.unwrap_or(0) as i32,
+        b: unsafe { get_integer(state, start + 2) }.unwrap_or(0) as i32,
+        a: unsafe { get_integer(state, start + 3) }.unwrap_or(0) as i32,
+    };
+    match op.as_str() {
+        "init" => shared.leaderboard_init(handle),
+        "add" => {
+            let label = unsafe { get_string(state, 4) }.unwrap_or_default();
+            let value = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            let player_id = unsafe { get_integer(state, 6) }
+                .map(|id| if id < 0 { None } else { Some(id as i32) })
+                .unwrap_or(None);
+            shared.leaderboard_add(handle, label, value, player_id);
+        }
+        "remove" => {
+            let index = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            shared.leaderboard_remove(handle, index);
+        }
+        "remove_player" => {
+            let pid = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            shared.leaderboard_remove_player(handle, pid as i32);
+        }
+        "clear" => shared.leaderboard_clear(handle),
+        "sort" => {
+            let key = unsafe { get_integer(state, 4) }.unwrap_or(0) as u8;
+            let ascending = unsafe { lua_toboolean(state, 5) } != 0;
+            shared.leaderboard_sort(handle, key, ascending);
+        }
+        "set_item_label" => {
+            let index = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            let label = unsafe { get_string(state, 5) }.unwrap_or_default();
+            shared.leaderboard_set_item_label(handle, index, label);
+        }
+        "set_item_label_color" => {
+            let index = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            shared.leaderboard_set_item_label_color(handle, index, color_at(5));
+        }
+        "set_item_value" => {
+            let index = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            let value = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            shared.leaderboard_set_item_value(handle, index, value);
+        }
+        "set_item_value_color" => {
+            let index = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            shared.leaderboard_set_item_value_color(handle, index, color_at(5));
+        }
+        "set_item_style" => {
+            let index = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            let style = bridge::LbItemStyle {
+                label: unsafe { lua_toboolean(state, 5) } != 0,
+                value: unsafe { lua_toboolean(state, 6) } != 0,
+                icon: unsafe { lua_toboolean(state, 7) } != 0,
+            };
+            shared.leaderboard_set_item_style(handle, index, style);
+        }
+        "set_label" => {
+            let label = unsafe { get_string(state, 4) }.unwrap_or_default();
+            shared.leaderboard_set_label(handle, label);
+        }
+        "set_label_color" => shared.leaderboard_set_label_color(handle, color_at(4)),
+        "set_value_color" => shared.leaderboard_set_value_color(handle, color_at(4)),
+        "set_style" => {
+            let style = bridge::LbLabelStyle {
+                label: unsafe { lua_toboolean(state, 4) } != 0,
+                names: unsafe { lua_toboolean(state, 5) } != 0,
+                values: unsafe { lua_toboolean(state, 6) } != 0,
+                icons: unsafe { lua_toboolean(state, 7) } != 0,
+            };
+            shared.leaderboard_set_style(handle, style);
+        }
+        "display" => {
+            let shown = unsafe { lua_toboolean(state, 4) } != 0;
+            shared.leaderboard_display(handle, shown);
+        }
+        "set_size" => {
+            let size = unsafe { get_integer(state, 4) }.unwrap_or(0);
+            shared.leaderboard_set_size(handle, size);
+        }
+        "is_displayed" => {
+            unsafe { lua_pushboolean(state, i32::from(shared.leaderboard_shown(handle))) };
+            return 1;
+        }
+        "item_count" => {
+            unsafe { lua_pushinteger(state, shared.leaderboard_item_count(handle)) };
+            return 1;
+        }
+        "get_label" => {
+            unsafe { push_str(state, &shared.leaderboard_label(handle)) };
+            return 1;
+        }
+        "player_index" => {
+            let pid = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            unsafe { lua_pushinteger(state, shared.leaderboard_player_index(handle, pid as i32)) };
+            return 1;
+        }
+        "has_player" => {
+            let pid = unsafe { get_integer(state, 4) }.unwrap_or(-1);
+            unsafe {
+                lua_pushboolean(
+                    state,
+                    i32::from(shared.leaderboard_has_player(handle, pid as i32)),
+                )
+            };
+            return 1;
+        }
+        _ => return unsafe { push_error(state, &format!("unknown leaderboard op: {op}")) },
+    }
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_lb_snapshot(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "leaderboard handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let handle = handle as u32;
+    if bridge.shared.leaderboard_snapshot(handle).is_none() {
+        bridge.shared.leaderboard_init(handle);
+    }
+    let Some(snapshot) = bridge.shared.leaderboard_snapshot(handle) else {
+        unsafe { lua_pushnil(state) };
+        return 1;
+    };
+    unsafe {
+        lua_createtable(state, 0, 7);
+        let table = lua_gettop(state);
+        set_table_string(state, table, b"label\0", &snapshot.label);
+        set_table_bool(state, table, b"shown\0", snapshot.shown);
+        set_table_integer(state, table, b"size\0", snapshot.size);
+        push_lb_color(state, snapshot.label_color);
+        lua_setfield(state, table, b"label_color\0".as_ptr().cast::<c_char>());
+        push_lb_color(state, snapshot.value_color);
+        lua_setfield(state, table, b"value_color\0".as_ptr().cast::<c_char>());
+        lua_createtable(state, 0, 4);
+        let style = lua_gettop(state);
+        set_table_bool(state, style, b"label\0", snapshot.style.label);
+        set_table_bool(state, style, b"names\0", snapshot.style.names);
+        set_table_bool(state, style, b"values\0", snapshot.style.values);
+        set_table_bool(state, style, b"icons\0", snapshot.style.icons);
+        lua_setfield(state, table, b"style\0".as_ptr().cast::<c_char>());
+        lua_createtable(state, snapshot.items.len() as c_int, 0);
+        let items = lua_gettop(state);
+        for (index, item) in snapshot.items.iter().enumerate() {
+            lua_createtable(state, 0, 8);
+            let entry = lua_gettop(state);
+            set_table_string(state, entry, b"label\0", &item.label);
+            set_table_integer(state, entry, b"value\0", item.value);
+            if let Some(player_id) = item.player_id {
+                set_table_integer(state, entry, b"player_id\0", i64::from(player_id));
+            }
+            push_lb_color(state, item.label_color);
+            lua_setfield(state, entry, b"label_color\0".as_ptr().cast::<c_char>());
+            push_lb_color(state, item.value_color);
+            lua_setfield(state, entry, b"value_color\0".as_ptr().cast::<c_char>());
+            lua_createtable(state, 0, 3);
+            let item_style = lua_gettop(state);
+            set_table_bool(state, item_style, b"label\0", item.style.label);
+            set_table_bool(state, item_style, b"value\0", item.style.value);
+            set_table_bool(state, item_style, b"icon\0", item.style.icon);
+            lua_setfield(state, entry, b"style\0".as_ptr().cast::<c_char>());
+            lua_rawseti(state, items, (index + 1) as i64);
+        }
+        lua_setfield(state, table, b"items\0".as_ptr().cast::<c_char>());
+    }
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -2136,6 +2332,8 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "obj_set_field", lua_obj_set_field);
         set_module_function(state, module, "obj_get_field", lua_obj_get_field);
         set_module_function(state, module, "obj_clear_prefix", lua_obj_clear_prefix);
+        set_module_function(state, module, "lb_op", lua_lb_op);
+        set_module_function(state, module, "lb_snapshot", lua_lb_snapshot);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);
