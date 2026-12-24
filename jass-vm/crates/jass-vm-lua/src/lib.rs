@@ -759,6 +759,24 @@ unsafe extern "C" fn lua_set_game_state_hook(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_set_player_state_hook(state: *mut c_void) -> c_int {
+    if unsafe { lua_type(state, 2) } != LUA_TTABLE {
+        return unsafe { push_error(state, "player-state hook box must be a table") };
+    }
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let old = bridge.shared.player_state_hook_ref.replace(-1);
+    if old >= 0 {
+        unsafe { luaL_unref(state, LUA_REGISTRYINDEX, old) };
+    }
+    unsafe { lua_pushvalue(state, 2) };
+    let reference = unsafe { luaL_ref(state, LUA_REGISTRYINDEX) };
+    bridge.shared.player_state_hook_ref.set(reference);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_game_state_get_int(state: *mut c_void) -> c_int {
     let Some(game_state) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "game state must be an integer") };
@@ -2457,6 +2475,12 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
             module,
             "set_game_state_hook",
             lua_set_game_state_hook,
+        );
+        set_module_function(
+            state,
+            module,
+            "set_player_state_hook",
+            lua_set_player_state_hook,
         );
         set_module_function(state, module, "game_state_get_int", lua_game_state_get_int);
         set_module_function(state, module, "game_state_set_int", lua_game_state_set_int);

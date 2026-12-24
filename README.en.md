@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 474 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 475 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. Forty-four
   non-stateful stubs were also moved into the bridge (nine core save/placement/constant
   stubs, 21 no-op/query stubs, 11 visibility/structure constant queries, and 2
@@ -213,8 +213,8 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
 - **Stateful common migration: player_state / tech / abilities maps**: player_state,
   tech_researched, tech_count, tech_max and abilities became live map proxies backed by
   0xFFFF000B; 8 natives (GetPlayerState, six tech functions, SetPlayerAbilityAvailable)
-  run in the bridge; SetPlayerState stays on the Lua wrapper to keep player-state event
-  checks intact.
+  run in the bridge; SetPlayerState moved into the bridge in the next slice with a
+  player-state event hook to keep event checks intact.
 - **Stateful common migration: player relation / observer / race pref queries**:
   IsPlayerAlly/IsPlayerEnemy compute from VM alliance/team; IsPlayerObserver reads VM
   player_state OBSERVER enums; IsPlayerRacePrefSet reads the VM race mask and the
@@ -233,6 +233,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   handle id in player VM (Get stays in Lua for handle validity checks);
   MultiboardSuppressDisplay writes the existing multiboard suppressed field; plus the
   UnitShareVision non-stateful no-op.
+- **Stateful common migration: SetPlayerState event hook**: SetPlayerState runs in the
+  bridge (reads old value, writes VM player_state map, invokes Lua player_state_hook
+  through the registry); JASS direct calls and the Lua wrapper share the VM map, keeping
+  TriggerRegisterPlayerStateEvent comparison/trigger semantics.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,

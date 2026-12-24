@@ -102,6 +102,13 @@ function Ctx.new(opts)
     -- This avoids keeping the whole VM/runtime alive through the Lua registry.
     self.handle.vm:set_game_state_hook(setmetatable(
         { self.game_state_hook }, { __mode = 'v' }))
+    self.player_state_hook = function(pid, state, old_value, new_value)
+        self:check_player_state_event(self:player(pid), state, old_value, new_value)
+    end
+    if self.handle.vm.set_player_state_hook then
+        self.handle.vm:set_player_state_hook(setmetatable(
+            { self.player_state_hook }, { __mode = 'v' }))
+    end
     self.handle.vm:game_set_day_length(self.cfg.day_length or 480.0)
     self.rng = make_vm_rng(self.handle.vm)
     self.rng:seed(opts.seed)

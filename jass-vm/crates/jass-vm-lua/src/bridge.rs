@@ -404,6 +404,7 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetPlayerAlliance",
     "GetPlayerScore",
     "GetPlayerState",
+    "SetPlayerState",
     "GetPlayerTechCount",
     "GetPlayerTechMaxAllowed",
     "GetPlayerTechResearched",
@@ -613,6 +614,7 @@ pub struct Shared {
     pub game_time: Cell<f64>,
     pub day_length: Cell<f64>,
     pub game_state_hook_ref: Cell<i32>,
+    pub player_state_hook_ref: Cell<i32>,
     pub int_game_states: RefCell<HashMap<i32, i64>>,
     pub float_game_states: RefCell<HashMap<i32, f64>>,
     /// Per-runtime game-cache entries: cache handle -> `mission\0key` -> entry.
@@ -663,6 +665,7 @@ impl Shared {
             game_time: Cell::new(0.0),
             day_length: Cell::new(480.0),
             game_state_hook_ref: Cell::new(-1),
+            player_state_hook_ref: Cell::new(-1),
             int_game_states: RefCell::new(HashMap::new()),
             float_game_states: RefCell::new(HashMap::new()),
             caches: RefCell::new(HashMap::new()),
@@ -2536,6 +2539,41 @@ fn notify_game_state(shared: &Shared, state: i32, old_value: f64, new_value: f64
                 .warnings
                 .borrow_mut()
                 .push(format!("game-state hook failed: {message}"));
+        }
+        lua_settop(state_ptr, base);
+    }
+}
+
+/// Notify the SIM event layer when a JASS SetPlayerState changes a player value.
+fn notify_player_state(shared: &Shared, pid: i32, state: i32, old_value: i64, new_value: i64) {
+    let callback = shared.player_state_hook_ref.get();
+    if callback < 0 {
+        return;
+    }
+    let state_ptr = shared.lua;
+    let base = unsafe { lua_gettop(state_ptr) };
+    if unsafe { lua_checkstack(state_ptr, 8) } == 0 {
+        return;
+    }
+    unsafe {
+        lua_rawgeti(state_ptr, LUA_REGISTRYINDEX, i64::from(callback));
+        lua_rawgeti(state_ptr, -1, 1);
+        if lua_type(state_ptr, -1) != LUA_TFUNCTION {
+            lua_settop(state_ptr, base);
+            return;
+        }
+        lua_pushinteger(state_ptr, i64::from(pid));
+        lua_pushinteger(state_ptr, i64::from(state));
+        lua_pushinteger(state_ptr, old_value);
+        lua_pushinteger(state_ptr, new_value);
+        let status = lua_pcallk(state_ptr, 4, 0, 0, 0, std::ptr::null_mut());
+        if status != 0 {
+            let message =
+                get_string(state_ptr, -1).unwrap_or_else(|| "player-state hook error".to_string());
+            shared
+                .warnings
+                .borrow_mut()
+                .push(format!("player-state hook failed: {message}"));
         }
         lua_settop(state_ptr, base);
     }
@@ -8596,6 +8634,35 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 Ok(Some(Value::Integer(
                     player_int(&player_state_get_shared, pid, &field, 0) as i32,
                 )))
+            },
+        ),
+    );
+    let player_state_set_shared = shared.clone();
+    table.register(
+        "native SetPlayerState takes player p0, playerstate p1, integer p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_state_set_shared, args.first()).unwrap_or(-1));
+                let state = int_value(args.get(1));
+                let field = format!("state:{state}");
+                let old_value = player_int_opt(&player_state_set_shared, pid, &field).unwrap_or(0);
+                let new_value = int_value(args.get(2));
+                player_state_set_shared.set_object_int(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, &field),
+                    new_value,
+                );
+                notify_player_state(
+                    &player_state_set_shared,
+                    pid as i32,
+                    state as i32,
+                    old_value,
+                    new_value,
+                );
+                Ok(None)
             },
         ),
     );

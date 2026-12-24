@@ -46,7 +46,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 474 个外仍暂由 VM native API
+  调用不再经过 Lua hook；状态型 common 除已迁移的 475 个外仍暂由 VM native API
   绑定 SIM；另有 44 个非状态桩（9 个 core 存档/放置/常量桩 + 21 个空操作/查询桩 +
   11 个可见性/结构常量查询桩 + 2 个 Player/GetLocalPlayer handle 解析查询 +
   1 个 UnitShareVision 空操作）
@@ -184,7 +184,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 - **状态型 common 迁移：player_state / tech / abilities 映射**：`player_state`、
   `tech_researched`、`tech_count`、`tech_max`、`abilities` 改为 live map 代理并迁入
   `0xFFFF000B`；GetPlayerState、6 个科技函数与 SetPlayerAbilityAvailable 共 8 个由
-  bridge 执行；SetPlayerState 保留 Lua 包装以维持玩家状态事件检查。
+  bridge 执行；SetPlayerState 后在下一轮切片也迁入 bridge，并用玩家状态事件钩子维持事件检查。
 - **状态型 common 迁移：player 关系 / observer / race pref 查询**：IsPlayerAlly /
   IsPlayerEnemy 由 VM alliance/team 计算；IsPlayerObserver 读取 VM player_state
   OBSERVER 枚举；IsPlayerRacePrefSet 读取 VM race 位掩码与 race_selectable 字段；
@@ -201,6 +201,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   SetPlayerRaceSelectable 写 VM race_selectable；PlayerSetLeaderboard 以 handle id 存入
   player VM（Get 仍留 Lua 做有效性校验）；MultiboardSuppressDisplay 写既有多面板
   suppressed 字段；另迁移 UnitShareVision 非状态空操作。
+- **状态型 common 迁移：SetPlayerState 事件钩子**：SetPlayerState 迁入 bridge（读旧值、
+  写 VM player_state map、经 registry 回调 Lua player_state_hook），JASS 直接调用与 Lua
+  包装共享 VM map，TriggerRegisterPlayerStateEvent 的比较/触发语义保持。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`
