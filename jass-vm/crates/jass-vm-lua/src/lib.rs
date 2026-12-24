@@ -17,7 +17,7 @@ use std::ffi::{CString, c_char, c_int, c_void};
 use std::mem::size_of;
 use std::ptr;
 
-use bridge::Bridge;
+use bridge::{Bridge, CacheValue};
 use ffi::*;
 
 const LUA_UPVALUE1: c_int = LUA_REGISTRYINDEX - 1;
@@ -574,6 +574,142 @@ unsafe extern "C" fn lua_game_set_paused(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "cache handle must be an integer") };
+    };
+    let key = match unsafe { read_string_argument(state, 3, "cache key") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let kind = match unsafe { read_string_argument(state, 4, "cache kind") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let value = match kind.as_str() {
+        "integer" => match unsafe { get_integer(state, 5) } {
+            Some(value) => CacheValue::Int(value),
+            None => return unsafe { push_error(state, "cache integer value required") },
+        },
+        "real" => match unsafe { get_number(state, 5) } {
+            Some(value) => CacheValue::Real(value),
+            None => return unsafe { push_error(state, "cache real value required") },
+        },
+        "boolean" => CacheValue::Bool(unsafe { lua_toboolean(state, 5) } != 0),
+        "string" => CacheValue::Str(unsafe { get_string(state, 5) }.unwrap_or_default()),
+        "unit" => CacheValue::Handle(unsafe { get_integer(state, 5) }.unwrap_or(0) as u32),
+        _ => return unsafe { push_error(state, "unknown cache value kind") },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.cache_store(handle as u32, key, &kind, value);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_cache_get(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "cache handle must be an integer") };
+    };
+    let key = match unsafe { read_string_argument(state, 3, "cache key") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let kind = match unsafe { read_string_argument(state, 4, "cache kind") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.shared.cache_get(handle as u32, &key, &kind) {
+        Some(CacheValue::Int(value)) => unsafe { lua_pushinteger(state, value) },
+        Some(CacheValue::Real(value)) => unsafe { lua_pushnumber(state, value) },
+        Some(CacheValue::Bool(value)) => unsafe { lua_pushboolean(state, i32::from(value)) },
+        Some(CacheValue::Str(value)) => unsafe { push_str(state, &value) },
+        Some(CacheValue::Handle(id)) => unsafe { lua_pushinteger(state, i64::from(id)) },
+        None => unsafe { lua_pushnil(state) },
+    }
+    1
+}
+
+unsafe extern "C" fn lua_cache_has(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "cache handle must be an integer") };
+    };
+    let key = match unsafe { read_string_argument(state, 3, "cache key") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let kind = match unsafe { read_string_argument(state, 4, "cache kind") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.cache_has(handle as u32, &key, &kind)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_cache_remove(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "cache handle must be an integer") };
+    };
+    let key = match unsafe { read_string_argument(state, 3, "cache key") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let kind = match unsafe { read_string_argument(state, 4, "cache kind") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.cache_remove(handle as u32, &key, &kind)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_cache_flush(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "cache handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.cache_flush(handle as u32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_cache_flush_prefix(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "cache handle must be an integer") };
+    };
+    let prefix = match unsafe { read_string_argument(state, 3, "cache key prefix") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.cache_flush_prefix(handle as u32, &prefix);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_register_native(state: *mut c_void) -> c_int {
     let name = match unsafe { read_string_argument(state, 2, "native name") } {
         Ok(value) => value,
@@ -697,6 +833,12 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         );
         set_module_function(state, module, "game_get_paused", lua_game_get_paused);
         set_module_function(state, module, "game_set_paused", lua_game_set_paused);
+        set_module_function(state, module, "cache_set", lua_cache_set);
+        set_module_function(state, module, "cache_get", lua_cache_get);
+        set_module_function(state, module, "cache_has", lua_cache_has);
+        set_module_function(state, module, "cache_remove", lua_cache_remove);
+        set_module_function(state, module, "cache_flush", lua_cache_flush);
+        set_module_function(state, module, "cache_flush_prefix", lua_cache_flush_prefix);
         set_module_function(state, module, "handle_alloc", lua_handle_alloc);
         set_module_function(state, module, "handle_release", lua_handle_release);
         set_module_function(state, module, "handle_count", lua_handle_count);

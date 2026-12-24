@@ -34,6 +34,21 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "PauseGame",
 ];
 
+#[derive(Clone, Debug)]
+pub enum CacheValue {
+    Int(i64),
+    Real(f64),
+    Bool(bool),
+    Str(String),
+    Handle(u32),
+}
+
+#[derive(Clone, Debug)]
+pub struct CacheEntry {
+    pub kind: String,
+    pub value: CacheValue,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -46,6 +61,8 @@ pub struct Shared {
     pub game_speed: Cell<i32>,
     pub game_difficulty: Cell<i32>,
     pub game_paused: Cell<bool>,
+    /// Per-runtime game-cache entries: cache handle -> `mission\0key` -> entry.
+    pub caches: RefCell<HashMap<u32, HashMap<String, CacheEntry>>>,
 }
 
 impl Shared {
@@ -59,6 +76,7 @@ impl Shared {
             game_speed: Cell::new(2),
             game_difficulty: Cell::new(2),
             game_paused: Cell::new(false),
+            caches: RefCell::new(HashMap::new()),
         })
     }
 
@@ -104,6 +122,52 @@ impl Shared {
 
     pub fn set_game_paused(&self, paused: bool) {
         self.game_paused.set(paused);
+    }
+
+    pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
+        self.caches.borrow_mut().entry(handle).or_default().insert(
+            key,
+            CacheEntry {
+                kind: kind.to_owned(),
+                value,
+            },
+        );
+    }
+
+    pub fn cache_get(&self, handle: u32, key: &str, kind: &str) -> Option<CacheValue> {
+        let caches = self.caches.borrow();
+        let entry = caches.get(&handle)?.get(key)?;
+        (entry.kind == kind).then(|| entry.value.clone())
+    }
+
+    pub fn cache_has(&self, handle: u32, key: &str, kind: &str) -> bool {
+        self.caches
+            .borrow()
+            .get(&handle)
+            .and_then(|entries| entries.get(key))
+            .is_some_and(|entry| entry.kind == kind)
+    }
+
+    pub fn cache_remove(&self, handle: u32, key: &str, kind: &str) -> bool {
+        let mut caches = self.caches.borrow_mut();
+        let Some(entries) = caches.get_mut(&handle) else {
+            return false;
+        };
+        let matches = entries.get(key).is_some_and(|entry| entry.kind == kind);
+        if matches {
+            entries.remove(key);
+        }
+        matches
+    }
+
+    pub fn cache_flush(&self, handle: u32) {
+        self.caches.borrow_mut().remove(&handle);
+    }
+
+    pub fn cache_flush_prefix(&self, handle: u32, prefix: &str) {
+        if let Some(entries) = self.caches.borrow_mut().get_mut(&handle) {
+            entries.retain(|key, _| !key.starts_with(prefix));
+        }
     }
 }
 
@@ -681,6 +745,14 @@ fn int_value(value: Option<&Value>) -> i64 {
     }
 }
 
+fn string_value(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(Some(text))) => text.to_string(),
+        Some(Value::String(None)) => String::new(),
+        _ => String::new(),
+    }
+}
+
 fn handle_id_value(value: Option<&Value>) -> i64 {
     match value {
         Some(Value::Handle(Some(id))) => i64::from(*id),
@@ -699,6 +771,117 @@ fn real_value(value: Option<&Value>) -> f32 {
         Some(Value::Integer(value)) => *value as f32,
         _ => 0.0,
     }
+}
+
+/// `(operation, kind)` for game-cache natives that the VM serves directly.
+fn cache_operation(name: &str) -> Option<(&'static str, &'static str)> {
+    if name == "FlushGameCache" {
+        return Some(("flush_cache", ""));
+    }
+    if name == "FlushStoredMission" {
+        return Some(("flush_mission", ""));
+    }
+    let kind = if name.ends_with("Integer") {
+        "integer"
+    } else if name.ends_with("Real") {
+        "real"
+    } else if name.ends_with("Boolean") {
+        "boolean"
+    } else if name.ends_with("String") {
+        "string"
+    } else if name.ends_with("Unit") {
+        "unit"
+    } else {
+        return None;
+    };
+    let operation = if name.starts_with("Store") {
+        "store"
+    } else if name.starts_with("GetStored") {
+        "get"
+    } else if name.starts_with("HaveStored") {
+        "have"
+    } else if name.starts_with("FlushStored") {
+        "flush"
+    } else if name.starts_with("SyncStored") {
+        "sync"
+    } else {
+        return None;
+    };
+    Some((operation, kind))
+}
+
+fn cache_invoke(shared: &Shared, name: &str, args: &[Value]) -> Option<Value> {
+    let (operation, kind) = cache_operation(name)?;
+    let cache = handle_id_value(args.first()) as u32;
+    if operation == "flush_cache" {
+        shared.cache_flush(cache);
+        return None;
+    }
+    let mission = string_value(args.get(1));
+    if operation == "flush_mission" {
+        shared.cache_flush_prefix(cache, &format!("{mission}\0"));
+        return None;
+    }
+    let key = format!("{mission}\0{}", string_value(args.get(2)));
+    match operation {
+        "store" => {
+            let value = match kind {
+                "integer" => CacheValue::Int(int_value(args.get(3))),
+                "real" => CacheValue::Real(f64::from(real_value(args.get(3)))),
+                "boolean" => CacheValue::Bool(bool_value(args.get(3))),
+                "string" => CacheValue::Str(string_value(args.get(3))),
+                "unit" => CacheValue::Handle(handle_id_value(args.get(3)) as u32),
+                _ => return None,
+            };
+            shared.cache_store(cache, key, kind, value);
+            if kind == "string" || kind == "unit" {
+                Some(Value::Boolean(true))
+            } else {
+                None
+            }
+        }
+        "get" => match shared.cache_get(cache, &key, kind) {
+            Some(CacheValue::Int(value)) => Some(Value::Integer(value as i32)),
+            Some(CacheValue::Real(value)) => Some(Value::Real((value as f32).to_bits())),
+            Some(CacheValue::Bool(value)) => Some(Value::Boolean(value)),
+            Some(CacheValue::Str(value)) => Some(Value::string(&value)),
+            Some(CacheValue::Handle(id)) if id != 0 => Some(Value::Handle(Some(id))),
+            _ => match kind {
+                "integer" => Some(Value::Integer(0)),
+                "real" => Some(Value::Real(0)),
+                "boolean" => Some(Value::Boolean(false)),
+                "string" => Some(Value::string("")),
+                _ => Some(Value::Handle(None)),
+            },
+        },
+        "have" => Some(Value::Boolean(shared.cache_has(cache, &key, kind))),
+        "flush" => {
+            shared.cache_remove(cache, &key, kind);
+            None
+        }
+        "sync" => None,
+        _ => None,
+    }
+}
+
+fn register_bridge_cache_native(
+    table: &mut ow3_jass::vm::Natives,
+    shared: &Rc<Shared>,
+    declaration: &str,
+    name: &str,
+) {
+    let shared = shared.clone();
+    let name = name.to_owned();
+    table.register(
+        declaration,
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(cache_invoke(&shared, &name, args))
+            },
+        ),
+    );
 }
 
 /// Stateful common.j natives implemented by the VM DLL before the Lua hook.
@@ -978,6 +1161,11 @@ impl Bridge {
         let hook_enabled = shared.hook_ref.get() >= 0;
         let engine = Engine::load_with_natives(&sources, false, |_host, table| {
             register_bridge_stateful_natives(table, &shared);
+            for spec in &native_specs {
+                if cache_operation(&spec.name).is_some() {
+                    register_bridge_cache_native(table, &shared, &spec.declaration, &spec.name);
+                }
+            }
             if !hook_enabled {
                 return;
             }
@@ -986,6 +1174,9 @@ impl Bridge {
                     continue;
                 }
                 if BRIDGE_STATEFUL_NATIVES.contains(&spec.name.as_str()) {
+                    continue;
+                }
+                if cache_operation(&spec.name).is_some() {
                     continue;
                 }
                 if RESERVED_NATIVES.contains(&spec.name.as_str()) {

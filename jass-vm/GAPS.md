@@ -25,6 +25,11 @@
   新增 `vm:game_get_speed` / `game_set_speed` / `game_get_difficulty` /
   `game_set_difficulty` / `game_get_paused` / `game_set_paused`。SIM `ctx.game`
   的 `speed` / `difficulty` / `paused` 改为元表代理，直接读写也会落到 VM。
+- **状态型 common 第三切片（gamecache）已迁移**：24 个 Store/GetStored/HaveStored/
+  FlushStored 动态原生 + `FlushGameCache` / `FlushStoredMission` 共 26 个由 VM
+  bridge 的 cache 状态执行；`SyncStored*` 仍为无副作用空操作。DLL 新增
+  `vm:cache_set/get/has/remove/flush/flush_prefix`；SIM 的 gamecache Lua 包装改为
+  VM 适配，`RestoreUnit` 从 VM cache 读取单位 id 再还原句柄。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -50,7 +55,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：1079 个 common.j native 仍由 Lua 实现
+## 缺口 2：1053 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -59,7 +64,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | --- | ---: |
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
 | `common_ui.lua`（UI/sound/effect/lightning/multiboard/dialog…） | 208 |
-| `common_data.lua`（hashtable/game cache/pool/stock…） | 140 |
+| `common_data.lua`（hashtable/pool/stock…；gamecache 26 个已迁移） | 114 |
 | `common_game.lua`（camera/game/selection/settings…） | 127 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
@@ -68,7 +73,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_core.lua`（time/save/game type…；RNG 3 + 游戏状态 5 个已迁移） | 17 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **1079** |
+| **合计** | **1053** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -77,7 +82,7 @@ VM 内，则需要按子系统迁移状态模型。
 
 已迁移：`common_core` 的 RNG 3 个（`SetRandomSeed`、`GetRandomInt`、`GetRandomReal`）
 与游戏状态 5 个（`GetGameSpeed`、`SetGameSpeed`、`GetGameDifficulty`、
-`SetGameDifficulty`、`PauseGame`）。
+`SetGameDifficulty`、`PauseGame`）；`common_data` 的 gamecache 26 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

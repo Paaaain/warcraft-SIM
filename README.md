@@ -46,7 +46,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 RNG 与游戏状态 8 个外仍暂由 VM native API
+  调用不再经过 Lua hook；状态型 common 除已迁移的 34 个外仍暂由 VM native API
   绑定 SIM。当前改动仅在 `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
   的状态已移入 VM bridge（xorshift64*，与 SIM `U.rng` 序列一致）；`ctx.rng` 改为 VM
@@ -55,6 +55,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   `GetGameDifficulty` / `SetGameDifficulty` / `PauseGame` 已移入 VM bridge；
   `ctx.game.speed` / `difficulty` / `paused` 改为 VM 元表代理（直接读写同样生效），
   AI 难度映射、JAPI `NetSetGameSpeed`、Blizzard.j 电影模式等继续共用状态。
+- **状态型 common 迁移：gamecache 切片**：`FlushGameCache` / `FlushStoredMission` 与
+  24 个 `Store*/GetStored*/HaveStored*/FlushStored*/SyncStored*` 由 VM cache 状态执行；
+  gamecache Lua 包装与 JASS 原生共享 VM 条目，`RestoreUnit` 从 VM cache 读取。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

@@ -184,9 +184,12 @@ function R.install(ctx, api)
     common.InitGameCache = function(_, name)
         return ctx.handle:create('gamecache', new_cache(H.string(name, 'InitGameCache')))
     end
+    local function cache_id_of(cache, where)
+        local _, proxy = H.state(ctx, cache, 'gamecache', where)
+        return ctx.handle:id_of(proxy)
+    end
     common.FlushGameCache = function(_, cache)
-        local st = H.state(ctx, cache, 'gamecache', 'FlushGameCache')
-        st.entries = {}
+        ctx.handle.vm:cache_flush(cache_id_of(cache, 'FlushGameCache'))
     end
     local GC_KIND = { Integer = 'integer', Boolean = 'boolean', Real = 'real', String = 'string', Unit = 'unit' }
     for name in pairs(db) do
@@ -194,9 +197,14 @@ function R.install(ctx, api)
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key, value)
-                local st = H.state(ctx, cache, 'gamecache', name)
+                local id = cache_id_of(cache, name)
                 local k = H.string(category, name) .. '\0' .. H.string(key, name)
-                st.entries[k] = { kind = kind, value = coerce_value(ctx, kind, value, name) }
+                local converted = coerce_value(ctx, kind, value, name)
+                if kind == 'unit' then
+                    converted = converted and ctx.handle:id_of(converted) or 0
+                end
+                ctx.handle.vm:cache_set(id, k, kind, converted)
+                if kind == 'string' or kind == 'unit' then return true end
             end
         end
     end
@@ -205,10 +213,15 @@ function R.install(ctx, api)
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key)
-                local st = H.state(ctx, cache, 'gamecache', name)
+                local id = cache_id_of(cache, name)
                 local k = H.string(category, name) .. '\0' .. H.string(key, name)
-                local entry = st.entries[k]
-                if entry and entry.kind == kind then return entry.value end
+                local value = ctx.handle.vm:cache_get(id, k, kind)
+                if kind == 'unit' then
+                    if value == nil or value == 0 then return nil end
+                    local rec = ctx.handle:rec_of(value)
+                    return rec and ctx.handle:wrap(rec) or nil
+                end
+                if value ~= nil then return value end
                 return default_for_kind(kind)
             end
         end
@@ -218,10 +231,9 @@ function R.install(ctx, api)
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key)
-                local st = H.state(ctx, cache, 'gamecache', name)
+                local id = cache_id_of(cache, name)
                 local k = H.string(category, name) .. '\0' .. H.string(key, name)
-                local entry = st.entries[k]
-                return entry ~= nil and entry.kind == kind
+                return ctx.handle.vm:cache_has(id, k, kind)
             end
         end
     end
@@ -230,10 +242,9 @@ function R.install(ctx, api)
         local kind = suffix and GC_KIND[suffix]
         if kind then
             common[name] = function(_, cache, category, key)
-                local st = H.state(ctx, cache, 'gamecache', name)
+                local id = cache_id_of(cache, name)
                 local k = H.string(category, name) .. '\0' .. H.string(key, name)
-                local entry = st.entries[k]
-                if entry and entry.kind == kind then st.entries[k] = nil end
+                ctx.handle.vm:cache_remove(id, k, kind)
             end
         end
     end

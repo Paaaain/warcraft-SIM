@@ -46,15 +46,10 @@ function R.install(ctx, api)
     -- 游戏缓存：按任务（missionKey）整组清理
     -------------------------------------------------------------------
     common.FlushStoredMission = function(_, cache, mission_key)
-        local st = H.state(ctx, cache, 'gamecache', 'FlushStoredMission')
+        local _, proxy = H.state(ctx, cache, 'gamecache', 'FlushStoredMission')
+        local id = ctx.handle:id_of(proxy)
         local mission = H.string(mission_key, 'FlushStoredMission')
-        local prefix = mission .. '\0'
-        local n = #prefix
-        for key in pairs(st.entries or {}) do
-            if key:sub(1, n) == prefix then
-                st.entries[key] = nil
-            end
-        end
+        ctx.handle.vm:cache_flush_prefix(id, mission .. '\0')
     end
 
     -------------------------------------------------------------------
@@ -65,7 +60,8 @@ function R.install(ctx, api)
     -- 找不到对应存档单位时返回 nil 并记一条警告日志（而不是生成占位对象）。
     -------------------------------------------------------------------
     common.RestoreUnit = function(_, cache, mission_key, key, player, x, y, facing)
-        local st           = H.state(ctx, cache, 'gamecache', 'RestoreUnit')
+        local _, proxy     = H.state(ctx, cache, 'gamecache', 'RestoreUnit')
+        local cache_id     = ctx.handle:id_of(proxy)
         local mission      = H.string(mission_key, 'RestoreUnit')
         local which_key    = H.string(key, 'RestoreUnit')
         local player_proxy = H.handle(ctx, player, 'player', 'RestoreUnit')
@@ -73,12 +69,12 @@ function R.install(ctx, api)
         local py           = H.real(y, 'RestoreUnit')
         local pf           = H.real(facing, 'RestoreUnit')
 
-        local entry        = st.entries and st.entries[mission .. '\0' .. which_key]
-        if not entry or entry.kind ~= 'unit' or entry.value == nil then
+        local unit_id      = ctx.handle.vm:cache_get(cache_id, mission .. '\0' .. which_key, 'unit')
+        if unit_id == nil or unit_id == 0 then
             ctx:log('warn', string.format('[RestoreUnit] 未找到保存的单位: %s/%s', mission, which_key))
             return nil
         end
-        local rec = ctx.handle:rec_of(entry.value)
+        local rec = ctx.handle:rec_of(unit_id)
         local old = rec and (rec.state or rec.state_backup)
         if not old then
             ctx:log('warn', string.format('[RestoreUnit] 保存的单位已失效: %s/%s', mission, which_key))
