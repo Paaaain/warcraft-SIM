@@ -1074,12 +1074,19 @@ function R.install(ctx, api)
     end
     common.PlayerSetLeaderboard = function(_, to_player, lb)
         local pst = player_state_of(ctx, to_player, 'PlayerSetLeaderboard')
-        pst.leaderboard = H.opt_handle(ctx, lb, 'leaderboard', 'PlayerSetLeaderboard')
+        local handle = H.opt_handle(ctx, lb, 'leaderboard', 'PlayerSetLeaderboard')
+        pst.leaderboard = handle and ctx.handle:id_of(handle) or nil
     end
     common.PlayerGetLeaderboard = function(_, to_player)
         local pst = player_state_of(ctx, to_player, 'PlayerGetLeaderboard')
-        local lb = pst.leaderboard
-        if lb and ctx.handle:is_valid(lb) then return lb end
+        local id = pst.leaderboard
+        if type(id) == 'table' then id = ctx.handle:id_of(id) end
+        if type(id) == 'number' and id ~= 0 then
+            local rec = ctx.handle:rec_of(id)
+            if rec and rec.type == 'leaderboard' and not rec.destroyed then
+                return ctx.handle:wrap(rec)
+            end
+        end
         return nil
     end
 

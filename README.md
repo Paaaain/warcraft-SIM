@@ -46,9 +46,10 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 471 个外仍暂由 VM native API
-  绑定 SIM；另有 43 个非状态桩（9 个 core 存档/放置/常量桩 + 21 个空操作/查询桩 +
-  11 个可见性/结构常量查询桩 + 2 个 Player/GetLocalPlayer handle 解析查询）
+  调用不再经过 Lua hook；状态型 common 除已迁移的 474 个外仍暂由 VM native API
+  绑定 SIM；另有 44 个非状态桩（9 个 core 存档/放置/常量桩 + 21 个空操作/查询桩 +
+  11 个可见性/结构常量查询桩 + 2 个 Player/GetLocalPlayer handle 解析查询 +
+  1 个 UnitShareVision 空操作）
   已迁入 bridge。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
@@ -196,6 +197,10 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   Add*/Remove*Stock、SetAllItem/UnitTypeSlots 由 bridge 执行；AllStock 系列仍留 Lua 但
   经同一 VM 代理同步全部单位；world.stock 与 unit_state(unit).stock、by_unit[id]
   为 live 代理且 by_unit 与单位库存同对象。
+- **状态型 common 迁移：race-select / player leaderboard / multiboard suppress**：
+  SetPlayerRaceSelectable 写 VM race_selectable；PlayerSetLeaderboard 以 handle id 存入
+  player VM（Get 仍留 Lua 做有效性校验）；MultiboardSuppressDisplay 写既有多面板
+  suppressed 字段；另迁移 UnitShareVision 非状态空操作。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

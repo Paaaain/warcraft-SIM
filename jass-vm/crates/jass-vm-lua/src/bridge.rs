@@ -427,6 +427,10 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "RemoveUnitFromStock",
     "SetAllItemTypeSlots",
     "SetAllUnitTypeSlots",
+    "SetPlayerRaceSelectable",
+    "PlayerSetLeaderboard",
+    "MultiboardSuppressDisplay",
+    "UnitShareVision",
 ];
 
 #[derive(Clone, Debug)]
@@ -8921,6 +8925,66 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             ),
         );
     }
+    let race_selectable_shared = shared.clone();
+    table.register(
+        "native SetPlayerRaceSelectable takes player p0, boolean p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&race_selectable_shared, args.first()).unwrap_or(-1));
+                race_selectable_shared.set_object_bool(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, "race_selectable"),
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let player_lb_set_shared = shared.clone();
+    table.register(
+        "native PlayerSetLeaderboard takes player p0, leaderboard p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_lb_set_shared, args.first()).unwrap_or(-1));
+                player_lb_set_shared.set_object_int(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, "leaderboard"),
+                    handle_id_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_suppress_shared = shared.clone();
+    table.register(
+        "native MultiboardSuppressDisplay takes boolean p0 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_suppress_shared.set_object_bool(
+                    MULTIBOARD_SUPPRESS_ID,
+                    "suppressed",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    table.register(
+        "native UnitShareVision takes unit p0, player p1, boolean p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> { Ok(None) },
+        ),
+    );
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {
