@@ -1797,6 +1797,190 @@ unsafe extern "C" fn lua_lb_snapshot(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe fn set_table_number(state: *mut c_void, table: c_int, key: &[u8], value: f64) {
+    unsafe {
+        lua_pushnumber(state, value);
+        lua_setfield(state, table, key.as_ptr().cast::<c_char>());
+    }
+}
+
+unsafe extern "C" fn lua_mb_op(state: *mut c_void) -> c_int {
+    let op = match unsafe { read_string_argument(state, 2, "multiboard operation") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(handle) = (unsafe { get_integer(state, 3) }) else {
+        return unsafe { push_error(state, "multiboard handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let shared = &bridge.shared;
+    let handle = handle as u32;
+    let color_at = |start: c_int| bridge::LbColor {
+        r: unsafe { get_integer(state, start) }.unwrap_or(0) as i32,
+        g: unsafe { get_integer(state, start + 1) }.unwrap_or(0) as i32,
+        b: unsafe { get_integer(state, start + 2) }.unwrap_or(0) as i32,
+        a: unsafe { get_integer(state, start + 3) }.unwrap_or(0) as i32,
+    };
+    match op.as_str() {
+        "init" => shared.multiboard_init(handle),
+        "set_title" => {
+            shared
+                .multiboard_set_title(handle, unsafe { get_string(state, 4) }.unwrap_or_default());
+        }
+        "set_title_color" => {
+            shared.multiboard_set_title_color(handle, color_at(4));
+        }
+        "set_rows" => {
+            shared.multiboard_set_rows(handle, unsafe { get_integer(state, 4) }.unwrap_or(0));
+        }
+        "set_cols" => {
+            shared.multiboard_set_cols(handle, unsafe { get_integer(state, 4) }.unwrap_or(0));
+        }
+        "display" => {
+            shared.multiboard_display(handle, unsafe { lua_toboolean(state, 4) } != 0);
+        }
+        "minimize" => {
+            shared.multiboard_minimize(handle, unsafe { lua_toboolean(state, 4) } != 0);
+        }
+        "clear" => shared.multiboard_clear(handle),
+        "clear_cells" => shared.multiboard_clear_cells(handle),
+        "set_cell_value" => {
+            let row = unsafe { get_integer(state, 4) }.unwrap_or(0);
+            let col = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            shared.multiboard_set_cell_value(
+                handle,
+                row,
+                col,
+                unsafe { get_string(state, 6) }.unwrap_or_default(),
+            );
+        }
+        "set_cell_icon" => {
+            let row = unsafe { get_integer(state, 4) }.unwrap_or(0);
+            let col = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            shared.multiboard_set_cell_icon(
+                handle,
+                row,
+                col,
+                unsafe { get_string(state, 6) }.unwrap_or_default(),
+            );
+        }
+        "set_cell_width" => {
+            let row = unsafe { get_integer(state, 4) }.unwrap_or(0);
+            let col = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            shared.multiboard_set_cell_width(
+                handle,
+                row,
+                col,
+                unsafe { get_number(state, 6) }.unwrap_or(0.0),
+            );
+        }
+        "set_cell_style" => {
+            let row = unsafe { get_integer(state, 4) }.unwrap_or(0);
+            let col = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            shared.multiboard_set_cell_style(
+                handle,
+                row,
+                col,
+                unsafe { lua_toboolean(state, 6) } != 0,
+                unsafe { lua_toboolean(state, 7) } != 0,
+            );
+        }
+        "set_cell_value_color" => {
+            let row = unsafe { get_integer(state, 4) }.unwrap_or(0);
+            let col = unsafe { get_integer(state, 5) }.unwrap_or(0);
+            shared.multiboard_set_cell_value_color(handle, row, col, color_at(6));
+        }
+        "set_items_value" => {
+            shared.multiboard_set_items_value(
+                handle,
+                unsafe { get_string(state, 4) }.unwrap_or_default(),
+            );
+        }
+        "set_items_icon" => {
+            shared.multiboard_set_items_icon(
+                handle,
+                unsafe { get_string(state, 4) }.unwrap_or_default(),
+            );
+        }
+        "set_items_width" => {
+            shared
+                .multiboard_set_items_width(handle, unsafe { get_number(state, 4) }.unwrap_or(0.0));
+        }
+        "set_items_style" => {
+            shared.multiboard_set_items_style(
+                handle,
+                unsafe { lua_toboolean(state, 4) } != 0,
+                unsafe { lua_toboolean(state, 5) } != 0,
+            );
+        }
+        "set_items_value_color" => {
+            shared.multiboard_set_items_value_color(handle, color_at(4));
+        }
+        _ => return unsafe { push_error(state, &format!("unknown multiboard op: {op}")) },
+    }
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_mb_snapshot(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "multiboard handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let handle = handle as u32;
+    if bridge.shared.multiboard_snapshot(handle).is_none() {
+        bridge.shared.multiboard_init(handle);
+    }
+    let Some(snapshot) = bridge.shared.multiboard_snapshot(handle) else {
+        unsafe { lua_pushnil(state) };
+        return 1;
+    };
+    unsafe {
+        lua_createtable(state, 0, 6);
+        let table = lua_gettop(state);
+        set_table_string(state, table, b"title\0", &snapshot.title);
+        set_table_integer(state, table, b"rows\0", snapshot.rows);
+        set_table_integer(state, table, b"cols\0", snapshot.cols);
+        set_table_bool(state, table, b"shown\0", snapshot.shown);
+        set_table_bool(state, table, b"minimized\0", snapshot.minimized);
+        push_lb_color(state, snapshot.title_color);
+        lua_setfield(state, table, b"title_color\0".as_ptr().cast::<c_char>());
+    }
+    1
+}
+
+unsafe extern "C" fn lua_mb_get_cell(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "multiboard handle must be an integer") };
+    };
+    let Some(row) = (unsafe { get_integer(state, 3) }) else {
+        return unsafe { push_error(state, "multiboard row must be an integer") };
+    };
+    let Some(col) = (unsafe { get_integer(state, 4) }) else {
+        return unsafe { push_error(state, "multiboard column must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let cell = bridge.shared.multiboard_cell(handle as u32, row, col);
+    unsafe {
+        lua_createtable(state, 0, 6);
+        let table = lua_gettop(state);
+        set_table_string(state, table, b"value\0", &cell.value);
+        set_table_string(state, table, b"icon\0", &cell.icon);
+        set_table_number(state, table, b"width\0", cell.width);
+        set_table_bool(state, table, b"show_value\0", cell.show_value);
+        set_table_bool(state, table, b"show_icon\0", cell.show_icon);
+        push_lb_color(state, cell.value_color);
+        lua_setfield(state, table, b"value_color\0".as_ptr().cast::<c_char>());
+    }
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -2334,6 +2518,9 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "obj_clear_prefix", lua_obj_clear_prefix);
         set_module_function(state, module, "lb_op", lua_lb_op);
         set_module_function(state, module, "lb_snapshot", lua_lb_snapshot);
+        set_module_function(state, module, "mb_op", lua_mb_op);
+        set_module_function(state, module, "mb_snapshot", lua_mb_snapshot);
+        set_module_function(state, module, "mb_get_cell", lua_mb_get_cell);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

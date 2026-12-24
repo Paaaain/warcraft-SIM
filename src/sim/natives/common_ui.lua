@@ -510,6 +510,98 @@ local function make_sound_state(ctx, handle_id)
     })
 end
 
+local MULTIBOARD_SUPPRESS_ID = 0xFFFF0003
+
+-- Multiboard meta + cells live in typed VM state. The SIM state exposes live
+-- items/row/cell proxies so existing wrappers and tests can read/write cells
+-- exactly like the old Lua table while all writes land in VM state.
+local function make_multiboard_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local item_handles = {}
+    local row_proxies = {}
+    local cell_proxies = {}
+    local function cell_proxy(row, col)
+        local cache_key = tostring(row) .. ':' .. tostring(col)
+        local existing = cell_proxies[cache_key]
+        if existing then return existing end
+        local proxy = setmetatable({}, {
+            __index = function(t, key)
+                local cell = vm:mb_get_cell(handle_id, row, col)
+                return cell[key]
+            end,
+            __newindex = function(t, key, value)
+                if key == 'value' then
+                    vm:mb_op('set_cell_value', handle_id, row, col, value)
+                elseif key == 'icon' then
+                    vm:mb_op('set_cell_icon', handle_id, row, col, value)
+                elseif key == 'width' then
+                    vm:mb_op('set_cell_width', handle_id, row, col, value)
+                elseif key == 'show_value' or key == 'show_icon' then
+                    local cell = vm:mb_get_cell(handle_id, row, col)
+                    local show_value = cell.show_value
+                    local show_icon = cell.show_icon
+                    if key == 'show_value' then
+                        show_value = value
+                    else
+                        show_icon = value
+                    end
+                    vm:mb_op('set_cell_style', handle_id, row, col,
+                        show_value and true or false, show_icon and true or false)
+                elseif key == 'value_color' then
+                    vm:mb_op('set_cell_value_color', handle_id, row, col,
+                        value.r or 255, value.g or 255, value.b or 255, value.a or 255)
+                else
+                    rawset(t, key, value)
+                end
+            end,
+        })
+        cell_proxies[cache_key] = proxy
+        return proxy
+    end
+    local function row_proxy(row)
+        local existing = row_proxies[row]
+        if existing then return existing end
+        local proxy = setmetatable({}, {
+            __index = function(_, col) return cell_proxy(row, col) end,
+        })
+        row_proxies[row] = proxy
+        return proxy
+    end
+    local items_proxy = setmetatable({}, {
+        __index = function(_, row) return row_proxy(row) end,
+        __len = function() return vm:mb_snapshot(handle_id).rows end,
+    })
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'items' then return items_proxy end
+            if key == 'item_handles' then return item_handles end
+            return vm:mb_snapshot(handle_id)[key]
+        end,
+        __newindex = function(t, key, value)
+            if key == 'title' then
+                vm:mb_op('set_title', handle_id, value)
+            elseif key == 'title_color' then
+                vm:mb_op('set_title_color', handle_id,
+                    value.r or 255, value.g or 255, value.b or 255, value.a or 255)
+            elseif key == 'shown' then
+                vm:mb_op('display', handle_id, value and true or false)
+            elseif key == 'minimized' then
+                vm:mb_op('minimize', handle_id, value and true or false)
+            elseif key == 'rows' then
+                vm:mb_op('set_rows', handle_id, value)
+            elseif key == 'cols' then
+                vm:mb_op('set_cols', handle_id, value)
+            elseif key == 'items' then
+                vm:mb_op('clear_cells', handle_id)
+            elseif key == 'item_handles' then
+                item_handles = value
+            else
+                rawset(t, key, value)
+            end
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1197,7 +1289,11 @@ function R.install(ctx, api)
     end
 
     common.CreateMultiboard = function()
-        return ctx.handle:create('multiboard', new_multiboard())
+        local mb = ctx.handle:create('multiboard', {})
+        local rec = ctx.handle:rec_of(mb)
+        rec.state = make_multiboard_state(ctx, rec.id)
+        ctx.handle.vm:mb_op('init', rec.id)
+        return mb
     end
     common.DestroyMultiboard = function(_, lb)
         local st = H.state(ctx, lb, 'multiboard', 'DestroyMultiboard')
@@ -1222,28 +1318,14 @@ function R.install(ctx, api)
         return count
     end
     common.MultiboardSetRowCount = function(_, lb, count)
-        local st = H.state(ctx, lb, 'multiboard', 'MultiboardSetRowCount')
-        local rows = resize_multiboard(st, count, 'MultiboardSetRowCount')
-        st.rows = rows
-        -- 丢弃越界行/列的数据（真实魔兽缩放后旧数据不可见）
-        for row in pairs(st.items) do
-            if row >= rows then st.items[row] = nil end
-        end
-        for _, row_table in pairs(st.items) do
-            for col in pairs(row_table) do
-                if col >= st.cols then row_table[col] = nil end
-            end
-        end
+        H.state(ctx, lb, 'multiboard', 'MultiboardSetRowCount')
+        local rows = resize_multiboard(nil, count, 'MultiboardSetRowCount')
+        ctx.handle.vm:mb_op('set_rows', ctx.handle:id_of(lb), rows)
     end
     common.MultiboardSetColumnCount = function(_, lb, count)
-        local st = H.state(ctx, lb, 'multiboard', 'MultiboardSetColumnCount')
-        local cols = resize_multiboard(st, count, 'MultiboardSetColumnCount')
-        st.cols = cols
-        for _, row_table in pairs(st.items) do
-            for col in pairs(row_table) do
-                if col >= cols then row_table[col] = nil end
-            end
-        end
+        H.state(ctx, lb, 'multiboard', 'MultiboardSetColumnCount')
+        local cols = resize_multiboard(nil, count, 'MultiboardSetColumnCount')
+        ctx.handle.vm:mb_op('set_cols', ctx.handle:id_of(lb), cols)
     end
     common.MultiboardGetRowCount = function(_, lb)
         return H.state(ctx, lb, 'multiboard', 'MultiboardGetRowCount').rows
@@ -1270,7 +1352,9 @@ function R.install(ctx, api)
         return H.state(ctx, lb, 'multiboard', 'IsMultiboardMinimized').minimized
     end
     common.MultiboardSuppressDisplay = function(_, flag)
-        ctx.game.multiboard_suppressed = H.boolean(flag, 'MultiboardSuppressDisplay')
+        local suppressed = H.boolean(flag, 'MultiboardSuppressDisplay')
+        ctx.game.multiboard_suppressed = suppressed
+        ctx.handle.vm:obj_set_field(MULTIBOARD_SUPPRESS_ID, 'suppressed', suppressed)
     end
     common.MultiboardGetItem = function(_, lb, row, column)
         local st = H.state(ctx, lb, 'multiboard', 'MultiboardGetItem')
@@ -1285,6 +1369,11 @@ function R.install(ctx, api)
             row = row,
             column = column,
         })
+        local rec = ctx.handle:rec_of(item)
+        local vm = ctx.handle.vm
+        vm:obj_set_field(rec.id, 'mb_board', ctx.handle:id_of(lb))
+        vm:obj_set_field(rec.id, 'mb_row', row)
+        vm:obj_set_field(rec.id, 'mb_column', column)
         st.item_handles[#st.item_handles + 1] = item
         return item
     end
@@ -2421,6 +2510,7 @@ function R.install(ctx, api)
     -- 这样 JASS bridge 直接写 VM 字段后，ctx.game.music / cine_filter 也能立即读取。
     if not ctx.game.music then ctx.game.music = make_music_state_proxy(ctx) end
     if not ctx.game.cine_filter then ctx.game.cine_filter = make_cine_filter_state_proxy(ctx) end
+    ctx.handle.vm:obj_set_field(MULTIBOARD_SUPPRESS_ID, 'suppressed', false)
     return common
 end
 

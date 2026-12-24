@@ -25,6 +25,7 @@ use crate::ffi::*;
 const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
 const MUSIC_STATE_ID: u32 = 0xFFFF_0001;
 const CINE_FILTER_STATE_ID: u32 = 0xFFFF_0002;
+const MULTIBOARD_SUPPRESS_ID: u32 = 0xFFFF_0003;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -204,6 +205,28 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "AttachSoundToUnit",
     "GetSoundIsLoading",
     "GetSoundFileDuration",
+    "MultiboardSetTitleText",
+    "MultiboardSetTitleTextColor",
+    "MultiboardGetRowCount",
+    "MultiboardGetColumnCount",
+    "MultiboardGetTitleText",
+    "MultiboardDisplay",
+    "IsMultiboardDisplayed",
+    "MultiboardMinimize",
+    "IsMultiboardMinimized",
+    "MultiboardSetRowCount",
+    "MultiboardSetColumnCount",
+    "MultiboardClear",
+    "MultiboardSetItemStyle",
+    "MultiboardSetItemValue",
+    "MultiboardSetItemIcon",
+    "MultiboardSetItemWidth",
+    "MultiboardSetItemValueColor",
+    "MultiboardSetItemsStyle",
+    "MultiboardSetItemsValue",
+    "MultiboardSetItemsIcon",
+    "MultiboardSetItemsWidth",
+    "MultiboardSetItemsValueColor",
 ];
 
 #[derive(Clone, Debug)]
@@ -344,6 +367,27 @@ pub struct LeaderboardState {
     pub items: Vec<LeaderboardItem>,
 }
 
+#[derive(Clone, Debug)]
+pub struct MultiboardCell {
+    pub value: String,
+    pub icon: String,
+    pub width: f64,
+    pub show_value: bool,
+    pub show_icon: bool,
+    pub value_color: LbColor,
+}
+
+#[derive(Clone, Debug)]
+pub struct MultiboardState {
+    pub title: String,
+    pub title_color: LbColor,
+    pub rows: i64,
+    pub cols: i64,
+    pub shown: bool,
+    pub minimized: bool,
+    pub cells: HashMap<(i64, i64), MultiboardCell>,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -389,6 +433,8 @@ pub struct Shared {
     pub object_fields: RefCell<HashMap<u32, HashMap<String, FieldValue>>>,
     /// Per-runtime leaderboard state.
     pub leaderboards: RefCell<HashMap<u32, LeaderboardState>>,
+    /// Per-runtime multiboard state.
+    pub multiboards: RefCell<HashMap<u32, MultiboardState>>,
 }
 
 impl Shared {
@@ -424,6 +470,7 @@ impl Shared {
             timer_dialogs: RefCell::new(HashMap::new()),
             object_fields: RefCell::new(HashMap::new()),
             leaderboards: RefCell::new(HashMap::new()),
+            multiboards: RefCell::new(HashMap::new()),
         })
     }
 
@@ -1280,6 +1327,230 @@ impl Shared {
         self.leaderboards.borrow().get(&handle).cloned()
     }
 
+    fn multiboard_edit<F: FnOnce(&mut MultiboardState)>(&self, handle: u32, edit: F) {
+        if let Some(state) = self.multiboards.borrow_mut().get_mut(&handle) {
+            edit(state);
+        }
+    }
+
+    fn default_multiboard_cell() -> MultiboardCell {
+        MultiboardCell {
+            value: String::new(),
+            icon: String::new(),
+            width: 0.0,
+            show_value: false,
+            show_icon: false,
+            value_color: LbColor {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255,
+            },
+        }
+    }
+
+    pub fn multiboard_init(&self, handle: u32) {
+        self.multiboards.borrow_mut().insert(
+            handle,
+            MultiboardState {
+                title: String::new(),
+                title_color: LbColor {
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                    a: 255,
+                },
+                rows: 0,
+                cols: 0,
+                shown: false,
+                minimized: false,
+                cells: HashMap::new(),
+            },
+        );
+    }
+
+    pub fn multiboard_snapshot(&self, handle: u32) -> Option<MultiboardState> {
+        self.multiboards.borrow().get(&handle).cloned()
+    }
+
+    pub fn multiboard_cell(&self, handle: u32, row: i64, col: i64) -> MultiboardCell {
+        self.multiboards
+            .borrow()
+            .get(&handle)
+            .and_then(|state| state.cells.get(&(row, col)))
+            .cloned()
+            .unwrap_or_else(Self::default_multiboard_cell)
+    }
+
+    pub fn multiboard_set_title(&self, handle: u32, title: String) {
+        self.multiboard_edit(handle, |state| state.title = title);
+    }
+
+    pub fn multiboard_set_title_color(&self, handle: u32, color: LbColor) {
+        self.multiboard_edit(handle, |state| state.title_color = color);
+    }
+
+    pub fn multiboard_display(&self, handle: u32, shown: bool) {
+        self.multiboard_edit(handle, |state| state.shown = shown);
+    }
+
+    pub fn multiboard_minimize(&self, handle: u32, minimized: bool) {
+        self.multiboard_edit(handle, |state| state.minimized = minimized);
+    }
+
+    pub fn multiboard_shown(&self, handle: u32) -> bool {
+        self.multiboards
+            .borrow()
+            .get(&handle)
+            .is_some_and(|state| state.shown)
+    }
+
+    pub fn multiboard_minimized(&self, handle: u32) -> bool {
+        self.multiboards
+            .borrow()
+            .get(&handle)
+            .is_some_and(|state| state.minimized)
+    }
+
+    pub fn multiboard_title(&self, handle: u32) -> String {
+        self.multiboards
+            .borrow()
+            .get(&handle)
+            .map(|state| state.title.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn multiboard_rows(&self, handle: u32) -> i64 {
+        self.multiboards
+            .borrow()
+            .get(&handle)
+            .map(|state| state.rows)
+            .unwrap_or(0)
+    }
+
+    pub fn multiboard_cols(&self, handle: u32) -> i64 {
+        self.multiboards
+            .borrow()
+            .get(&handle)
+            .map(|state| state.cols)
+            .unwrap_or(0)
+    }
+
+    pub fn multiboard_set_rows(&self, handle: u32, rows: i64) {
+        let rows = rows.max(0);
+        self.multiboard_edit(handle, |state| {
+            state.rows = rows;
+            state.cells.retain(|(row, _), _| *row < rows);
+        });
+    }
+
+    pub fn multiboard_set_cols(&self, handle: u32, cols: i64) {
+        let cols = cols.max(0);
+        self.multiboard_edit(handle, |state| {
+            state.cols = cols;
+            state.cells.retain(|(_, col), _| *col < cols);
+        });
+    }
+
+    pub fn multiboard_clear(&self, handle: u32) {
+        self.multiboard_edit(handle, |state| {
+            state.rows = 0;
+            state.cols = 0;
+            state.cells.clear();
+        });
+    }
+
+    pub fn multiboard_clear_cells(&self, handle: u32) {
+        self.multiboard_edit(handle, |state| state.cells.clear());
+    }
+
+    fn multiboard_cell_mut<F: FnOnce(&mut MultiboardCell)>(
+        &self,
+        handle: u32,
+        row: i64,
+        col: i64,
+        edit: F,
+    ) {
+        self.multiboard_edit(handle, |state| {
+            let cell = state
+                .cells
+                .entry((row, col))
+                .or_insert_with(Self::default_multiboard_cell);
+            edit(cell);
+        });
+    }
+
+    pub fn multiboard_set_cell_value(&self, handle: u32, row: i64, col: i64, value: String) {
+        self.multiboard_cell_mut(handle, row, col, |cell| cell.value = value);
+    }
+
+    pub fn multiboard_set_cell_icon(&self, handle: u32, row: i64, col: i64, icon: String) {
+        self.multiboard_cell_mut(handle, row, col, |cell| cell.icon = icon);
+    }
+
+    pub fn multiboard_set_cell_width(&self, handle: u32, row: i64, col: i64, width: f64) {
+        self.multiboard_cell_mut(handle, row, col, |cell| cell.width = width);
+    }
+
+    pub fn multiboard_set_cell_style(
+        &self,
+        handle: u32,
+        row: i64,
+        col: i64,
+        show_value: bool,
+        show_icon: bool,
+    ) {
+        self.multiboard_cell_mut(handle, row, col, |cell| {
+            cell.show_value = show_value;
+            cell.show_icon = show_icon;
+        });
+    }
+
+    pub fn multiboard_set_cell_value_color(&self, handle: u32, row: i64, col: i64, color: LbColor) {
+        self.multiboard_cell_mut(handle, row, col, |cell| cell.value_color = color);
+    }
+
+    fn multiboard_each_cell<F: Fn(&mut MultiboardCell, i64, i64)>(&self, handle: u32, edit: F) {
+        self.multiboard_edit(handle, |state| {
+            for row in 0..state.rows {
+                for col in 0..state.cols {
+                    let cell = state
+                        .cells
+                        .entry((row, col))
+                        .or_insert_with(Self::default_multiboard_cell);
+                    edit(cell, row, col);
+                }
+            }
+        });
+    }
+
+    pub fn multiboard_set_items_value(&self, handle: u32, value: String) {
+        self.multiboard_each_cell(handle, |cell, _, _| cell.value = value.clone());
+    }
+
+    pub fn multiboard_set_items_icon(&self, handle: u32, icon: String) {
+        self.multiboard_each_cell(handle, |cell, _, _| cell.icon = icon.clone());
+    }
+
+    pub fn multiboard_set_items_width(&self, handle: u32, width: f64) {
+        self.multiboard_each_cell(handle, |cell, _, _| cell.width = width);
+    }
+
+    pub fn multiboard_set_items_style(&self, handle: u32, show_value: bool, show_icon: bool) {
+        self.multiboard_each_cell(handle, |cell, _, _| {
+            cell.show_value = show_value;
+            cell.show_icon = show_icon;
+        });
+    }
+
+    pub fn multiboard_set_items_value_color(&self, handle: u32, color: LbColor) {
+        self.multiboard_each_cell(handle, |cell, _, _| cell.value_color = color);
+    }
+
+    pub fn multiboard_suppressed(&self) -> bool {
+        self.object_field(MULTIBOARD_SUPPRESS_ID, "suppressed") == Some(FieldValue::Bool(true))
+    }
+
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
         self.caches.borrow_mut().entry(handle).or_default().insert(
             key,
@@ -2050,6 +2321,22 @@ fn player_id_arg(shared: &Shared, value: Option<&Value>) -> Option<i32> {
     } else {
         shared.player_index(handle as u32)
     }
+}
+
+fn multiboard_item_coords(shared: &Shared, item: u32) -> Option<(u32, i64, i64)> {
+    let board = match shared.object_field(item, "mb_board") {
+        Some(FieldValue::Int(value)) => value as u32,
+        _ => return None,
+    };
+    let row = match shared.object_field(item, "mb_row") {
+        Some(FieldValue::Int(value)) => value,
+        _ => return None,
+    };
+    let col = match shared.object_field(item, "mb_column") {
+        Some(FieldValue::Int(value)) => value,
+        _ => return None,
+    };
+    Some((board, row, col))
 }
 
 /// `(operation, kind)` for game-cache natives that the VM serves directly.
@@ -5226,6 +5513,359 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 let _ = sound_file_duration_shared;
                 let _ = string_value(args.first());
                 Ok(Some(Value::Integer(0)))
+            },
+        ),
+    );
+    let mb_title_shared = shared.clone();
+    table.register(
+        "native MultiboardSetTitleText takes multiboard lb, string label returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_title_shared.multiboard_set_title(
+                    handle_id_value(args.first()) as u32,
+                    string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_title_color_shared = shared.clone();
+    table.register(
+        "native MultiboardSetTitleTextColor takes multiboard lb, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_title_color_shared.multiboard_set_title_color(
+                    handle_id_value(args.first()) as u32,
+                    lb_color_from(args, 1),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_rows_shared = shared.clone();
+    table.register(
+        "native MultiboardGetRowCount takes multiboard lb returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(
+                    mb_rows_shared.multiboard_rows(handle_id_value(args.first()) as u32) as i32,
+                )))
+            },
+        ),
+    );
+    let mb_cols_shared = shared.clone();
+    table.register(
+        "native MultiboardGetColumnCount takes multiboard lb returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(
+                    mb_cols_shared.multiboard_cols(handle_id_value(args.first()) as u32) as i32,
+                )))
+            },
+        ),
+    );
+    let mb_get_title_shared = shared.clone();
+    table.register(
+        "native MultiboardGetTitleText takes multiboard lb returns string",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::string(
+                    &mb_get_title_shared.multiboard_title(handle_id_value(args.first()) as u32),
+                )))
+            },
+        ),
+    );
+    let mb_display_shared = shared.clone();
+    table.register(
+        "native MultiboardDisplay takes multiboard lb, boolean show returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_display_shared.multiboard_display(
+                    handle_id_value(args.first()) as u32,
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_is_displayed_shared = shared.clone();
+    table.register(
+        "native IsMultiboardDisplayed takes multiboard lb returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    mb_is_displayed_shared.multiboard_shown(handle_id_value(args.first()) as u32)
+                        && !mb_is_displayed_shared.multiboard_suppressed(),
+                )))
+            },
+        ),
+    );
+    let mb_minimize_shared = shared.clone();
+    table.register(
+        "native MultiboardMinimize takes multiboard lb, boolean minimize returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_minimize_shared.multiboard_minimize(
+                    handle_id_value(args.first()) as u32,
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_is_minimized_shared = shared.clone();
+    table.register(
+        "native IsMultiboardMinimized takes multiboard lb returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    mb_is_minimized_shared
+                        .multiboard_minimized(handle_id_value(args.first()) as u32),
+                )))
+            },
+        ),
+    );
+    let mb_set_rows_shared = shared.clone();
+    table.register(
+        "native MultiboardSetRowCount takes multiboard lb, integer count returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_set_rows_shared.multiboard_set_rows(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_set_cols_shared = shared.clone();
+    table.register(
+        "native MultiboardSetColumnCount takes multiboard lb, integer count returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_set_cols_shared.multiboard_set_cols(
+                    handle_id_value(args.first()) as u32,
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_clear_shared = shared.clone();
+    table.register(
+        "native MultiboardClear takes multiboard lb returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_clear_shared.multiboard_clear(handle_id_value(args.first()) as u32);
+                Ok(None)
+            },
+        ),
+    );
+    let mb_item_style_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemStyle takes multiboarditem mbi, boolean showValue, boolean showIcon returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some((board, row, col)) =
+                    multiboard_item_coords(&mb_item_style_shared, handle_id_value(args.first()) as u32)
+                {
+                    mb_item_style_shared.multiboard_set_cell_style(
+                        board,
+                        row,
+                        col,
+                        bool_value(args.get(1)),
+                        bool_value(args.get(2)),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let mb_item_value_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemValue takes multiboarditem mbi, string val returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some((board, row, col)) = multiboard_item_coords(
+                    &mb_item_value_shared,
+                    handle_id_value(args.first()) as u32,
+                ) {
+                    mb_item_value_shared.multiboard_set_cell_value(
+                        board,
+                        row,
+                        col,
+                        string_value(args.get(1)),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let mb_item_icon_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemIcon takes multiboarditem mbi, string iconFileName returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some((board, row, col)) =
+                    multiboard_item_coords(&mb_item_icon_shared, handle_id_value(args.first()) as u32)
+                {
+                    mb_item_icon_shared.multiboard_set_cell_icon(
+                        board,
+                        row,
+                        col,
+                        string_value(args.get(1)),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let mb_item_width_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemWidth takes multiboarditem mbi, real width returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some((board, row, col)) = multiboard_item_coords(
+                    &mb_item_width_shared,
+                    handle_id_value(args.first()) as u32,
+                ) {
+                    mb_item_width_shared.multiboard_set_cell_width(
+                        board,
+                        row,
+                        col,
+                        f64::from(real_value(args.get(1))),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let mb_item_color_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemValueColor takes multiboarditem mbi, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some((board, row, col)) =
+                    multiboard_item_coords(&mb_item_color_shared, handle_id_value(args.first()) as u32)
+                {
+                    mb_item_color_shared.multiboard_set_cell_value_color(
+                        board,
+                        row,
+                        col,
+                        lb_color_from(args, 1),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let mb_items_style_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemsStyle takes multiboard lb, boolean showValues, boolean showIcons returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_items_style_shared.multiboard_set_items_style(
+                    handle_id_value(args.first()) as u32,
+                    bool_value(args.get(1)),
+                    bool_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_items_value_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemsValue takes multiboard lb, string value returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_items_value_shared.multiboard_set_items_value(
+                    handle_id_value(args.first()) as u32,
+                    string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_items_icon_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemsIcon takes multiboard lb, string iconPath returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_items_icon_shared.multiboard_set_items_icon(
+                    handle_id_value(args.first()) as u32,
+                    string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_items_width_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemsWidth takes multiboard lb, real width returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_items_width_shared.multiboard_set_items_width(
+                    handle_id_value(args.first()) as u32,
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mb_items_color_shared = shared.clone();
+    table.register(
+        "native MultiboardSetItemsValueColor takes multiboard lb, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mb_items_color_shared.multiboard_set_items_value_color(
+                    handle_id_value(args.first()) as u32,
+                    lb_color_from(args, 1),
+                );
+                Ok(None)
             },
         ),
     );

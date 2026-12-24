@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 293 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 315 個外仍暫由 VM native API
   綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
@@ -123,6 +123,9 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   stacked 與排程欄位遷入通用 object-field 儲存；17 個 SetSound*／GetSound*／
   RegisterStackedSound／AttachSoundToUnit 函式由 bridge 執行；Lua 排程／銷毀邏輯經同一
   透明代理讀寫 VM 欄位。
+- **狀態型 common 遷移：multiboard 切片**：多面板 meta 與全部 cell 狀態遷入 Rust VM
+  型別化狀態；22 個 Multiboard*／IsMultiboard* 函式由 bridge 執行；SIM 保留 live
+  items／row／cell 代理與唯讀 meta 快照，item handle→(board,row,col) 映射寫入 VM。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`
