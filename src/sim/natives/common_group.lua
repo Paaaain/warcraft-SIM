@@ -107,6 +107,47 @@ local function make_group_state(ctx, handle_id)
     })
 end
 
+-- Region rects live in the VM as ordered snapshots; state.rects stays a
+-- compatible list proxy (ipairs / table.remove / append) for context hit tests
+-- and the existing common_group/bj/code_ext code.
+local function make_region_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local rects_proxy = setmetatable({}, {
+        __len = function()
+            return vm:region_list_len(handle_id)
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            local minx, miny, maxx, maxy = vm:region_list_get(handle_id, index)
+            if minx == nil then return nil end
+            return { minx = minx, miny = miny, maxx = maxx, maxy = maxy }
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' then return end
+            if value == nil then
+                vm:region_list_remove(handle_id, index)
+                return
+            end
+            if type(value) ~= 'table' then return end
+            vm:region_list_set(handle_id, index,
+                value.minx, value.miny, value.maxx, value.maxy)
+        end,
+    })
+    return setmetatable({ cells = {} }, {
+        __index = function(t, key)
+            if key == 'rects' then return rects_proxy end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'rects' then
+                vm:region_clear(handle_id)
+                return
+            end
+            rawset(t, key, value)
+        end,
+    })
+end
+
 function R.install(ctx, api)
     local common = {}
 
@@ -418,7 +459,10 @@ function R.install(ctx, api)
     -- 区域（region）
     -------------------------------------------------------------------
     local function new_region()
-        return ctx.handle:create('region', { rects = {}, cells = {} })
+        local region = ctx.handle:create('region', {})
+        local rec = ctx.handle:rec_of(region)
+        rec.state = make_region_state(ctx, rec.id)
+        return region
     end
     common.CreateRegion = function() return new_region() end
     common.RemoveRegion = function(_, region)

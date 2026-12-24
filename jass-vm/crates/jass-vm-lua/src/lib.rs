@@ -1042,6 +1042,133 @@ unsafe extern "C" fn lua_player_set_index(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_region_clear(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "region handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.region_clear(handle as u32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_region_list_len(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "region handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, bridge.shared.region_list_len(handle as u32) as i64) };
+    1
+}
+
+unsafe extern "C" fn lua_region_list_get(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "region list get expects handle and index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let Some(rect) = bridge.shared.region_list_get(handle as u32, index as usize) else {
+        unsafe { lua_pushnil(state) };
+        return 1;
+    };
+    unsafe {
+        lua_pushnumber(state, rect.minx);
+        lua_pushnumber(state, rect.miny);
+        lua_pushnumber(state, rect.maxx);
+        lua_pushnumber(state, rect.maxy);
+    }
+    4
+}
+
+unsafe extern "C" fn lua_region_list_set(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "region list set expects handle and index") };
+    };
+    let (Some(minx), Some(miny), Some(maxx), Some(maxy)) = (
+        unsafe { get_number(state, 4) },
+        unsafe { get_number(state, 5) },
+        unsafe { get_number(state, 6) },
+        unsafe { get_number(state, 7) },
+    ) else {
+        return unsafe { push_error(state, "region list set expects four real coordinates") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.region_list_set(
+                handle as u32,
+                index as usize,
+                bridge_region_rect(minx, miny, maxx, maxy),
+            )),
+        )
+    };
+    1
+}
+
+fn bridge_region_rect(minx: f64, miny: f64, maxx: f64, maxy: f64) -> bridge::RegionRect {
+    bridge::RegionRect {
+        minx,
+        miny,
+        maxx,
+        maxy,
+    }
+}
+
+unsafe extern "C" fn lua_region_list_remove(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "region list remove expects handle and index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .region_list_remove(handle as u32, index as usize),
+            ),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_region_contains(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "region handle must be an integer") };
+    };
+    let (Some(x), Some(y)) = (unsafe { get_number(state, 3) }, unsafe {
+        get_number(state, 4)
+    }) else {
+        return unsafe { push_error(state, "region contains expects real x and y") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.region_contains(handle as u32, x, y)),
+        )
+    };
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -1547,6 +1674,12 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "group_list_set", lua_group_list_set);
         set_module_function(state, module, "group_list_remove", lua_group_list_remove);
         set_module_function(state, module, "player_set_index", lua_player_set_index);
+        set_module_function(state, module, "region_clear", lua_region_clear);
+        set_module_function(state, module, "region_list_len", lua_region_list_len);
+        set_module_function(state, module, "region_list_get", lua_region_list_get);
+        set_module_function(state, module, "region_list_set", lua_region_list_set);
+        set_module_function(state, module, "region_list_remove", lua_region_list_remove);
+        set_module_function(state, module, "region_contains", lua_region_contains);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

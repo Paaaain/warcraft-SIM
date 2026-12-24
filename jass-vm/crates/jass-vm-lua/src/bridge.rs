@@ -63,6 +63,9 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "ForceRemovePlayer",
     "ForceClear",
     "IsPlayerInForce",
+    "RegionAddCell",
+    "RegionClearCell",
+    "IsPointInRegion",
 ];
 
 #[derive(Clone, Debug)]
@@ -116,6 +119,14 @@ pub struct GroupMembers {
     pub set: HashSet<u32>,
 }
 
+#[derive(Clone, Debug)]
+pub struct RegionRect {
+    pub minx: f64,
+    pub miny: f64,
+    pub maxx: f64,
+    pub maxy: f64,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -149,6 +160,8 @@ pub struct Shared {
     pub groups: RefCell<HashMap<u32, GroupMembers>>,
     /// Player handle id -> SIM player index (used by force bridge natives).
     pub player_indices: RefCell<HashMap<u32, i32>>,
+    /// Per-runtime region rects: region handle -> ordered rect snapshots.
+    pub regions: RefCell<HashMap<u32, Vec<RegionRect>>>,
 }
 
 impl Shared {
@@ -178,6 +191,7 @@ impl Shared {
             pools: RefCell::new(HashMap::new()),
             groups: RefCell::new(HashMap::new()),
             player_indices: RefCell::new(HashMap::new()),
+            regions: RefCell::new(HashMap::new()),
         })
     }
 
@@ -466,6 +480,92 @@ impl Shared {
 
     pub fn player_index(&self, handle: u32) -> Option<i32> {
         self.player_indices.borrow().get(&handle).copied()
+    }
+
+    pub fn region_add(&self, handle: u32, rect: RegionRect) {
+        self.regions
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .push(rect);
+    }
+
+    pub fn region_clear_cell(&self, handle: u32, minx: f64, miny: f64) -> bool {
+        let mut regions = self.regions.borrow_mut();
+        let Some(rects) = regions.get_mut(&handle) else {
+            return false;
+        };
+        if let Some(index) = rects
+            .iter()
+            .position(|rect| rect.minx == minx && rect.miny == miny)
+        {
+            rects.remove(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn region_clear(&self, handle: u32) {
+        self.regions.borrow_mut().remove(&handle);
+    }
+
+    pub fn region_contains(&self, handle: u32, x: f64, y: f64) -> bool {
+        self.regions.borrow().get(&handle).is_some_and(|rects| {
+            rects
+                .iter()
+                .any(|rect| x >= rect.minx && x <= rect.maxx && y >= rect.miny && y <= rect.maxy)
+        })
+    }
+
+    pub fn region_list_len(&self, handle: u32) -> usize {
+        self.regions
+            .borrow()
+            .get(&handle)
+            .map_or(0, |rects| rects.len())
+    }
+
+    pub fn region_list_get(&self, handle: u32, index: usize) -> Option<RegionRect> {
+        if index == 0 {
+            return None;
+        }
+        self.regions
+            .borrow()
+            .get(&handle)
+            .and_then(|rects| rects.get(index - 1).cloned())
+    }
+
+    pub fn region_list_set(&self, handle: u32, index: usize, rect: RegionRect) -> bool {
+        if index == 0 {
+            return false;
+        }
+        let mut regions = self.regions.borrow_mut();
+        let rects = regions.entry(handle).or_default();
+        if index <= rects.len() {
+            rects[index - 1] = rect;
+            true
+        } else if index == rects.len() + 1 {
+            rects.push(rect);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn region_list_remove(&self, handle: u32, index: usize) -> bool {
+        if index == 0 {
+            return false;
+        }
+        let mut regions = self.regions.borrow_mut();
+        let Some(rects) = regions.get_mut(&handle) else {
+            return false;
+        };
+        if index <= rects.len() {
+            rects.remove(index - 1);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -2072,6 +2172,61 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     .player_index(handle_id_value(args.first()) as u32)
                     .is_some_and(|index| force_contains_shared.group_contains(force, index as u32));
                 Ok(Some(Value::Boolean(member)))
+            },
+        ),
+    );
+    let region_add_shared = shared.clone();
+    table.register(
+        "native RegionAddCell takes region whichRegion, real x, real y returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let x = f64::from(real_value(args.get(1)));
+                let y = f64::from(real_value(args.get(2)));
+                region_add_shared.region_add(
+                    handle_id_value(args.first()) as u32,
+                    RegionRect {
+                        minx: x,
+                        miny: y,
+                        maxx: x + 128.0,
+                        maxy: y + 128.0,
+                    },
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let region_clear_cell_shared = shared.clone();
+    table.register(
+        "native RegionClearCell takes region whichRegion, real x, real y returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                region_clear_cell_shared.region_clear_cell(
+                    handle_id_value(args.first()) as u32,
+                    f64::from(real_value(args.get(1))),
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let region_contains_shared = shared.clone();
+    table.register(
+        "native IsPointInRegion takes region whichRegion, real x, real y returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    region_contains_shared.region_contains(
+                        handle_id_value(args.first()) as u32,
+                        f64::from(real_value(args.get(1))),
+                        f64::from(real_value(args.get(2))),
+                    ),
+                )))
             },
         ),
     );

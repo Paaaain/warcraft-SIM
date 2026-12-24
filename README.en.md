@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 153 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 156 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. Nine core
   non-stateful save/placement/constant stubs were also moved into the bridge. These changes live on
   `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
@@ -97,6 +97,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   run in the bridge, with player-index `state.list` / `state.set` proxies for
   `ForForce`/`ForceEnum*`. A VM player handle-id→index map and force ownership checks
   were added.
+- **Stateful common migration: region slice**: region rect containers now live in VM
+  state; `RegionAddCell`, `RegionClearCell` and `IsPointInRegion` run in the bridge,
+  while `state.rects` is a rect-snapshot list proxy shared by region enter/leave event
+  checks and `RegionAddRect`/`RegionClearRect`.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,
