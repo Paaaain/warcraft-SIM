@@ -28,6 +28,8 @@ const CINE_FILTER_STATE_ID: u32 = 0xFFFF_0002;
 const MULTIBOARD_SUPPRESS_ID: u32 = 0xFFFF_0003;
 const START_LOC_STATE_ID: u32 = 0xFFFF_0004;
 const META_STATE_ID: u32 = 0xFFFF_0005;
+const CAMPAIGN_STATE_ID: u32 = 0xFFFF_0006;
+const META_UI_STATE_ID: u32 = 0xFFFF_0007;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -246,6 +248,20 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetTeams",
     "GetPlayers",
     "GetTeams",
+    "SetCampaignAvailable",
+    "SetMissionAvailable",
+    "SetCustomCampaignButtonVisible",
+    "GetCustomCampaignButtonVisible",
+    "SetCampaignMenuRace",
+    "SetCampaignMenuRaceEx",
+    "EnableOcclusion",
+    "EnableUserControl",
+    "EnableUserUI",
+    "SetReservedLocalHeroButtons",
+    "GetDefaultDifficulty",
+    "SetDefaultDifficulty",
+    "GetPlayerTaxRate",
+    "SetPlayerTaxRate",
 ];
 
 #[derive(Clone, Debug)]
@@ -6260,6 +6276,245 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     },
                 };
                 Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let campaign_available_shared = shared.clone();
+    table.register(
+        "native SetCampaignAvailable takes integer campaignNumber, boolean available returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                campaign_available_shared.set_object_bool(
+                    CAMPAIGN_STATE_ID,
+                    &format!("available:{}", int_value(args.first())),
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let mission_available_shared = shared.clone();
+    table.register(
+        "native SetMissionAvailable takes integer campaignNumber, integer missionNumber, boolean available returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                mission_available_shared.set_object_bool(
+                    CAMPAIGN_STATE_ID,
+                    &format!(
+                        "mission:{}:{}",
+                        int_value(args.first()),
+                        int_value(args.get(1))
+                    ),
+                    bool_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let button_visible_shared = shared.clone();
+    table.register(
+        "native SetCustomCampaignButtonVisible takes integer whichButton, boolean visible returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                button_visible_shared.set_object_bool(
+                    CAMPAIGN_STATE_ID,
+                    &format!("button:{}", int_value(args.first())),
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let button_get_shared = shared.clone();
+    table.register(
+        "native GetCustomCampaignButtonVisible takes integer whichButton returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    button_get_shared.object_field(
+                        CAMPAIGN_STATE_ID,
+                        &format!("button:{}", int_value(args.first())),
+                    ) == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let campaign_race_shared = shared.clone();
+    table.register(
+        "native SetCampaignMenuRace takes race r returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                campaign_race_shared.set_object_int(
+                    CAMPAIGN_STATE_ID,
+                    "menu_race",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let campaign_race_ex_shared = shared.clone();
+    table.register(
+        "native SetCampaignMenuRaceEx takes integer campaignIndex returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                campaign_race_ex_shared.set_object_int(
+                    CAMPAIGN_STATE_ID,
+                    "menu_race_ex",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let enable_occlusion_shared = shared.clone();
+    table.register(
+        "native EnableOcclusion takes boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                enable_occlusion_shared.set_object_bool(
+                    META_UI_STATE_ID,
+                    "occlusion",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let enable_control_shared = shared.clone();
+    table.register(
+        "native EnableUserControl takes boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                enable_control_shared.set_object_bool(
+                    META_UI_STATE_ID,
+                    "user_control",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let enable_user_ui_shared = shared.clone();
+    table.register(
+        "native EnableUserUI takes boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                enable_user_ui_shared.set_object_bool(
+                    META_UI_STATE_ID,
+                    "user_ui",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let reserved_buttons_shared = shared.clone();
+    table.register(
+        "native SetReservedLocalHeroButtons takes integer reserved returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                reserved_buttons_shared.set_object_int(
+                    META_UI_STATE_ID,
+                    "reserved_local_hero_buttons",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let get_default_difficulty_shared = shared.clone();
+    table.register(
+        "native GetDefaultDifficulty takes nothing returns gamedifficulty",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = match get_default_difficulty_shared
+                    .object_field(META_STATE_ID, "default_difficulty")
+                {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => i64::from(get_default_difficulty_shared.game_difficulty()),
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let set_default_difficulty_shared = shared.clone();
+    table.register(
+        "native SetDefaultDifficulty takes gamedifficulty difficulty returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                set_default_difficulty_shared.set_object_int(
+                    META_STATE_ID,
+                    "default_difficulty",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let get_tax_shared = shared.clone();
+    table.register(
+        "native GetPlayerTaxRate takes player sourcePlayer, player otherPlayer, playerstate whichResource returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let src = player_id_arg(&get_tax_shared, args.first()).unwrap_or(-1);
+                let other = player_id_arg(&get_tax_shared, args.get(1)).unwrap_or(-1);
+                let res = int_value(args.get(2));
+                let value = match get_tax_shared.object_field(
+                    META_STATE_ID,
+                    &format!("tax:{src}:{other}:{res}"),
+                ) {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => 0,
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let set_tax_shared = shared.clone();
+    table.register(
+        "native SetPlayerTaxRate takes player sourcePlayer, player otherPlayer, playerstate whichResource, integer rate returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let src = player_id_arg(&set_tax_shared, args.first()).unwrap_or(-1);
+                let other = player_id_arg(&set_tax_shared, args.get(1)).unwrap_or(-1);
+                let res = int_value(args.get(2));
+                set_tax_shared.set_object_int(
+                    META_STATE_ID,
+                    &format!("tax:{src}:{other}:{res}"),
+                    int_value(args.get(3)),
+                );
+                Ok(None)
             },
         ),
     );

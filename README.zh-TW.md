@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 332 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 346 個外仍暫由 VM native API
   綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
@@ -134,6 +134,11 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   SetTutorialCleared／DisableRestartMission／SetMapFlag／IsMapFlagSet／SetPlayers／
   SetTeams／GetPlayers／GetTeams 由 bridge 執行；`ctx.game.meta` 保留 raw 後備表 + VM
   欄位／flag map 代理。修正 JASS enum（Value::Handle）取整數為 0 的問題。
+- **狀態型 common 遷移：campaign／UI flags／difficulty／tax 切片**：campaign
+  available／missions／buttons 與 menu_race／force_select_*、UI occlusion／user_control／
+  user_ui／reserved_local_hero_buttons、default_difficulty 與稅率遷入 VM object-field；
+  14 個 SetCampaign*／SetMissionAvailable／UI／難度／稅率函式由 bridge 執行；
+  `ctx.game.campaign`／`meta.ui` 保留 raw 後備表 + VM 巢狀 map 代理。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

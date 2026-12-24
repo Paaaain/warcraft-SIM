@@ -184,6 +184,18 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
   并在安装时预初始化；`SetMapName`/`DoNotSaveReplay` 因需同步 MAPNAME/时间戳仍保留 Lua
   包装（经代理写入 VM）。同时修复 bridge 对 JASS enum 值（`Value::Handle`）取整数时
   返回 0 的问题，使 MAP_LOCK_SPEED 等 mapflag 数值与 Lua 常量一致。
+- **状态型 common 第二十六切片（campaign / UI flags / default difficulty / tax）已迁移**：
+  campaign 的 available/missions/buttons 与 menu_race/menu_race_ex/force_select_* 迁入
+  固定状态 id `0xFFFF0006` 的 object-field 存储；6 个 `SetCampaignAvailable` /
+  `SetMissionAvailable` / `SetCustomCampaignButtonVisible` /
+  `GetCustomCampaignButtonVisible` / `SetCampaignMenuRace` / `SetCampaignMenuRaceEx` 由
+  VM bridge 执行。UI flags 的 occlusion/user_control/user_ui/reserved_local_hero_buttons
+  迁入状态 id `0xFFFF0007`；`EnableOcclusion` / `EnableUserControl` / `EnableUserUI` /
+  `SetReservedLocalHeroButtons` 由 bridge 执行。`GetDefaultDifficulty` /
+  `SetDefaultDifficulty` 使用 META 状态 default_difficulty 并回退 VM 当前游戏难度；
+  `GetPlayerTaxRate` / `SetPlayerTaxRate` 的 (src,other,resource) 税率迁入 META
+  object-field。SIM 的 `ctx.game.campaign` / `ctx.game.meta.ui` 保留 raw 后备表 +
+  VM 字段/嵌套 map 透明代理并在安装时预初始化。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -209,7 +221,7 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：746 个 common.j native 仍由 Lua 实现
+## 缺口 2：732 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -222,12 +234,12 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_game.lua`（camera/game/selection/settings…；force 成员状态 + 4 个 force 原生已迁移） | 123 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
-| `common_meta_ext.lua`（defeatcondition 1 + start location/prio 8 + map meta 9 迁移） | 48 |
+| `common_meta_ext.lua`（defeatcondition 1 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 迁移） | 34 |
 | `common_group.lua`（trackable…；group 4 + region 5 + rect 8 + location 9 等已迁移） | 35 |
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **746** |
+| **合计** | **732** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -246,6 +258,7 @@ time/game state 4 个、core setter 3 个、group 4 个、force 4 个、region 5
 location 9 个、timerdialog 7 个、quest 16 个、dialog/defeat/fog 5 个、image 8 个与
 ubersplat/lightning 13 个、leaderboard 23 个、texttag/weather 7 个、music/cinefilter 22 个，
 sound 17 个、multiboard 22 个、start location 8 个、map meta 9 个，状态型合计 332 个。
+随后新增 campaign/UI flags/difficulty/tax 14 个，状态型合计 346 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

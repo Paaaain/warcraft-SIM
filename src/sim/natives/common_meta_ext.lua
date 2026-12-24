@@ -83,14 +83,173 @@ local R = {}
 
 local START_LOC_STATE_ID = 0xFFFF0004
 local META_STATE_ID = 0xFFFF0005
+local CAMPAIGN_STATE_ID = 0xFFFF0006
+local META_UI_STATE_ID = 0xFFFF0007
 local META_MIGRATED_KEYS = {
     'map_name', 'map_description', 'tutorial_cleared', 'disable_restart_mission',
     'do_not_save_replay', 'do_not_save_replay_at', 'num_players', 'num_teams',
-    'default_num_players', 'default_num_teams',
+    'default_num_players', 'default_num_teams', 'default_difficulty',
 }
 local META_MIGRATED_SET = {}
 for _, key in ipairs(META_MIGRATED_KEYS) do META_MIGRATED_SET[key] = true end
 local META_PROXIES = setmetatable({}, { __mode = 'k' })
+local UI_PROXIES = setmetatable({}, { __mode = 'k' })
+local CAMPAIGN_PROXIES = setmetatable({}, { __mode = 'k' })
+local UI_MIGRATED_KEYS = {
+    'occlusion', 'user_control', 'user_ui', 'reserved_local_hero_buttons',
+}
+local UI_MIGRATED_SET = {}
+for _, key in ipairs(UI_MIGRATED_KEYS) do UI_MIGRATED_SET[key] = true end
+local CAMPAIGN_MIGRATED_KEYS = {
+    'menu_race', 'menu_race_ex', 'force_select_screen',
+    'force_select_count', 'force_select_at',
+}
+local CAMPAIGN_MIGRATED_SET = {}
+for _, key in ipairs(CAMPAIGN_MIGRATED_KEYS) do CAMPAIGN_MIGRATED_SET[key] = true end
+
+local function make_ui_proxy(ctx, raw)
+    local vm = ctx.handle.vm
+    local id = META_UI_STATE_ID
+    for _, key in ipairs(UI_MIGRATED_KEYS) do
+        if vm:obj_get_field(id, key) == nil and raw[key] ~= nil then
+            vm:obj_set_field(id, key, raw[key])
+        end
+    end
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if UI_MIGRATED_SET[key] then
+                local value = vm:obj_get_field(id, key)
+                if value ~= nil then return value end
+            end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            if UI_MIGRATED_SET[key] then
+                vm:obj_set_field(id, key, value)
+                return
+            end
+            raw[key] = value
+        end,
+    })
+    UI_PROXIES[proxy] = true
+    return proxy
+end
+
+local function make_campaign_proxy(ctx, raw)
+    local vm = ctx.handle.vm
+    local id = CAMPAIGN_STATE_ID
+    for _, key in ipairs(CAMPAIGN_MIGRATED_KEYS) do
+        if vm:obj_get_field(id, key) == nil and raw[key] ~= nil then
+            vm:obj_set_field(id, key, raw[key])
+        end
+    end
+    if type(raw.available) == 'table' then
+        for n, value in pairs(raw.available) do
+            local key = 'available:' .. tostring(n)
+            if vm:obj_get_field(id, key) == nil then
+                vm:obj_set_field(id, key, value and true or false)
+            end
+        end
+    end
+    if type(raw.buttons) == 'table' then
+        for n, value in pairs(raw.buttons) do
+            local key = 'button:' .. tostring(n)
+            if vm:obj_get_field(id, key) == nil then
+                vm:obj_set_field(id, key, value and true or false)
+            end
+        end
+    end
+    if type(raw.missions) == 'table' then
+        for campaign_index, missions in pairs(raw.missions) do
+            if type(missions) == 'table' then
+                for mission_index, value in pairs(missions) do
+                    local key = 'mission:' .. tostring(campaign_index) .. ':'
+                        .. tostring(mission_index)
+                    if vm:obj_get_field(id, key) == nil then
+                        vm:obj_set_field(id, key, value and true or false)
+                    end
+                end
+            end
+        end
+    end
+    local available = setmetatable({}, {
+        __index = function(_, n)
+            return vm:obj_get_field(id, 'available:' .. tostring(n)) == true
+        end,
+        __newindex = function(_, n, value)
+            vm:obj_set_field(id, 'available:' .. tostring(n), value and true or false)
+        end,
+    })
+    local buttons = setmetatable({}, {
+        __index = function(_, n)
+            return vm:obj_get_field(id, 'button:' .. tostring(n)) == true
+        end,
+        __newindex = function(_, n, value)
+            vm:obj_set_field(id, 'button:' .. tostring(n), value and true or false)
+        end,
+    })
+    local mission_rows = {}
+    local missions = setmetatable({}, {
+        __index = function(_, campaign_index)
+            local existing = mission_rows[campaign_index]
+            if existing then return existing end
+            local row = setmetatable({}, {
+                __index = function(_, mission_index)
+                    return vm:obj_get_field(id, 'mission:' .. tostring(campaign_index)
+                        .. ':' .. tostring(mission_index)) == true
+                end,
+                __newindex = function(_, mission_index, value)
+                    vm:obj_set_field(id, 'mission:' .. tostring(campaign_index)
+                        .. ':' .. tostring(mission_index), value and true or false)
+                end,
+            })
+            mission_rows[campaign_index] = row
+            return row
+        end,
+    })
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'available' then return available end
+            if key == 'buttons' then return buttons end
+            if key == 'missions' then return missions end
+            if CAMPAIGN_MIGRATED_SET[key] then
+                local value = vm:obj_get_field(id, key)
+                if value ~= nil then return value end
+            end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            if key == 'available' then
+                for n, flag in pairs(value or {}) do
+                    vm:obj_set_field(id, 'available:' .. tostring(n), flag and true or false)
+                end
+                return
+            end
+            if key == 'buttons' then
+                for n, flag in pairs(value or {}) do
+                    vm:obj_set_field(id, 'button:' .. tostring(n), flag and true or false)
+                end
+                return
+            end
+            if key == 'missions' then
+                for campaign_index, row in pairs(value or {}) do
+                    for mission_index, flag in pairs(row) do
+                        vm:obj_set_field(id, 'mission:' .. tostring(campaign_index)
+                            .. ':' .. tostring(mission_index), flag and true or false)
+                    end
+                end
+                return
+            end
+            if CAMPAIGN_MIGRATED_SET[key] then
+                vm:obj_set_field(id, key, value)
+                return
+            end
+            raw[key] = value
+        end,
+    })
+    CAMPAIGN_PROXIES[proxy] = true
+    return proxy
+end
 
 -- Map metadata VM fields live under a fixed state id; the meta table is a
 -- proxy over a raw backing table so all non-migrated nested state (ui/save/
@@ -98,6 +257,9 @@ local META_PROXIES = setmetatable({}, { __mode = 'k' })
 local function make_meta_proxy(ctx, raw)
     local vm = ctx.handle.vm
     local id = META_STATE_ID
+    if type(raw.ui) == 'table' and not UI_PROXIES[raw.ui] then
+        raw.ui = make_ui_proxy(ctx, raw.ui)
+    end
     for _, key in ipairs(META_MIGRATED_KEYS) do
         if vm:obj_get_field(id, key) == nil and raw[key] ~= nil then
             vm:obj_set_field(id, key, raw[key])
@@ -332,8 +494,9 @@ function R.install(ctx, api)
 
     local function ui_state()
         local m = meta()
-        if not m.ui then
-            m.ui = {
+        local u = m.ui
+        if not u then
+            u = {
                 occlusion = true,
                 user_control = true,
                 user_ui = true,
@@ -343,8 +506,13 @@ function R.install(ctx, api)
                 forced_keys = {},
                 force_ui_cancel_count = 0,
             }
+            m.ui = u
         end
-        return m.ui
+        if not UI_PROXIES[u] then
+            u = make_ui_proxy(ctx, u)
+            m.ui = u
+        end
+        return u
     end
 
     local function save_state()
@@ -373,6 +541,10 @@ function R.install(ctx, api)
             c.buttons = c.buttons or {}
             if c.menu_race == nil then c.menu_race = RACE_HUMAN end
             if c.menu_race_ex == nil then c.menu_race_ex = 0 end
+        end
+        if not CAMPAIGN_PROXIES[c] then
+            c = make_campaign_proxy(ctx, c)
+            ctx.game.campaign = c
         end
         return c
     end
@@ -520,12 +692,10 @@ function R.install(ctx, api)
         local src = player_st(source_player, 'GetPlayerTaxRate')
         local oth = player_st(other_player, 'GetPlayerTaxRate')
         local res = H.integer(which_resource, 'GetPlayerTaxRate')
-        local m = meta().tax_rates
-        local a = m[src.index]
-        local b = a and a[oth.index]
-        local rate = b and b[res]
-        if rate == nil then return 0 end
-        return rate
+        local value = ctx.handle.vm:obj_get_field(META_STATE_ID,
+            'tax:' .. src.index .. ':' .. oth.index .. ':' .. res)
+        if value == nil then return 0 end
+        return value
     end
 
     common.SetPlayerTaxRate = function(_, source_player, other_player, which_resource, rate)
@@ -533,10 +703,8 @@ function R.install(ctx, api)
         local oth = player_st(other_player, 'SetPlayerTaxRate')
         local res = H.integer(which_resource, 'SetPlayerTaxRate')
         local value = H.integer(rate, 'SetPlayerTaxRate')
-        local m = meta().tax_rates
-        m[src.index] = m[src.index] or {}
-        m[src.index][oth.index] = m[src.index][oth.index] or {}
-        m[src.index][oth.index][res] = value
+        ctx.handle.vm:obj_set_field(META_STATE_ID,
+            'tax:' .. src.index .. ':' .. oth.index .. ':' .. res, value)
     end
 
     common.SetPlayerUnitsOwner = function(_, player, new_owner)
@@ -1188,6 +1356,9 @@ function R.install(ctx, api)
     end
     if not ctx.game.meta then
         ctx.game.meta = make_meta_proxy(ctx, new_meta())
+    end
+    if not ctx.game.campaign then
+        campaign()
     end
     api:impls_table('jass.common', common)
     return common
