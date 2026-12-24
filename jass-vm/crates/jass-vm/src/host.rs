@@ -1371,7 +1371,7 @@ impl Host {
             }
         );
 
-        return natives;
+        natives
     }
 }
 

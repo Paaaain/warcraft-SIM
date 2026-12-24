@@ -1,4 +1,8 @@
 #![allow(unsafe_code)]
+// The module is called by Lua's C loader with a valid lua_State, and keys in
+// the small hand-written FFI layer are intentionally byte slices with NUL.
+#![allow(clippy::manual_c_str_literals)]
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 //! Lua 5.3 C-module entry points for the Rust JASS virtual machine.
 //!

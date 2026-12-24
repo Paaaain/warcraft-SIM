@@ -322,7 +322,7 @@ endfunction
         "missing-native.j",
         "native Missing takes nothing returns nothing\nfunction main takes nothing returns nothing\n    call Missing()\nendfunction\n",
     );
-    match Engine::load(&[source.clone()], true) {
+    match Engine::load(std::slice::from_ref(&source), true) {
         Err(LoadError::Load(message)) => {
             assert!(message.contains("has no implementation"), "{message}")
         }

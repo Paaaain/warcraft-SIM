@@ -34,8 +34,9 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   Lua callbacks driven by SIM's trigger/scheduler.
 - Full Rust source, tests and rebuild instructions are in [jass-vm/README.md](jass-vm/README.md).
   To rebuild the DLL: `cd jass-vm`, `rustup target add i686-pc-windows-msvc`,
-  `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy the produced
-  `jass_vm.dll` to `bin/`.
+  `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy/rename the
+  produced `jass_vm_lua.dll` to `bin/jass_vm.dll` (`jass_vm_lua` is the cargo target name, kept
+  distinct from the CLI's PDB; the Lua entry point remains `luaopen_jass_vm`).
 
 ## Quick start
 

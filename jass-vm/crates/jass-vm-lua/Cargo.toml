@@ -8,7 +8,11 @@ license = "MIT"
 publish = false
 
 [lib]
-name = "jass_vm"
+# Keep the cdylib filename distinct from the `jass-vm.exe` CLI, whose MSVC
+# PDB would otherwise collide with the DLL's PDB in a workspace release build.
+# The Lua entry point is still `luaopen_jass_vm`; copy/rename the output to
+# `jass_vm.dll` when deploying it (see README).
+name = "jass_vm_lua"
 crate-type = ["cdylib"]
 
 [dependencies]

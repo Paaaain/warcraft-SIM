@@ -33,7 +33,8 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 - 完整 Rust 原始碼、測試與重建方式見 [jass-vm/README.md](jass-vm/README.md)。重建 DLL：
   `cd jass-vm` → `rustup target add i686-pc-windows-msvc` →
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`，把產生的
-  `jass_vm.dll` 放到 `bin/`。
+  `jass_vm_lua.dll` 複製並重新命名為 `bin/jass_vm.dll`（`jass_vm_lua` 是 cargo 目標名稱，
+  用於避開與 CLI 的 PDB 同名衝突；Lua 入口仍是 `luaopen_jass_vm`）。
 
 ## 快速開始
 
