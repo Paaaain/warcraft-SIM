@@ -499,7 +499,8 @@ function R.install(ctx, api)
     -- 本模块在 install 时就模拟了这一步（早于脚本加载，句柄算作基线）。
     -----------------------------------------------------------------------
     local function init_blizzard_globals()
-        if bjget 'bj_lastCreatedGroup' == nil then
+        local last_group = bjget 'bj_lastCreatedGroup'
+        if last_group == nil or not ctx.handle:is_valid(last_group) then
             bjset('bj_lastCreatedGroup', new_group())
         end
         if bjget 'bj_FORCE_ALL_PLAYERS' == nil then

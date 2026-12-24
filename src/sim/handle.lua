@@ -146,7 +146,12 @@ end
 function Handle:rec_of(value)
     if value == nil then return nil end
     if type(value) == 'table' then
-        return rawget(value, '__rec')
+        local rec = rawget(value, '__rec')
+        -- Unit-group membership now lives in the VM, so a group proxy left in a
+        -- global by a disposed runtime must not look valid in the new runtime.
+        -- (Other handle types still keep their legacy Lua state until migrated.)
+        if rec and rec.type == 'group' and rec.ctx ~= self.ctx then return nil end
+        return rec
     end
     if type(value) == 'number' then
         return self.recs[value]

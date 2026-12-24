@@ -8,7 +8,7 @@
 //! values into Lua callbacks.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{c_int, c_void};
 use std::rc::Rc;
 
@@ -55,6 +55,10 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetIntegerGameState",
     "SetFloatGameState",
     "SetTimeOfDayScale",
+    "GroupAddUnit",
+    "GroupRemoveUnit",
+    "GroupClear",
+    "IsUnitInGroup",
 ];
 
 #[derive(Clone, Debug)]
@@ -102,6 +106,12 @@ pub struct PoolEntry {
     pub weight: f64,
 }
 
+#[derive(Default)]
+pub struct GroupMembers {
+    pub list: Vec<u32>,
+    pub set: HashSet<u32>,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -131,6 +141,8 @@ pub struct Shared {
     pub hashtables: RefCell<HashtableBuckets>,
     /// Per-runtime unit/item pool entries: pool handle -> ordered weighted types.
     pub pools: RefCell<HashMap<u32, Vec<PoolEntry>>>,
+    /// Per-runtime unit-group membership: group handle -> ordered units + set.
+    pub groups: RefCell<HashMap<u32, GroupMembers>>,
 }
 
 impl Shared {
@@ -158,6 +170,7 @@ impl Shared {
             caches: RefCell::new(HashMap::new()),
             hashtables: RefCell::new(HashMap::new()),
             pools: RefCell::new(HashMap::new()),
+            groups: RefCell::new(HashMap::new()),
         })
     }
 
@@ -343,6 +356,101 @@ impl Shared {
             }
         }
         chosen
+    }
+
+    pub fn group_add(&self, handle: u32, unit: u32) -> bool {
+        let mut groups = self.groups.borrow_mut();
+        let members = groups.entry(handle).or_default();
+        if !members.set.insert(unit) {
+            return false;
+        }
+        members.list.push(unit);
+        true
+    }
+
+    pub fn group_remove(&self, handle: u32, unit: u32) -> bool {
+        let mut groups = self.groups.borrow_mut();
+        let Some(members) = groups.get_mut(&handle) else {
+            return false;
+        };
+        if !members.set.remove(&unit) {
+            return false;
+        }
+        if let Some(index) = members.list.iter().position(|entry| *entry == unit) {
+            members.list.remove(index);
+        }
+        true
+    }
+
+    pub fn group_clear(&self, handle: u32) {
+        self.groups.borrow_mut().remove(&handle);
+    }
+
+    pub fn group_contains(&self, handle: u32, unit: u32) -> bool {
+        self.groups
+            .borrow()
+            .get(&handle)
+            .is_some_and(|members| members.set.contains(&unit))
+    }
+
+    pub fn group_set_member(&self, handle: u32, unit: u32, member: bool) {
+        let mut groups = self.groups.borrow_mut();
+        let members = groups.entry(handle).or_default();
+        if member {
+            members.set.insert(unit);
+        } else {
+            members.set.remove(&unit);
+        }
+    }
+
+    pub fn group_list_len(&self, handle: u32) -> usize {
+        self.groups
+            .borrow()
+            .get(&handle)
+            .map_or(0, |members| members.list.len())
+    }
+
+    pub fn group_list_get(&self, handle: u32, index: usize) -> Option<u32> {
+        if index == 0 {
+            return None;
+        }
+        self.groups
+            .borrow()
+            .get(&handle)
+            .and_then(|members| members.list.get(index - 1).copied())
+    }
+
+    pub fn group_list_set(&self, handle: u32, index: usize, unit: u32) -> bool {
+        if index == 0 {
+            return false;
+        }
+        let mut groups = self.groups.borrow_mut();
+        let members = groups.entry(handle).or_default();
+        if index <= members.list.len() {
+            members.list[index - 1] = unit;
+            true
+        } else if index == members.list.len() + 1 {
+            members.list.push(unit);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn group_list_remove(&self, handle: u32, index: usize) -> bool {
+        if index == 0 {
+            return false;
+        }
+        let mut groups = self.groups.borrow_mut();
+        let Some(members) = groups.get_mut(&handle) else {
+            return false;
+        };
+        if index <= members.list.len() {
+            members.list.remove(index - 1);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -1832,6 +1940,62 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 time_scale_set_shared.set_time_scale(scale);
                 time_scale_set_shared.set_time_of_day_start(start);
                 Ok(None)
+            },
+        ),
+    );
+    let group_add_shared = shared.clone();
+    table.register(
+        "native GroupAddUnit takes group whichGroup, unit whichUnit returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                group_add_shared.group_add(
+                    handle_id_value(args.first()) as u32,
+                    handle_id_value(args.get(1)) as u32,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let group_remove_shared = shared.clone();
+    table.register(
+        "native GroupRemoveUnit takes group whichGroup, unit whichUnit returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                group_remove_shared.group_remove(
+                    handle_id_value(args.first()) as u32,
+                    handle_id_value(args.get(1)) as u32,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let group_clear_shared = shared.clone();
+    table.register(
+        "native GroupClear takes group whichGroup returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                group_clear_shared.group_clear(handle_id_value(args.first()) as u32);
+                Ok(None)
+            },
+        ),
+    );
+    let group_contains_shared = shared.clone();
+    table.register(
+        "native IsUnitInGroup takes unit whichUnit, group whichGroup returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(group_contains_shared.group_contains(
+                    handle_id_value(args.get(1)) as u32,
+                    handle_id_value(args.first()) as u32,
+                ))))
             },
         ),
     );

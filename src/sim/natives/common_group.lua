@@ -55,6 +55,58 @@ local function group_remove(state, unit_id)
     end
 end
 
+-- Group membership lives in the VM. `state.list` / `state.set` remain
+-- transparent proxies so common_group/bj/code_ext/JAPI keep their existing
+-- read/write patterns; assigning `{}` to either clears the VM membership.
+local function make_group_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local list_proxy = setmetatable({}, {
+        __len = function()
+            return vm:group_list_len(handle_id)
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            local unit_id = vm:group_list_get(handle_id, index)
+            if unit_id == nil then return nil end
+            local rec = ctx.handle:rec_of(unit_id)
+            return rec and ctx.handle:wrap(rec) or nil
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' then return end
+            if value == nil then
+                vm:group_list_remove(handle_id, index)
+                return
+            end
+            local unit_id = ctx.handle:id_of(value)
+            if unit_id and unit_id ~= 0 then
+                vm:group_list_set(handle_id, index, unit_id)
+            end
+        end,
+    })
+    local set_proxy = setmetatable({}, {
+        __index = function(_, unit_id)
+            return vm:group_contains(handle_id, unit_id)
+        end,
+        __newindex = function(_, unit_id, value)
+            vm:group_set(handle_id, unit_id, value and true or false)
+        end,
+    })
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'list' then return list_proxy end
+            if key == 'set' then return set_proxy end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'list' or key == 'set' then
+                vm:group_clear(handle_id)
+                return
+            end
+            rawset(t, key, value)
+        end,
+    })
+end
+
 function R.install(ctx, api)
     local common = {}
 
@@ -62,7 +114,10 @@ function R.install(ctx, api)
     -- 单位组
     -------------------------------------------------------------------
     common.CreateGroup = function()
-        return ctx.handle:create('group', { list = {}, set = {} })
+        local group = ctx.handle:create('group', {})
+        local rec = ctx.handle:rec_of(group)
+        rec.state = make_group_state(ctx, rec.id)
+        return group
     end
     common.DestroyGroup = function(_, group)
         local state = group_state(ctx, group, 'DestroyGroup')

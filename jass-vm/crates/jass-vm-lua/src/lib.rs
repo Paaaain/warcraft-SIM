@@ -872,6 +872,162 @@ unsafe extern "C" fn lua_pool_pick(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_group_add(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(unit_id)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "group add expects handle and unit id") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.group_add(handle as u32, unit_id as u32)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_group_remove(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(unit_id)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "group remove expects handle and unit id") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.group_remove(handle as u32, unit_id as u32)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_group_clear(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "group handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.group_clear(handle as u32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_group_contains(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(unit_id)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "group contains expects handle and unit id") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.group_contains(handle as u32, unit_id as u32)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_group_set_member(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(unit_id)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "group set expects handle and unit id") };
+    };
+    let member = unsafe { lua_toboolean(state, 4) } != 0;
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge
+        .shared
+        .group_set_member(handle as u32, unit_id as u32, member);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_group_list_len(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "group handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, bridge.shared.group_list_len(handle as u32) as i64) };
+    1
+}
+
+unsafe extern "C" fn lua_group_list_get(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "group list get expects handle and index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.shared.group_list_get(handle as u32, index as usize) {
+        Some(unit_id) => unsafe { lua_pushinteger(state, i64::from(unit_id)) },
+        None => unsafe { lua_pushnil(state) },
+    }
+    1
+}
+
+unsafe extern "C" fn lua_group_list_set(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index), Some(unit_id)) = (
+        unsafe { get_integer(state, 2) },
+        unsafe { get_integer(state, 3) },
+        unsafe { get_integer(state, 4) },
+    ) else {
+        return unsafe { push_error(state, "group list set expects handle, index and unit id") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .group_list_set(handle as u32, index as usize, unit_id as u32),
+            ),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_group_list_remove(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "group list remove expects handle and index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .group_list_remove(handle as u32, index as usize),
+            ),
+        )
+    };
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -1367,6 +1523,15 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "pool_remove", lua_pool_remove);
         set_module_function(state, module, "pool_clear", lua_pool_clear);
         set_module_function(state, module, "pool_pick", lua_pool_pick);
+        set_module_function(state, module, "group_add", lua_group_add);
+        set_module_function(state, module, "group_remove", lua_group_remove);
+        set_module_function(state, module, "group_clear", lua_group_clear);
+        set_module_function(state, module, "group_contains", lua_group_contains);
+        set_module_function(state, module, "group_set", lua_group_set_member);
+        set_module_function(state, module, "group_list_len", lua_group_list_len);
+        set_module_function(state, module, "group_list_get", lua_group_list_get);
+        set_module_function(state, module, "group_list_set", lua_group_list_set);
+        set_module_function(state, module, "group_list_remove", lua_group_list_remove);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

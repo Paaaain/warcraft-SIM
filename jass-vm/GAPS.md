@@ -57,6 +57,12 @@
   `day_length` VM 状态与 `set_game_state_hook`（SIM 以弱值盒注册 `check_game_state_event`），
   使 JASS 写入仍触发 game-state 边沿事件。`ctx.game.game_time` 改为 VM 代理。
   至此 `common_core.lua` 仅剩 `SaveGame` / `RestartGame` / `GetLocalizedHotkey`。
+- **状态型 common 第九切片（group）已迁移**：单位组成员表迁入 VM（有序 list + set）；
+  `GroupAddUnit`、`GroupRemoveUnit`、`GroupClear`、`IsUnitInGroup` 由 VM bridge 执行；
+  `state.list` / `state.set` 保留透明代理，`table.remove`/`ipairs`/`#` 等现有 bj/code_ext/JAPI
+  写法继续工作。`ForGroup`、枚举、`FirstOfGroup` 等世界遍历仍由 Lua 执行（状态在 VM）。
+  同时为 group 句柄增加跨 runtime 归属校验，避免已释放 runtime 的 `bj_lastCreatedGroup`
+  被新 runtime 误用，`bj` 初始化会重建失效的 `bj_lastCreatedGroup`。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -82,7 +88,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：933 个 common.j native 仍由 Lua 实现
+## 缺口 2：929 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -96,11 +102,11 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
 | `common_meta_ext.lua` | 66 |
-| `common_group.lua`（group/region/force/trackable） | 61 |
+| `common_group.lua`（region/force/trackable…；group 成员状态 + 4 个 group 原生已迁移） | 57 |
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **933** |
+| **合计** | **929** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -115,7 +121,7 @@ VM 内，则需要按子系统迁移状态模型。
 非状态存档/放置/常量桩（`SaveGameExists`、`LoadGame`、`SaveGameCache`、
 `ReloadGameCachesFromDisk`、`ReloadGame`、`GetGamePlacement`、`SetGamePlacement`、
 `GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected`）迁入 bridge；随后新增
-time/game state 4 个与 core setter 3 个，状态型合计 145 个。
+time/game state 4 个、core setter 3 个与 group 4 个，状态型合计 149 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；
