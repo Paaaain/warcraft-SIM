@@ -39,6 +39,15 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "UnitPoolRemoveUnitType",
     "ItemPoolAddItemType",
     "ItemPoolRemoveItemType",
+    "SaveGameExists",
+    "LoadGame",
+    "SaveGameCache",
+    "ReloadGameCachesFromDisk",
+    "ReloadGame",
+    "GetGamePlacement",
+    "SetGamePlacement",
+    "GetTournamentFinishSoonTimeRemaining",
+    "GetGameTypeSelected",
 ];
 
 #[derive(Clone, Debug)]
@@ -1473,6 +1482,88 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     int_value(args.get(1)) as i32,
                 );
                 Ok(None)
+            },
+        ),
+    );
+    table.register(
+        "native SaveGameExists takes string file returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(false)))
+            },
+        ),
+    );
+    table.register(
+        "native LoadGame takes string name, boolean doScoreScreen returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> { Ok(None) },
+        ),
+    );
+    table.register(
+        "native SaveGameCache takes gamecache whichCache returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(false)))
+            },
+        ),
+    );
+    table.register(
+        "native ReloadGameCachesFromDisk takes nothing returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(false)))
+            },
+        ),
+    );
+    table.register(
+        "native ReloadGame takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> { Ok(None) },
+        ),
+    );
+    table.register(
+        "native GetGamePlacement takes nothing returns placement",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Handle(Some(0))))
+            },
+        ),
+    );
+    table.register(
+        "native SetGamePlacement takes placement place returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> { Ok(None) },
+        ),
+    );
+    table.register(
+        "native GetTournamentFinishSoonTimeRemaining takes nothing returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> { Ok(Some(Value::Real(0))) },
+        ),
+    );
+    table.register(
+        "native GetGameTypeSelected takes nothing returns gametype",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Handle(Some(0))))
             },
         ),
     );

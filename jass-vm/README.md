@@ -193,6 +193,13 @@ Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` 
 `game_type_supported` / `game_type_set` / `pool_add` / `pool_remove` / `pool_clear` /
 `pool_pick`。
 
+### core 非状态桩
+
+`SaveGameExists`、`LoadGame`、`SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、
+`GetGamePlacement`、`SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、
+`GetGameTypeSelected` 共 9 个函数已由 bridge 直接返回兼容默认值（不持有状态，也不计入
+138 个状态型迁移）。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -217,7 +224,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 6 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 已迁入 VM；其余 949 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 6 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 已迁入 VM；另有 9 个 core 非状态桩；其余 940 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

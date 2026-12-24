@@ -52,7 +52,8 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
   instead of the Lua hook. Apart from the 138 migrated stateful natives, stateful
-  common.j natives are still bound from Lua through the VM native API for now. These changes live on
+  common.j natives are still bound from Lua through the VM native API for now. Nine core
+  non-stateful save/placement/constant stubs were also moved into the bridge. These changes live on
   `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
 - **Stateful common migration: RNG slice**: `SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
   state now lives in the VM bridge (xorshift64*, sequence-compatible with SIM `U.rng`);
@@ -74,6 +75,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   `SetGameTypeSupported` and unit/item pool weights now live in VM state; `ctx.game.ended`
   is a proxy field, and `PlaceRandom*` selects with VM RNG from VM pool state while Lua
   still creates the world objects.
+- **Core save/placement/constant stubs**: `SaveGameExists`, `LoadGame`, `SaveGameCache`,
+  `ReloadGameCachesFromDisk`, `ReloadGame`, `GetGamePlacement`, `SetGamePlacement`,
+  `GetTournamentFinishSoonTimeRemaining` and `GetGameTypeSelected` now return compatible
+  defaults from the bridge.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,
