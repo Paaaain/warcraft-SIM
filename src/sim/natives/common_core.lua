@@ -168,8 +168,9 @@ function R.install(ctx, api)
         return ctx.rng:next_real_range(H.real(low, 'GetRandomReal'), H.real(high, 'GetRandomReal'))
     end
     common.SetRandomSeed = function(_, seed)
-        ctx.rng = U.rng(H.integer(seed, 'SetRandomSeed'))
-        ctx.game.random_seed = H.integer(seed, 'SetRandomSeed')
+        local value = H.integer(seed, 'SetRandomSeed')
+        ctx.rng:seed(value)
+        ctx.game.random_seed = value
     end
 
     -------------------------------------------------------------------

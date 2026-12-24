@@ -17,6 +17,7 @@ pub mod common;
 pub mod handles;
 pub mod host;
 pub mod lua_runtime;
+pub mod rng;
 
 use std::fmt;
 
@@ -29,6 +30,7 @@ pub use ow3_jass::vm::{NativeFn, Natives, RuntimeError, Vm};
 pub use handles::{FIRST_HANDLE_ID, HandleAllocator, HandleStats};
 pub use host::Host;
 pub use lua_runtime::{LuaCheckResult, check_lua_files, find_lua_runtime};
+pub use rng::Rng;
 
 /// One JASS source file with a display name used in diagnostics.
 #[derive(Clone, Debug)]

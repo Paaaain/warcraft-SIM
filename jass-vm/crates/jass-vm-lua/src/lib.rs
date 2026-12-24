@@ -477,6 +477,45 @@ unsafe extern "C" fn lua_check(state: *mut c_void) -> c_int {
     }
 }
 
+unsafe extern "C" fn lua_rng_seed(state: *mut c_void) -> c_int {
+    let seed = if unsafe { lua_type(state, 2) } == LUA_TNIL {
+        None
+    } else {
+        match unsafe { get_integer(state, 2) } {
+            Some(value) => Some(value),
+            None => return unsafe { push_error(state, "RNG seed must be an integer") },
+        }
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.seed_rng(seed);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_rng_next_int(state: *mut c_void) -> c_int {
+    let Some(low) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "low bound must be an integer") };
+    };
+    let Some(high) = (unsafe { get_integer(state, 3) }) else {
+        return unsafe { push_error(state, "high bound must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushinteger(state, bridge.shared.next_random_int(low, high)) };
+    1
+}
+
+unsafe extern "C" fn lua_rng_next_real(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushnumber(state, bridge.shared.next_random_real()) };
+    1
+}
+
 unsafe extern "C" fn lua_register_native(state: *mut c_void) -> c_int {
     let name = match unsafe { read_string_argument(state, 2, "native name") } {
         Ok(value) => value,
@@ -581,6 +620,9 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "warnings", lua_warnings);
         set_module_function(state, module, "function_index", lua_function_index);
         set_module_function(state, module, "check", lua_check);
+        set_module_function(state, module, "rng_seed", lua_rng_seed);
+        set_module_function(state, module, "rng_next_int", lua_rng_next_int);
+        set_module_function(state, module, "rng_next_real", lua_rng_next_real);
         set_module_function(state, module, "handle_alloc", lua_handle_alloc);
         set_module_function(state, module, "handle_release", lua_handle_release);
         set_module_function(state, module, "handle_count", lua_handle_count);

@@ -103,6 +103,8 @@ local id, seq = vm:handle_alloc('unit')
 vm:handle_release(id)
 vm:handle_stats()  -- {created, destroyed, alive, max_id, next_id, counts}
 vm:handle_count('unit')
+-- 状态型 common 首个切片：RNG 状态在 VM（bridge）内，SIM ctx.rng 为适配器
+vm:rng_seed(123); vm:rng_next_int(1, 10); vm:rng_next_real()
 
 -- 非 common.j 的 native 可通过 VM 的 Lua native API 逐个注册；
 -- 回调签名与 set_native_hook 相同，优先级高于通用 hook。
@@ -129,6 +131,18 @@ native、不需要 Lua hook 或 native 实现**；输入同样自动加上 VM �
 error 含 `file/line/column/message`。SIM 的 `run.cmd <脚本> --check` 就是用它来做
 `war3map.j` 的离线检查（同时递归检查项目 `.lua` 语法）。
 
+### 状态型 common：RNG 切片
+
+`SetRandomSeed`、`GetRandomInt`、`GetRandomReal` 已从 Lua hook 迁到 VM bridge：
+
+- VM 使用 `crates/jass-vm/src/rng.rs` 的 xorshift64* `Rng`，与 SIM
+  `sim.util.U.rng` 的种子变换、`next_int`/`next_real` 序列位级一致；
+- bridge 的 `Shared` 持有每 runtime 的 RNG 状态；DLL 暴露
+  `vm:rng_seed(seed)`、`vm:rng_next_int(low, high)`、`vm:rng_next_real()`；
+- SIM 的 `ctx.rng` 已改为 VM 适配器，所以 JASS `GetRandomInt/GetRandomReal`
+  与 Lua 的 `jass.common.*`、AI/BJ/战斗等调用共享同一条随机序列；
+- `Host` 内置 RNG 也改用同一算法，Rust CLI/嵌入方的随机序列与 SIM 对齐。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -153,7 +167,8 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定；后续按子系统迁移这些实现与状态。
+API 由 Lua 绑定（RNG 3 个已迁入 VM；其余 1084 个见 [GAPS.md](GAPS.md)）；后续按子系统
+迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：
 从 `0x100000` 起分配、不复用 ID，维护 created/destroyed/alive/max 与按类型 counts。
@@ -177,8 +192,8 @@ cargo build --release
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**54 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 8 个、common 内置 2 个、check-only 1 个、核心 common 加载 1 个、HandleAllocator 1 个、CLI 4 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
+当前测试：**55 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、common 内置 2 个、check-only 1 个、核心 common 加载 1 个、RNG 1 个、HandleAllocator 1 个、CLI 4 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
 尚未补齐的 VM 项（1.32 API 目录、状态型 common 实现、静态检查边界）见

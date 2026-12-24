@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_int, c_void};
 use std::rc::Rc;
 
-use jass_vm::{Engine, HandleAllocator, SourceFile, Value};
+use jass_vm::{Engine, HandleAllocator, Rng, SourceFile, Value};
 use ow3_jass::ast::{
     BinaryOperator, Call, Declaration, Expression, ExpressionKind, Function, Native, Script,
     Statement, StatementKind, UnaryOperator,
@@ -23,6 +23,7 @@ use ow3_jass::vm::RuntimeError;
 use crate::ffi::*;
 
 const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
+const BRIDGE_STATEFUL_NATIVES: &[&str] = &["SetRandomSeed", "GetRandomInt", "GetRandomReal"];
 
 pub struct Shared {
     pub lua: *mut c_void,
@@ -31,6 +32,8 @@ pub struct Shared {
     /// They take precedence over the generic native hook.
     pub native_refs: RefCell<HashMap<String, i32>>,
     pub warnings: RefCell<Vec<String>>,
+    /// Per-runtime RNG state shared by JASS natives and the SIM Lua adapter.
+    pub rng: Cell<Rng>,
 }
 
 impl Shared {
@@ -40,7 +43,28 @@ impl Shared {
             hook_ref: Cell::new(-1),
             native_refs: RefCell::new(HashMap::new()),
             warnings: RefCell::new(Vec::new()),
+            rng: Cell::new(Rng::new(None)),
         })
+    }
+
+    pub fn seed_rng(&self, seed: Option<i64>) {
+        let mut rng = self.rng.get();
+        rng.seed(seed);
+        self.rng.set(rng);
+    }
+
+    pub fn next_random_int(&self, min: i64, max: i64) -> i64 {
+        let mut rng = self.rng.get();
+        let value = rng.next_int(min, max);
+        self.rng.set(rng);
+        value
+    }
+
+    pub fn next_random_real(&self) -> f64 {
+        let mut rng = self.rng.get();
+        let value = rng.next_real();
+        self.rng.set(rng);
+        value
     }
 }
 
@@ -610,6 +634,72 @@ fn invoke_hook(
     result
 }
 
+fn int_value(value: Option<&Value>) -> i64 {
+    match value {
+        Some(Value::Integer(value)) => i64::from(*value),
+        Some(Value::Real(bits)) => i64::from(f32::from_bits(*bits) as i32),
+        _ => 0,
+    }
+}
+
+fn real_value(value: Option<&Value>) -> f32 {
+    match value {
+        Some(Value::Real(bits)) => f32::from_bits(*bits),
+        Some(Value::Integer(value)) => *value as f32,
+        _ => 0.0,
+    }
+}
+
+/// Stateful common.j natives implemented by the VM DLL before the Lua hook.
+/// RNG state lives in [`Shared`] so `ctx.rng` in SIM and JASS see one sequence.
+fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &Rc<Shared>) {
+    let seed_shared = shared.clone();
+    table.register(
+        "native SetRandomSeed takes integer seed returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                seed_shared.seed_rng(Some(int_value(args.first())));
+                Ok(None)
+            },
+        ),
+    );
+    let int_shared = shared.clone();
+    table.register(
+        "native GetRandomInt takes integer lowBound, integer highBound returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let low = int_value(args.first());
+                let high = int_value(args.get(1));
+                Ok(Some(Value::Integer(
+                    int_shared.next_random_int(low, high) as i32
+                )))
+            },
+        ),
+    );
+    let real_shared = shared.clone();
+    table.register(
+        "native GetRandomReal takes real lowBound, real highBound returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let mut low = real_value(args.first());
+                let mut high = real_value(args.get(1));
+                if low > high {
+                    std::mem::swap(&mut low, &mut high);
+                }
+                let unit = real_shared.next_random_real();
+                let value = f64::from(low) + (f64::from(high) - f64::from(low)) * unit;
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+}
+
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {
     value_from_lua(state, index, type_name).map(|value| value.unwrap_or(Value::Null))
 }
@@ -774,11 +864,15 @@ impl Bridge {
         let shared = self.shared.clone();
         let hook_enabled = shared.hook_ref.get() >= 0;
         let engine = Engine::load_with_natives(&sources, false, |_host, table| {
+            register_bridge_stateful_natives(table, &shared);
             if !hook_enabled {
                 return;
             }
             for spec in &native_specs {
                 if jass_vm::common::is_pure_native(&spec.name) {
+                    continue;
+                }
+                if BRIDGE_STATEFUL_NATIVES.contains(&spec.name.as_str()) {
                     continue;
                 }
                 if RESERVED_NATIVES.contains(&spec.name.as_str()) {

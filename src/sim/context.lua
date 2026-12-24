@@ -18,6 +18,20 @@ Ctx.__index = Ctx
 
 local MAX_OUTPUT = 20000
 
+-- RNG 状态由 JASS VM（DLL bridge）持有；Lua 侧只保留同接口适配器。
+-- 这样 common.GetRandomInt/GetRandomReal 与 JASS 调用共享同一序列，
+-- 同时 AI/BJ/战斗等 Lua 代码继续使用 ctx.rng:next_int/next_real_range。
+local function make_vm_rng(vm)
+    local rng = {}
+    function rng:seed(seed) return vm:rng_seed(seed) end
+    function rng:next_int(min, max) return vm:rng_next_int(min, max) end
+    function rng:next_real() return vm:rng_next_real() end
+    function rng:next_real_range(min, max)
+        return min + (max - min) * vm:rng_next_real()
+    end
+    return rng
+end
+
 -----------------------------------------------------------------------------
 -- 构造
 -----------------------------------------------------------------------------
@@ -28,7 +42,6 @@ function Ctx.new(opts)
         cfg = opts,
         simRoot = opts.sim_root or '.',
         db = nil,          -- 由 runtime 注入
-        rng = U.rng(opts.seed),
         players = {},      -- index -> 玩家句柄
         player_by_id = {}, -- index -> 状态
         unit_types = {},   -- 单位类型 id -> 元信息
@@ -56,6 +69,8 @@ function Ctx.new(opts)
         stats = { events = 0, conditions = 0, actions = 0, native_calls = 0 },
     }, Ctx)
     self.handle = Handle.new(self)
+    self.rng = make_vm_rng(self.handle.vm)
+    self.rng:seed(opts.seed)
     self.sched = Sched.new(self)
     self.errors = Errors.new(self)
     self.leak = Leak.new(self)

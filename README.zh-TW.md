@@ -46,8 +46,11 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common.j 仍暫由 VM native API 綁定 SIM。目前改動僅在
-  `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 RNG 3 個外仍暫由 VM native API
+  綁定 SIM。目前改動僅在 `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
+- **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
+  的狀態已移入 VM bridge（xorshift64*，與 SIM `U.rng` 序列一致）；`ctx.rng` 改為 VM
+  適配器，JASS 與 Lua／AI／BJ／戰鬥呼叫共享同一條隨機序列。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

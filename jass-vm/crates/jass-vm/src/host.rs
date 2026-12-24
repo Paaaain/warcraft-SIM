@@ -145,7 +145,7 @@ pub(crate) struct HostState {
     wakeups: Vec<Wakeup>,
     next_seq: u64,
     now: f64,
-    rng_state: u32,
+    rng: crate::Rng,
     outputs: Vec<String>,
     errors: Vec<String>,
     current_trigger: Option<u32>,
@@ -165,7 +165,7 @@ impl HostState {
             wakeups: Vec::new(),
             next_seq: 0,
             now: 0.0,
-            rng_state: 0x9e37_79b9,
+            rng: crate::Rng::new(None),
             outputs: Vec::new(),
             errors: Vec::new(),
             current_trigger: None,
@@ -888,8 +888,9 @@ impl Host {
             host,
             "native SetRandomSeed takes integer seed returns nothing",
             |_vm, args| {
-                let seed = int_arg(args, 0) as u32;
-                host.borrow_mut().rng_state = if seed == 0 { 0x6d2b_79f5 } else { seed };
+                host.borrow_mut()
+                    .rng
+                    .seed(Some(i64::from(int_arg(args, 0))));
                 Ok(None)
             }
         );
@@ -897,16 +898,11 @@ impl Host {
             host,
             "native GetRandomInt takes integer lowBound, integer highBound returns integer",
             |_vm, args| {
-                let (low, high) = (int_arg(args, 0) as i64, int_arg(args, 1) as i64);
-                let (low, high) = if low <= high {
-                    (low, high)
-                } else {
-                    (high, low)
-                };
-                let value = next_random(&host);
-                let span = (high - low + 1) as u64;
-                let result = low + (u64::from(value) % span) as i64;
-                Ok(Some(Value::Integer(result as i32)))
+                let value = host
+                    .borrow_mut()
+                    .rng
+                    .next_int(int_arg(args, 0) as i64, int_arg(args, 1) as i64);
+                Ok(Some(Value::Integer(value as i32)))
             }
         );
         reg!(
@@ -918,9 +914,9 @@ impl Host {
                 if low > high {
                     std::mem::swap(&mut low, &mut high);
                 }
-                let unit = next_random(&host) as f64 / f64::from(u32::MAX);
-                let value = low + (high - low) * unit as f32;
-                Ok(Some(Value::Real(value.to_bits())))
+                let unit = host.borrow_mut().rng.next_real();
+                let value = f64::from(low) + (f64::from(high) - f64::from(low)) * unit;
+                Ok(Some(Value::Real((value as f32).to_bits())))
             }
         );
         reg!(
@@ -1378,17 +1374,4 @@ impl Host {
 
         natives
     }
-}
-
-fn next_random(host: &Host) -> u32 {
-    let mut state = host.borrow_mut();
-    let mut x = state.rng_state;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    if x == 0 {
-        x = 0x6d2b_79f5;
-    }
-    state.rng_state = x;
-    x
 }
