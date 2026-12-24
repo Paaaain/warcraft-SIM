@@ -1,4 +1,7 @@
-use jass_vm::{Engine, LoadError, RunStats, SourceFile, run_sources};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use jass_vm::{Engine, LoadError, RunStats, SourceFile, Value, run_sources};
 
 const CORE: &str = include_str!("../../../prelude/core.j");
 
@@ -347,4 +350,72 @@ endfunction
     )
     .unwrap_err();
     assert!(matches!(check_error, LoadError::Check { .. }));
+}
+
+#[test]
+fn custom_natives_can_be_registered_and_override_builtins() {
+    let script = SourceFile::new(
+        "custom.j",
+        r#"
+native AddMul takes integer a, integer b, integer c returns integer
+function main takes nothing returns nothing
+    call Print(I2S(AddMul(2, 3, 4)))
+endfunction
+"#,
+    );
+    let sources = [SourceFile::new("<core>", CORE), script];
+    let mut engine = Engine::load_with_natives(&sources, true, |_host, natives| {
+        natives.register(
+            "native AddMul takes integer a, integer b, integer c returns integer",
+            Rc::new(|_vm, args| {
+                let (Value::Integer(a), Value::Integer(b), Value::Integer(c)) =
+                    (&args[0], &args[1], &args[2])
+                else {
+                    unreachable!()
+                };
+                Ok(Some(Value::Integer(a + b * c)))
+            }),
+        );
+    })
+    .expect("custom native satisfies strict load");
+    let stats = engine.run_entry(None, 0.0, 100).expect("run custom native");
+    assert!(
+        stats.runtime_errors.is_empty(),
+        "{:?}",
+        stats.runtime_errors
+    );
+    assert_eq!(stats.output, vec!["14"]);
+    assert!(stats.stub_calls.is_empty());
+
+    // A custom registration may also replace a built-in host implementation.
+    let captured = Rc::new(RefCell::new(Vec::new()));
+    let sink = captured.clone();
+    let script = SourceFile::new(
+        "override.j",
+        "function main takes nothing returns nothing\n call Print(\"overridden\")\nendfunction\n",
+    );
+    let sources = [SourceFile::new("<core>", CORE), script];
+    let mut engine = Engine::load_with_natives(&sources, true, move |_host, natives| {
+        natives.register(
+            "native Print takes string s returns nothing",
+            Rc::new(move |_vm, args| {
+                if let Value::String(Some(text)) = &args[0] {
+                    sink.borrow_mut().push(text.to_string());
+                }
+                Ok(None)
+            }),
+        );
+    })
+    .expect("override Print");
+    let stats = engine.run_entry(None, 0.0, 100).expect("run override");
+    assert!(
+        stats.runtime_errors.is_empty(),
+        "{:?}",
+        stats.runtime_errors
+    );
+    assert!(
+        stats.output.is_empty(),
+        "default host output should be replaced"
+    );
+    assert_eq!(*captured.borrow(), vec!["overridden".to_owned()]);
 }

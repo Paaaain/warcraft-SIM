@@ -86,3 +86,50 @@ fn cli_validation_and_strict_natives() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_checks_lua_syntax_and_detects_errors() {
+    let dir = std::env::temp_dir().join("jass-vm-lua-cli-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("nested")).expect("temp dir");
+    let good = dir.join("good.lua");
+    std::fs::write(
+        &good,
+        "local function add(a, b)\n  return a + b\nend\nprint(add(1, 2))\n",
+    )
+    .expect("write good");
+    std::fs::write(
+        dir.join("nested").join("ok.lua"),
+        "local t = { a = 1, [\"b\"] = 2 }\nfor k, v in pairs(t) do print(k, v) end\n",
+    )
+    .expect("write nested");
+
+    let output = Command::new(binary())
+        .args(["lua-check", dir.to_str().unwrap()])
+        .output()
+        .expect("lua-check dir");
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("checked 2 Lua file(s) OK"));
+
+    let output = Command::new(binary())
+        .args(["--check", good.to_str().unwrap()])
+        .output()
+        .expect("--check lua auto-detect");
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 Lua file(s) OK"));
+
+    let bad = dir.join("bad.lua");
+    // An unresolved goto is rejected by Lua's compiler; this also confirms
+    // the check really uses the bundled Lua runtime, not a regex/parser.
+    std::fs::write(&bad, "goto missing\n").expect("write bad");
+    let output = Command::new(binary())
+        .args(["lua-check", dir.to_str().unwrap()])
+        .output()
+        .expect("lua-check error");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("bad.lua:"), "{stderr}");
+    assert!(stderr.contains("no visible label 'missing'"), "{stderr}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

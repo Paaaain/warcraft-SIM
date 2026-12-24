@@ -1,146 +1,96 @@
-# 魔兽虚拟 SIM · Warcraft III Lua 离线模拟器
+# jass-vm — Rust 源码级 JASS 虚拟机
 
 **简体中文** | [English](README.en.md) | [繁體中文](README.zh-TW.md)
 
-在 Windows 上不启动 Warcraft III，直接加载地图/框架的 Lua 源码，推进虚拟时间，
-定位错误与句柄泄漏，并验证物编、JASS 初始化和地图逻辑。项目同时是一个通用 **AI Skill**：
-放到任意魔兽地图仓库的 `.github\skills\warcraft-sim\` 即可让 AI 按统一流程使用 SIM。
+本分支（`feat/jass-vm-rust`）只保留 **Rust** 相关的 JASS/Lua 工具代码与数据：源码级 JASS
+虚拟机、内置宿主、命令行、最小 prelude、上游规范/许可证、示例和测试。原 Lua SIM 运行时代码
+不在此分支。
 
-## 核心能力
+## 功能
 
-- **语法与运行错误**：Lua 5.3.5 真实执行，捕获语法 / 加载 / 回调错误、nil 访问、参数类型错误与死循环。
-- **虚拟时间**：计时器、触发器、事件、调度器回调按虚拟时钟推进，支持 `--warmup`、`--sample`。
-- **句柄与泄漏**：追踪 location、group、timer、trigger、frame 等句柄的创建/销毁/引用，报告泄漏位置与销毁后使用。
-- **JASS native**：`jass.common` / `code` / `japi` / `ai` 注解 native 3490/3490 有本地实现；多数为状态建模，不等同真实引擎。
-- **物编数据**：`jass.slk` 从 `data/lni/Custom/*.ini` 读取基础对象；`--map` 叠加地图 `table/*.ini`。
-- **JASS 初始化**：`jass.globals` 解析 `war3map.j`，解释常见 `config`→`main` 初始化调用链（JASS 子集）。
-- **宿主库**：`jass.log/console/runtime/debug/hook/bignum/message/selector/storm` 等；`jass.japi` 兼容常见平台扩展。
-- **战斗辅助**：基于物编的简化伤害/护甲/攻防/攻速/射程模拟与 `sim.combat` 接口。
-- **AI Skill**：一次性 `sim` 断言脚本、报告输出、明确的能力边界和安装器。
+- **完整 JASS 语言**（Warcraft III 1.27b 语义）：词法/语法、类型检查、字节码编译与执行；
+  支持 1.29 整数 `%` 扩展。
+- 变量/常量/数组/递归/代码值/全部表达式/短路求值/`if`/`loop`/`return`/`debug`。
+- 32 位整数回绕、确定性软浮点实数、每线程 300,000 操作上限、线程休眠/恢复与错误隔离。
+- 内置宿主：转换、字符串、数学、随机、输出、计时器、触发器/条件/动作、
+  `TriggerSleepAction`、`ExecuteFunc`、玩家/句柄与 `GetHandleId`。
+- 未实现的游戏 native 可按声明返回默认 stub（`--strict-natives` 可要求全部实现）。
+- **Lua 语法检查**：Rust 调用随附的现成 Lua 5.3 运行时编译检查，不执行 Lua；可递归检查地图 `.lua` 文件。
+- **自定义 native 注册**：`Engine::load_with_natives` 在加载前注册；可新增或覆盖内置实现。
 
 ## 快速开始
 
-需要 Windows 与 PowerShell / cmd；`bin\lua53.exe`、`bin\lua53.dll` 已随仓库提供。
-如果运行时不完整，执行 `setup.cmd` 修复或下载官方 Lua 5.3 运行时。
-
-```powershell
-# 查看命令行帮助
-.\run.cmd --help
-
-# 只检查语法
-.\run.cmd "D:\MyMap\scripts\main.lua" --check
-
-# 加载冒烟（0 秒，列出未实现 native，暂不检查初始化常驻句柄）
-.\run.cmd "D:\MyMap\scripts\main.lua" --path "D:\MyMap\scripts" --time 0 --stubs 20 --no-leak --verbose
-
-# 推进 10 秒，读取地图物编和 LNI 工程
-.\run.cmd "D:\MyMap\scripts\main.lua" --path "D:\MyMap\scripts" --map "D:\MyMap\package" --time 10 --sample 1 --json "D:\MyMap\build\sim-tmp\run.json"
-```
-
-`run.cmd` 会从自身位置解析运行器和数据目录，可以从任意当前目录调用；地图路径建议使用绝对路径。
-退出码：`0` 正常，`1` 有错误或 strict 泄漏，`2` 参数或环境错误。
-
-### 常用选项
-
-| 选项 | 作用 |
-| --- | --- |
-| `--check` | 只检查语法，不执行脚本 |
-| `--time N` | 加载后推进 N 秒虚拟时间 |
-| `--warmup N` | 先推进 N 秒再建立泄漏基线 |
-| `--sample N` | 每 N 秒采样一次句柄数量 |
-| `--no-leak` / `--strict` / `--no-strict` | 控制泄漏检查与退出码 |
-| `--stubs [N]` | 列出未实现的 native |
-| `--verbose` | 显示 print、日志和游戏消息 |
-| `--json FILE` / `--md FILE` | 导出 JSON / Markdown 报告 |
-| `--path DIR` | 追加 Lua 模块搜索目录，可重复 |
-| `--map DIR` | 地图工程 / `table` 目录，读取 LNI 物编并自动发现 `war3map.j` |
-| `--data DIR` | `jass.storm`、生成文件、`excel_data.lua` 的数据目录 |
-| `--war3map-j FILE` | 显式指定 JASS 初始化脚本 |
-| `--compat [5.1]` | 兼容旧地图的 Lua 5.1 接口 |
-
-完整参数与运行模型见 [SKILL.md](SKILL.md) 和 `run.cmd --help`。
-
-## Rust JASS 虚拟机
-
-本分支新增独立 Rust 子项目 [jass-vm/](jass-vm/README.md)：包含 JASS 词法/语法/类型检查、
-字节码编译与虚拟执行，覆盖经典 JASS 1.27b 语义，并支持 1.29 引入的整数 `%`。
-它自带最小 prelude、转换/字符串/数学/随机 native、计时器、触发器、`TriggerSleepAction`
-和 `ExecuteFunc`；完整 JASS 游戏 native 仍由宿主提供。
+要求 Rust 1.85+（本机以 Rust 1.100 验证）；零第三方 crates，可离线构建。
 
 ```powershell
 cd jass-vm
 cargo test --offline --workspace
 cargo run --release -- examples/hello.j --time 1
+cargo run --release -- examples/triggers.j --time 1
+
+# JASS 类型检查 / Lua 语法检查
 cargo run --release -- --prelude <Common.j> --prelude <Blizzard.j> --check <war3map.j>
+cargo run --release -- lua-check <地图脚本目录>
+cargo run --release -- --check <单个文件.lua>
 ```
 
-`jass-vm/` 的核心解析器/类型检查/字节码/VM 与确定性实数运算基于 MIT/Apache-2.0 的
-openwar3 `ow3-jass`、`ow3-math`（详见 `jass-vm/licenses/` 与 `THIRD_PARTY_NOTICES.md`）。
-它是源码级 JASS 虚拟机，不是 vJASS 编译器或完整魔兽引擎；边界见 [jass-vm/README.md](jass-vm/README.md)。
+也可使用 `cargo build --release` 后运行 `jass-vm\target\release\jass-vm.exe`。
 
-## 作为 AI Skill 使用
+## 自定义 native（Rust 嵌入）
 
-把**整个项目目录**放到地图仓库的 `.github\skills\warcraft-sim\`，或用内置安装器：
+```rust
+use jass_vm::{Engine, SourceFile, Value};
+use std::rc::Rc;
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" -TargetProject "D:\MyMap" -Force
+let sources = [
+    SourceFile::from_path("prelude/core.j")?,
+    SourceFile::new(
+        "custom.j",
+        "native AddMul takes integer a, integer b, integer c returns integer\n\
+         function main takes nothing returns nothing\n\
+         call Print(I2S(AddMul(2, 3, 4)))\nendfunction",
+    ),
+];
+let mut engine = Engine::load_with_natives(&sources, true, |_host, natives| {
+    natives.register(
+        "native AddMul takes integer a, integer b, integer c returns integer",
+        Rc::new(|_vm, args| {
+            let (Value::Integer(a), Value::Integer(b), Value::Integer(c)) =
+                (&args[0], &args[1], &args[2])
+            else { unreachable!() };
+            Ok(Some(Value::Integer(a + b * c)))
+        }),
+    );
+})?;
+let stats = engine.run_entry(None, 0.0, 100_000)?;
 ```
 
-安装后 AI 从该 skill 目录的 [SKILL.md](SKILL.md) 获取触发场景、标准工作流、命令速查和安全边界；
-安装器只复制运行器、源码、数据、Skill 资料和许可声明，不修改地图脚本，也不会自动提交或推送。
+完整 API、CLI、Lua 检查范围和测试说明见 [jass-vm/README.md](jass-vm/README.md)。
 
-- [SKILL.md](SKILL.md)：Agent Skill 主入口
-- [references/recipes.md](references/recipes.md)：常用命令与一次性 `sim` 检查脚本模板
-- [references/boundaries.md](references/boundaries.md)：能力 / 非能力对照表
-- [tools/install_skill.ps1](tools/install_skill.ps1)：Skill 安装器
-
-## 目录结构
+## 目录
 
 ```text
 .
-├─ SKILL.md                    # AI Skill 入口与使用规范
-├─ references/                 # Skill 边界与配方
-├─ tools/install_skill.ps1     # 安装到地图仓库
-├─ run.cmd / run.lua           # 运行器
-├─ setup.cmd / setup.ps1       # Lua 运行时修复/下载
-├─ bin/                        # Lua 5.3.5 与 LNI 解析库
-├─ src/                        # SIM 源码
-├─ data/                       # api_db、meta 与 LNI 物编基础数据
-├─ jass-vm/                    # Rust JASS 虚拟机（独立 Cargo workspace）
-├─ LICENSE / THIRD_PARTY_NOTICES.md
-└─ README*.md                  # 多语言说明
+├─ jass-vm/                    # Rust Cargo workspace
+│  ├─ crates/jass-vm/          # VM 宿主、CLI、Lua 语法检查器
+│  ├─ crates/ow3-jass/         # JASS 词法/语法/类型/字节码/VM（openwar3）
+│  ├─ crates/ow3-math/         # Warcraft 确定性实数运算（openwar3）
+│  ├─ prelude/core.j           # 内置最小 JASS prelude
+│  ├─ examples/                # JASS 示例
+│  ├─ specs/                   # 语言/数学规范与表
+│  ├─ licenses/                # 上游许可证
+│  └─ vendor/lua/              # 现成 Lua 5.3.5 运行时（仅用于 Lua 检查）
+├─ README*.md
+├─ LICENSE
+└─ THIRD_PARTY_NOTICES.md
 ```
 
-云端仓库只保留运行、Skill 功能相关文件及本说明；本地开发用的 `tests/`、`examples/`、
-`docs/`、`third_party/` 和 `test.cmd` 等已加入 `.gitignore`，不随仓库发布。
+## 边界
 
-## 物编与数据
+这是 **JASS 语言虚拟机**，不是 vJASS 编译器或完整魔兽引擎：不包含单位/技能/地形/寻路等
+游戏逻辑，游戏 native 默认为 stub；计时器是简化 `f64` 秒调度，随机数和 `StringHash`
+是宿主近似实现；Lua 通过现成 5.3 运行时只做语法检查，不执行。详细边界见 [jass-vm/README.md](jass-vm/README.md)。
 
-- 基础物编：`data/lni/Custom/*.ini`（默认）或 `data/lni/Melee/*.ini`（`--lni-data` 可切换）。
-- 优先级（低→高）：基础 LNI → `--slk DIR` 额外 INI → `--map DIR` 的地图 `table/*.ini`。
-- `--map` 支持工程根、`table` 目录本身、`map` 子目录；新对象可按 `_parent` 继承并重新计算战斗属性。
-- `data/lni/README.md` 说明基础数据来源与字段。
-- `data/meta/` + `data/api_db.lua` 保存 native 签名与平台注解。
-
-## 明确边界
-
-**这是离线状态模拟器，不是 Warcraft III 引擎。**
-
-- 不做渲染、模型/贴图、音频、寻路、碰撞、真实 UI 布局或完整输入循环。
-- 不读取 MPQ/W3X/W3M 压缩包，不生成/打包地图，不注入游戏进程。
-- native 多为状态建模或简化公式，不等同引擎内存/平台行为；`ffi`、`lpeglabel` 是子集。
-- 无真实 socket / HTTP / 调试器协议；`libxl.excel` 需要导出的 `excel_data.lua`，不解析二进制 xlsx。
-- `jass.globals` 只解释常见 JASS 初始化子集，不是完整 JASS 虚拟机。
-- SIM 通过只代表离线回归证据，**不能替代真实游戏内验证**，也不能用于宣称线上无问题。
-
-详细边界见 [references/boundaries.md](references/boundaries.md)。
-
-## 许可
-
-- 本项目代码：MIT，见 [LICENSE](LICENSE)。
-- 内置 Lua 5.3.5 与其他组件的许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- Warcraft III 及各平台相关名称归其权利人所有。
-
----
-
-**语言 / Languages：** 简体中文 | [English](README.en.md) | [繁體中文](README.zh-TW.md)
+核心 JASS 解析/类型检查/字节码/VM 与数学运算基于 MIT/Apache-2.0 的
+[openwar3](https://github.com/NCrashed/openwar3)，来源与修改记录见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `jass-vm/licenses/`。

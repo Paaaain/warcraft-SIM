@@ -1,6 +1,9 @@
 use std::process::ExitCode;
 
-use jass_vm::{Engine, SourceFile};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use jass_vm::{Engine, SourceFile, check_lua_files, find_lua_runtime};
 
 const CORE_PRELUDE: &str = include_str!("../../../prelude/core.j");
 
@@ -9,6 +12,7 @@ jass-vm — Warcraft III JASS virtual machine
 
 USAGE:
     jass-vm [OPTIONS] <script.j>
+    jass-vm lua-check [--quiet] [--lua-exe <PATH>] <file-or-directory>...
 
 SOURCE OPTIONS:
     --prelude <FILE>       Load FILE before the main script (repeatable).
@@ -23,6 +27,8 @@ SOURCE OPTIONS:
 
 VALIDATION:
     --check                Parse and type-check only; do not execute.
+                           With a single .lua file (and no --prelude), runs
+                           the Lua runtime syntax checker instead.
     --parse-only           Syntax check only.
     --strict-natives       Fail if any declared native has no host implementation
                            (default: return a typed default and report a stub).
@@ -32,6 +38,14 @@ OUTPUT:
                            errors are still printed).
     --help, -h             Show this help.
     --version, -V          Show version.
+
+LUA CHECK:
+    lua-check <path>...    Validate Lua 5.x syntax for files, or recursively
+                           for every .lua file under directories. The checker
+                           uses the existing Lua 5.3 runtime bundled at
+                           jass-vm/vendor/lua/bin/lua53.exe (or --lua-exe /
+                           JASS_VM_LUA). It compiles chunks but does not run
+                           them and does not do type/name checking.
 ";
 
 #[derive(Default)]
@@ -45,6 +59,7 @@ struct Options {
     parse_only: bool,
     strict_natives: bool,
     no_core: bool,
+    lua_exe: Option<String>,
     quiet: bool,
     help: bool,
     version: bool,
@@ -93,6 +108,12 @@ fn parse_args() -> Result<Options, String> {
             "--parse-only" => options.parse_only = true,
             "--strict-natives" => options.strict_natives = true,
             "--no-core" => options.no_core = true,
+            "--lua-exe" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--lua-exe requires a path".to_owned())?;
+                options.lua_exe = Some(value);
+            }
             "--quiet" => options.quiet = true,
             "--help" | "-h" => options.help = true,
             "--version" | "-V" => options.version = true,
@@ -185,6 +206,10 @@ fn validate_only(sources: &[SourceFile], parse_only: bool, quiet: bool) -> ExitC
 }
 
 fn main() -> ExitCode {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.first().is_some_and(|arg| arg == "lua-check") {
+        return lua_check_cli(&raw_args[1..]);
+    }
     let options = match parse_args() {
         Ok(options) => options,
         Err(error) => {
@@ -199,6 +224,21 @@ fn main() -> ExitCode {
     if options.version {
         println!("jass-vm {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
+    }
+    if (options.check || options.parse_only)
+        && options.preludes.is_empty()
+        && options.files.len() == 1
+        && options.files[0].to_ascii_lowercase().ends_with(".lua")
+    {
+        let mut args = options.files.clone();
+        if let Some(lua_exe) = &options.lua_exe {
+            args.push("--lua-exe".to_owned());
+            args.push(lua_exe.clone());
+        }
+        if options.quiet {
+            args.push("--quiet".to_owned());
+        }
+        return lua_check_cli(&args);
     }
 
     let sources = match load_sources(&options) {
@@ -271,4 +311,134 @@ fn main() -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn lua_check_cli(args: &[String]) -> ExitCode {
+    let mut quiet = false;
+    let mut lua_exe = None;
+    let mut paths = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--quiet" => quiet = true,
+            "--lua-exe" => {
+                let Some(value) = iter.next() else {
+                    eprintln!("jass-vm lua-check: --lua-exe requires a path");
+                    return ExitCode::from(2);
+                };
+                lua_exe = Some(value.clone());
+            }
+            "--help" | "-h" => {
+                println!(
+                    "USAGE: jass-vm lua-check [--quiet] [--lua-exe <PATH>] <file-or-directory>..."
+                );
+                println!(
+                    "Validate Lua 5.x syntax with the existing Lua runtime; directories are searched recursively for *.lua."
+                );
+                println!(
+                    "Bundled runtime: jass-vm/vendor/lua/bin/lua53.exe; override with --lua-exe or JASS_VM_LUA."
+                );
+                return ExitCode::SUCCESS;
+            }
+            _ if arg.starts_with('-') => {
+                eprintln!("jass-vm lua-check: unknown option {arg}");
+                return ExitCode::from(2);
+            }
+            _ => paths.push(PathBuf::from(arg)),
+        }
+    }
+    if paths.is_empty() {
+        eprintln!("jass-vm lua-check: missing file or directory (try --help)");
+        return ExitCode::from(2);
+    }
+
+    let mut files = BTreeSet::new();
+    let mut io_errors = 0usize;
+    for path in &paths {
+        if let Err(error) = collect_lua_files(path, &mut files) {
+            eprintln!("jass-vm lua-check: {error}");
+            io_errors += 1;
+        }
+    }
+    if files.is_empty() && io_errors == 0 {
+        if !quiet {
+            println!("checked 0 Lua file(s) OK");
+        }
+        return ExitCode::SUCCESS;
+    }
+    let Some(lua_exe) = find_lua_runtime(lua_exe.as_deref().map(Path::new)) else {
+        eprintln!(
+            "jass-vm lua-check: Lua 5.3 runtime not found (expected jass-vm/vendor/lua/bin/lua53.exe); pass --lua-exe <PATH> or set JASS_VM_LUA"
+        );
+        return ExitCode::from(2);
+    };
+    let file_list: Vec<PathBuf> = files.iter().cloned().collect();
+    let result = match check_lua_files(&lua_exe, &file_list) {
+        Ok(result) => result,
+        Err(error) => {
+            eprintln!("jass-vm lua-check: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    if !result.diagnostics.is_empty() {
+        eprint!("{}", result.diagnostics);
+        if !result.diagnostics.ends_with('\n') {
+            eprintln!();
+        }
+    }
+    if !quiet {
+        if result.failed == 0 && io_errors == 0 {
+            println!(
+                "checked {} Lua file(s) OK (Lua 5.3 runtime)",
+                result.checked
+            );
+        } else {
+            println!(
+                "checked {} Lua file(s): {} error(s), {} I/O error(s) (Lua 5.3 runtime)",
+                result.checked, result.failed, io_errors
+            );
+        }
+    }
+    if result.failed > 0 || io_errors > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn collect_lua_files(path: &Path, out: &mut BTreeSet<PathBuf>) -> Result<(), String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("cannot access {}: {error}", path.display()))?;
+    if metadata.is_file() {
+        out.insert(path.to_path_buf());
+        return Ok(());
+    }
+    if !metadata.is_dir() {
+        return Err(format!("not a file or directory: {}", path.display()));
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(path)
+        .map_err(|error| format!("cannot read directory {}: {error}", path.display()))?
+        .collect::<Result<_, _>>()
+        .map_err(|error| format!("cannot read directory {}: {error}", path.display()))?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let child = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == ".git" || name == "target" || name == "node_modules" {
+            continue;
+        }
+        let metadata = entry
+            .metadata()
+            .map_err(|error| format!("cannot access {}: {error}", child.display()))?;
+        if metadata.is_dir() {
+            collect_lua_files(&child, out)?;
+        } else if child
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("lua"))
+        {
+            out.insert(child);
+        }
+    }
+    Ok(())
 }

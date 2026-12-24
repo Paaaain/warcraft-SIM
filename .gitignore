@@ -1,7 +1,6 @@
-# 运行输出
-logs/*
-!logs/.gitkeep
-tests/tmp/
+# Rust / Cargo
+/jass-vm/target/
+*.rs.bk
 
 # 编辑器/系统
 .vs/
@@ -11,26 +10,23 @@ tests/tmp/
 *.log
 Thumbs.db
 desktop.ini
-
-# 临时文件
 *.swp
 *.bak
-*.tmp
 
-# 测试与示例（仅本地保留，不纳入版本库）
-*.test
+# 旧 Lua SIM 仅在主线分支；本分支不跟踪其本地残留
+/bin/
+/data/
+/src/
+/references/
+/tools/
 /tests/
 /examples/
-
-# 第三方源码（仅本地保留）
-/third_party/
-
-# 本地开发资料（运行与 Skill 不依赖，不纳入版本库）
 /docs/
+/third_party/
+/logs/
+/SKILL.md
+/run.cmd
+/run.lua
+/setup.cmd
+/setup.ps1
 /test.cmd
-/tools/gen_api.lua
-/tools/gen_coverage.lua
-/tools/lint.lua
-
-# Rust / Cargo
-/jass-vm/target/

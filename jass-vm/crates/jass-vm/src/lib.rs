@@ -14,16 +14,18 @@
 //! by the language VM unless the host registers them.
 
 pub mod host;
+pub mod lua_runtime;
 
 use std::fmt;
 
 use ow3_jass::ast::Script;
 use ow3_jass::check;
 use ow3_jass::parse;
-use ow3_jass::semantics::Value;
-use ow3_jass::vm::Vm;
+pub use ow3_jass::semantics::Value;
+pub use ow3_jass::vm::{NativeFn, Natives, RuntimeError, Vm};
 
 pub use host::Host;
+pub use lua_runtime::{LuaCheckResult, check_lua_files, find_lua_runtime};
 
 /// One JASS source file with a display name used in diagnostics.
 #[derive(Clone, Debug)]
@@ -126,6 +128,46 @@ impl Engine {
     /// implementation are filled with typed default stubs; the VM records
     /// their calls and reports them in [`RunStats::stub_calls`].
     pub fn load(sources: &[SourceFile], strict_natives: bool) -> Result<Engine, LoadError> {
+        Engine::load_with_natives(sources, strict_natives, |_, _| {})
+    }
+
+    /// Load scripts with custom native registrations.
+    ///
+    /// The callback runs after the default host natives have been installed
+    /// and before the VM binds native declarations, so it can add new
+    /// natives or replace existing implementations:
+    ///
+    /// ```no_run
+    /// use std::rc::Rc;
+    /// use jass_vm::{Engine, SourceFile, Value};
+    ///
+    /// let sources = [
+    ///     SourceFile::new(
+    ///         "test.j",
+    ///         "native MyAdd takes integer a, integer b returns integer\\nfunction main takes nothing returns nothing\\n call Print(I2S(MyAdd(2, 3)))\\nendfunction",
+    ///     ),
+    /// ];
+    /// let mut engine = Engine::load_with_natives(&sources, true, |_host, natives| {
+    ///     natives.register(
+    ///         "native MyAdd takes integer a, integer b returns integer",
+    ///         Rc::new(|_vm, args| {
+    ///             let (Value::Integer(a), Value::Integer(b)) = (&args[0], &args[1]) else {
+    ///                 unreachable!()
+    ///             };
+    ///             Ok(Some(Value::Integer(a + b)))
+    ///         }),
+    ///     );
+    /// });
+    /// # let _ = &mut engine;
+    /// ```
+    pub fn load_with_natives<F>(
+        sources: &[SourceFile],
+        strict_natives: bool,
+        configure: F,
+    ) -> Result<Engine, LoadError>
+    where
+        F: FnOnce(&Host, &mut Natives),
+    {
         let mut scripts: Vec<Script> = Vec::with_capacity(sources.len());
         for source in sources {
             match parse(&source.text) {
@@ -162,7 +204,8 @@ impl Engine {
             }
         };
         let host = Host::new();
-        let natives = host.build_natives(strict_natives);
+        let mut natives = host.build_natives(strict_natives);
+        configure(&host, &mut natives);
         let vm = Vm::load(&program, &refs, &natives).map_err(|error| LoadError::Load(error.0))?;
         Ok(Engine { vm, host })
     }
