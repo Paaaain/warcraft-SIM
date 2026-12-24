@@ -174,6 +174,86 @@ local function make_questitem_state(ctx, handle_id, quest)
     return state
 end
 
+-- Dialog/button state: message and per-player shown flags live in the generic
+-- object-field store, buttons are an ordered handle list (VM list storage).
+local function make_dialog_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local buttons_proxy = setmetatable({}, {
+        __len = function()
+            return vm:group_list_len(handle_id)
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            local button_id = vm:group_list_get(handle_id, index)
+            if button_id == nil then return nil end
+            local rec = ctx.handle:rec_of(button_id)
+            return rec and ctx.handle:wrap(rec) or nil
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' then return end
+            if value == nil then
+                vm:group_list_remove(handle_id, index)
+                return
+            end
+            local button_id = ctx.handle:id_of(value)
+            if button_id and button_id ~= 0 then
+                vm:group_list_set(handle_id, index, button_id)
+            end
+        end,
+    })
+    local shown_proxy = setmetatable({}, {
+        __index = function(_, index)
+            return vm:obj_get_field(handle_id, 'shown:' .. tostring(index)) == true
+        end,
+        __newindex = function(_, index, value)
+            vm:obj_set_field(handle_id, 'shown:' .. tostring(index), value and true or false)
+        end,
+    })
+    local state = setmetatable({}, {
+        __index = function(t, key)
+            if key == 'buttons' then return buttons_proxy end
+            if key == 'shown' then return shown_proxy end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'buttons' then
+                vm:group_clear(handle_id)
+                return
+            end
+            if key == 'shown' then
+                vm:obj_clear_prefix(handle_id, 'shown:')
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+    state.message = ''
+    return state
+end
+
+local function make_button_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'dialog' then
+                local id = vm:obj_get_field(handle_id, 'dialog')
+                if id == nil or id == 0 then return nil end
+                local rec = ctx.handle:rec_of(id)
+                return rec and ctx.handle:wrap(rec) or nil
+            end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'dialog' then
+                vm:obj_set_field(handle_id, 'dialog',
+                    value and ctx.handle:id_of(value) or 0)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -282,7 +362,10 @@ function R.install(ctx, api)
     end
 
     common.DialogCreate = function()
-        return ctx.handle:create('dialog', new_dialog())
+        local dialog = ctx.handle:create('dialog', {})
+        local rec = ctx.handle:rec_of(dialog)
+        rec.state = make_dialog_state(ctx, rec.id)
+        return dialog
     end
     common.DialogDestroy = function(_, dialog)
         local st = H.state(ctx, dialog, 'dialog', 'DialogDestroy')
@@ -293,13 +376,15 @@ function R.install(ctx, api)
     end
     local function add_dialog_button(dialog, button_text, hotkey, quit, do_score_screen, where)
         local st = H.state(ctx, dialog, 'dialog', where)
-        local button = ctx.handle:create('button', {
-            dialog = dialog,
-            text = H.string(button_text, where),
-            hotkey = H.integer(hotkey, where, 0),
-            quit = quit,
-            score_screen = do_score_screen,
-        })
+        local button = ctx.handle:create('button', {})
+        local rec = ctx.handle:rec_of(button)
+        local button_state = make_button_state(ctx, rec.id)
+        rec.state = button_state
+        button_state.dialog = dialog
+        button_state.text = H.string(button_text, where)
+        button_state.hotkey = H.integer(hotkey, where, 0)
+        button_state.quit = quit
+        button_state.score_screen = do_score_screen
         st.buttons[#st.buttons + 1] = button
         return button
     end
@@ -1631,8 +1716,25 @@ function R.install(ctx, api)
         fields.player_id = pst.index
         fields.fog_state = H.integer(fog_state, where)
         fields.kind = kind
-        fields.running = false
-        return ctx.handle:create('fogmodifier', fields)
+        local modifier = ctx.handle:create('fogmodifier', fields)
+        local rec = ctx.handle:rec_of(modifier)
+        local vm = ctx.handle.vm
+        local state = rec.state
+        vm:obj_set_field(rec.id, 'running', false)
+        setmetatable(state, {
+            __index = function(t, key)
+                if key == 'running' then return vm:obj_get_field(rec.id, 'running') end
+                return rawget(t, key)
+            end,
+            __newindex = function(t, key, value)
+                if key == 'running' then
+                    vm:obj_set_field(rec.id, 'running', value and true or false)
+                    return
+                end
+                rawset(t, key, value)
+            end,
+        })
+        return modifier
     end
     common.CreateFogModifierRect = function(_, for_which_player, which_state, where,
                                             use_shared_vision, after_units)

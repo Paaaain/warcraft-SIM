@@ -1581,6 +1581,22 @@ unsafe extern "C" fn lua_obj_get_field(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_obj_clear_prefix(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "object handle must be an integer") };
+    };
+    let prefix = match unsafe { read_string_argument(state, 3, "object field prefix") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.clear_object_prefix(handle as u32, &prefix);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -2115,6 +2131,7 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "td_set_bool", lua_td_set_bool);
         set_module_function(state, module, "obj_set_field", lua_obj_set_field);
         set_module_function(state, module, "obj_get_field", lua_obj_get_field);
+        set_module_function(state, module, "obj_clear_prefix", lua_obj_clear_prefix);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

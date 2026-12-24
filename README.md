@@ -46,7 +46,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 198 个外仍暂由 VM native API
+  调用不再经过 Lua hook；状态型 common 除已迁移的 203 个外仍暂由 VM native API
   绑定 SIM；另有 9 个 core 非状态存档/放置/常量桩已迁入 bridge。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
@@ -99,6 +99,10 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 - **状态型 common 迁移：quest/questitem 切片**：quest 标量字段、questitem 字段与
   quest.items 列表迁入 VM；16 个 Quest*/IsQuest*/QuestItem* 函数由 bridge 执行；
   新增通用 object-field 标量存储与透明字段/列表代理。
+- **状态型 common 迁移：dialog / defeatcondition / fogmodifier 切片**：dialog 的
+  message、shown 标记、buttons 列表与 button 字段，defeatcondition description、
+  fogmodifier running 迁入 VM；2 个 Dialog* + 1 个 DefeatCondition* + 2 个 FogModifier*
+  函数由 bridge 执行，透明字段/列表/map 代理兼容现有代码与测试。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

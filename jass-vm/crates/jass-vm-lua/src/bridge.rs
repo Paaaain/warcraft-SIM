@@ -108,6 +108,11 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "QuestItemSetCompleted",
     "QuestItemSetDescription",
     "IsQuestItemCompleted",
+    "DialogSetMessage",
+    "DialogDisplay",
+    "DefeatConditionSetDescription",
+    "FogModifierStart",
+    "FogModifierStop",
 ];
 
 #[derive(Clone, Debug)]
@@ -909,6 +914,12 @@ impl Shared {
     pub fn clear_object_field(&self, handle: u32, key: &str) {
         if let Some(fields) = self.object_fields.borrow_mut().get_mut(&handle) {
             fields.remove(key);
+        }
+    }
+
+    pub fn clear_object_prefix(&self, handle: u32, prefix: &str) {
+        if let Some(fields) = self.object_fields.borrow_mut().get_mut(&handle) {
+            fields.retain(|key, _| !key.starts_with(prefix));
         }
     }
 
@@ -3305,6 +3316,90 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                         .object_field(handle_id_value(args.first()) as u32, "completed")
                         == Some(FieldValue::Bool(true)),
                 )))
+            },
+        ),
+    );
+    let dialog_message_shared = shared.clone();
+    table.register(
+        "native DialogSetMessage takes dialog whichDialog, string messageText returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                dialog_message_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "message",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let dialog_display_shared = shared.clone();
+    table.register(
+        "native DialogDisplay takes player whichPlayer, dialog whichDialog, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let player = handle_id_value(args.first()) as u32;
+                let dialog = handle_id_value(args.get(1)) as u32;
+                if let Some(index) = dialog_display_shared.player_index(player) {
+                    dialog_display_shared.set_object_bool(
+                        dialog,
+                        &format!("shown:{index}"),
+                        bool_value(args.get(2)),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let defeat_description_shared = shared.clone();
+    table.register(
+        "native DefeatConditionSetDescription takes defeatcondition whichCondition, string description returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                defeat_description_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "description",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let fog_start_shared = shared.clone();
+    table.register(
+        "native FogModifierStart takes fogmodifier whichFogModifier returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                fog_start_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "running",
+                    true,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let fog_stop_shared = shared.clone();
+    table.register(
+        "native FogModifierStop takes fogmodifier whichFogModifier returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                fog_stop_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "running",
+                    false,
+                );
+                Ok(None)
             },
         ),
     );

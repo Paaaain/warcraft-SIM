@@ -888,7 +888,24 @@ function R.install(ctx, api)
     -- DefeatCondition（transient 句柄，由脚本 DestroyDefeatCondition 销毁）
     -------------------------------------------------------------------
     common.CreateDefeatCondition = function()
-        return ctx.handle:create('defeatcondition', { description = '', created_at = ctx:now() })
+        local condition = ctx.handle:create('defeatcondition', { created_at = ctx:now() })
+        local rec = ctx.handle:rec_of(condition)
+        local vm = ctx.handle.vm
+        vm:obj_set_field(rec.id, 'description', '')
+        setmetatable(rec.state, {
+            __index = function(t, key)
+                if key == 'description' then return vm:obj_get_field(rec.id, 'description') end
+                return rawget(t, key)
+            end,
+            __newindex = function(t, key, value)
+                if key == 'description' then
+                    vm:obj_set_field(rec.id, 'description', value)
+                    return
+                end
+                rawset(t, key, value)
+            end,
+        })
+        return condition
     end
 
     common.DefeatConditionSetDescription = function(_, which_condition, description)

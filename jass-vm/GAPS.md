@@ -101,6 +101,12 @@
   VM 存储。`QuestSet*` / `IsQuest*` / `QuestItemSet*` / `IsQuestItemCompleted` 共 16 个
   native 由 VM bridge 执行；SIM 状态以透明字段/列表代理兼容 bj/common_ui/测试；
   `CreateQuest`/`DestroyQuest`/`QuestCreateItem` 的句柄生命周期仍在 Lua。
+- **状态型 common 第十六切片（dialog / button / defeatcondition / fogmodifier）已迁移**：
+  dialog 的 message、按玩家 shown 标记、buttons 有序列表与 button 的 dialog/text/hotkey/
+  quit/score_screen 字段迁入 VM；`DialogSetMessage`、`DialogDisplay` 由 VM bridge 执行。
+  同时 `DefeatConditionSetDescription` 与 `FogModifierStart` / `FogModifierStop` 迁入 VM
+  （defeatcondition description、fogmodifier running）；SIM 状态继续以透明字段/列表/
+  shown map 代理兼容 common_ui / common_meta_ext / code_ext / 测试。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -126,7 +132,7 @@
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：880 个 common.j native 仍由 Lua 实现
+## 缺口 2：875 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -134,17 +140,17 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | Lua 源文件（主要归属，已去重） | 剩余 common native |
 | --- | ---: |
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
-| `common_ui.lua`（UI/sound/effect/lightning/multiboard…；timerdialog 7 + quest 16 个已迁移） | 185 |
+| `common_ui.lua`（UI/sound/effect/lightning/multiboard…；timerdialog 7 + quest 16 + dialog 2 + fog 2 已迁移） | 181 |
 | `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 8 |
 | `common_game.lua`（camera/game/selection/settings…；force 成员状态 + 4 个 force 原生已迁移） | 123 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua` | 72 |
-| `common_meta_ext.lua` | 66 |
+| `common_meta_ext.lua`（defeatcondition description 迁移） | 65 |
 | `common_group.lua`（trackable…；group 4 + region 5 + rect 8 + location 9 等已迁移） | 35 |
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **880** |
+| **合计** | **875** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -160,7 +166,7 @@ VM 内，则需要按子系统迁移状态模型。
 `ReloadGameCachesFromDisk`、`ReloadGame`、`GetGamePlacement`、`SetGamePlacement`、
 `GetTournamentFinishSoonTimeRemaining`、`GetGameTypeSelected`）迁入 bridge；随后新增
 time/game state 4 个、core setter 3 个、group 4 个、force 4 个、region 5 个、rect 8 个、
-location 9 个、timerdialog 7 个与 quest 16 个，状态型合计 198 个。
+location 9 个、timerdialog 7 个、quest 16 个与 dialog/defeat/fog 5 个，状态型合计 203 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；
