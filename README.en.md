@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 323 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 332 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. Nine core
   non-stateful save/placement/constant stubs were also moved into the bridge. These changes live on
   `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
@@ -153,6 +153,12 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   and prio slots now live in the generic object-field store; 8 DefineStartLocation*/
   GetStartLocationX/Y/*StartLocPrio* natives run in the bridge; ctx.game.start_locations
   keeps live map proxies.
+- **Stateful common migration: map meta / players / teams slice**: map description/flags/
+  tutorial/restart/replay/player-count/team-count now live in a fixed-state-id object-
+  field store; 9 SetMapDescription/SetTutorialCleared/DisableRestartMission/SetMapFlag/
+  IsMapFlagSet/SetPlayers/SetTeams/GetPlayers/GetTeams natives run in the bridge;
+  ctx.game.meta keeps a raw fallback table plus VM-backed fields/flag map. Also fixed
+  JASS enum (Value::Handle) integer coercion that previously yielded 0.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,

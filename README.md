@@ -46,7 +46,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 323 个外仍暂由 VM native API
+  调用不再经过 Lua hook；状态型 common 除已迁移的 332 个外仍暂由 VM native API
   绑定 SIM；另有 9 个 core 非状态存档/放置/常量桩已迁入 bridge。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
@@ -128,6 +128,11 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 - **状态型 common 迁移：start location / prio 切片**：出生点 defined 坐标与 prio 槽位
   迁入通用 object-field 存储；8 个 DefineStartLocation*/GetStartLocationX/Y/
   *StartLocPrio* 函数由 bridge 执行；`ctx.game.start_locations` 保留 live map 代理。
+- **状态型 common 迁移：map meta / players / teams 切片**：map description/flag/教学/
+  重开/录像/玩家数/队伍数迁入固定状态 id 的 object-field 存储；9 个 SetMapDescription/
+  SetTutorialCleared/DisableRestartMission/SetMapFlag/IsMapFlagSet/SetPlayers/SetTeams/
+  GetPlayers/GetTeams 由 bridge 执行；`ctx.game.meta` 保留 raw 后备表 + VM 字段/flag map
+  代理。修复 JASS enum（Value::Handle）取整数为 0 的问题。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

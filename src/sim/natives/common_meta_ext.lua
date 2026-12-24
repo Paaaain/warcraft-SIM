@@ -82,6 +82,74 @@ local H = require 'sim.check'
 local R = {}
 
 local START_LOC_STATE_ID = 0xFFFF0004
+local META_STATE_ID = 0xFFFF0005
+local META_MIGRATED_KEYS = {
+    'map_name', 'map_description', 'tutorial_cleared', 'disable_restart_mission',
+    'do_not_save_replay', 'do_not_save_replay_at', 'num_players', 'num_teams',
+    'default_num_players', 'default_num_teams',
+}
+local META_MIGRATED_SET = {}
+for _, key in ipairs(META_MIGRATED_KEYS) do META_MIGRATED_SET[key] = true end
+local META_PROXIES = setmetatable({}, { __mode = 'k' })
+
+-- Map metadata VM fields live under a fixed state id; the meta table is a
+-- proxy over a raw backing table so all non-migrated nested state (ui/save/
+-- campaign/etc) keeps working unchanged while migrated fields are VM-backed.
+local function make_meta_proxy(ctx, raw)
+    local vm = ctx.handle.vm
+    local id = META_STATE_ID
+    for _, key in ipairs(META_MIGRATED_KEYS) do
+        if vm:obj_get_field(id, key) == nil and raw[key] ~= nil then
+            vm:obj_set_field(id, key, raw[key])
+        end
+    end
+    if type(raw.map_flags) == 'table' then
+        for flag, value in pairs(raw.map_flags) do
+            local key = 'map_flag:' .. tostring(flag)
+            if vm:obj_get_field(id, key) == nil then
+                vm:obj_set_field(id, key, value and true or false)
+            end
+        end
+    end
+    local map_flags = setmetatable({}, {
+        __index = function(_, flag)
+            return vm:obj_get_field(id, 'map_flag:' .. tostring(flag)) == true
+        end,
+        __newindex = function(_, flag, value)
+            vm:obj_set_field(id, 'map_flag:' .. tostring(flag), value and true or false)
+        end,
+    })
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'map_flags' then return map_flags end
+            if META_MIGRATED_SET[key] then
+                local value = vm:obj_get_field(id, key)
+                if value ~= nil then return value end
+            end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            if key == 'map_flags' then
+                if value == nil then
+                    vm:obj_clear_prefix(id, 'map_flag:')
+                    return
+                end
+                for flag, flag_value in pairs(value) do
+                    vm:obj_set_field(id, 'map_flag:' .. tostring(flag),
+                        flag_value and true or false)
+                end
+                return
+            end
+            if META_MIGRATED_SET[key] then
+                vm:obj_set_field(id, key, value)
+                return
+            end
+            raw[key] = value
+        end,
+    })
+    META_PROXIES[proxy] = true
+    return proxy
+end
 
 -- Start locations live in VM object fields under a fixed state id; the SIM
 -- ctx.game.start_locations table is a live proxy for direct reads/writes.
@@ -186,7 +254,9 @@ function R.install(ctx, api)
         local teams, team_count = {}, 0
         for i = 0, 11 do
             local st = ctx.player_by_id and ctx.player_by_id[i]
-            local team = st and st.team or 0
+            -- At install time player states may not be materialized yet; fall back to
+            -- the context default team layout (i // 4, i.e. three teams for 12 slots).
+            local team = st and st.team or (i // 4)
             if not teams[team] then
                 teams[team] = true
                 team_count = team_count + 1
@@ -238,8 +308,12 @@ function R.install(ctx, api)
         local m = ctx.game.meta
         if not m then
             m = new_meta()
+        end
+        if not META_PROXIES[m] then
+            m = make_meta_proxy(ctx, m)
             ctx.game.meta = m
-        elseif m.map_flags == nil or m.ui == nil or m.cheats == nil or m.tournament == nil then
+        end
+        if m.map_flags == nil or m.ui == nil or m.cheats == nil or m.tournament == nil then
             -- 兼容脚本/测试预先写入 ctx.game.meta 的部分字段：把缺省项补齐
             local base = new_meta()
             for key, value in pairs(base) do
@@ -1111,6 +1185,9 @@ function R.install(ctx, api)
     -- 预初始化，使 JASS-first 的 bridge 写到 VM 后，直接读取 ctx.game.start_locations 也可见。
     if not ctx.game.start_locations then
         ctx.game.start_locations = make_start_locations_proxy(ctx)
+    end
+    if not ctx.game.meta then
+        ctx.game.meta = make_meta_proxy(ctx, new_meta())
     end
     api:impls_table('jass.common', common)
     return common

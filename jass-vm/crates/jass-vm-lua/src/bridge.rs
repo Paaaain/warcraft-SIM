@@ -27,6 +27,7 @@ const MUSIC_STATE_ID: u32 = 0xFFFF_0001;
 const CINE_FILTER_STATE_ID: u32 = 0xFFFF_0002;
 const MULTIBOARD_SUPPRESS_ID: u32 = 0xFFFF_0003;
 const START_LOC_STATE_ID: u32 = 0xFFFF_0004;
+const META_STATE_ID: u32 = 0xFFFF_0005;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -236,6 +237,15 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetStartLocPrio",
     "GetStartLocPrioSlot",
     "GetStartLocPrio",
+    "SetMapDescription",
+    "SetTutorialCleared",
+    "DisableRestartMission",
+    "SetMapFlag",
+    "IsMapFlagSet",
+    "SetPlayers",
+    "SetTeams",
+    "GetPlayers",
+    "GetTeams",
 ];
 
 #[derive(Clone, Debug)]
@@ -2341,6 +2351,7 @@ fn notify_game_state(shared: &Shared, state: i32, old_value: f64, new_value: f64
 fn int_value(value: Option<&Value>) -> i64 {
     match value {
         Some(Value::Integer(value)) => i64::from(*value),
+        Some(Value::Handle(Some(value))) => i64::from(*value),
         Some(Value::Real(bits)) => i64::from(f32::from_bits(*bits) as i32),
         _ => 0,
     }
@@ -6094,6 +6105,161 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                         int_value(args.get(1)),
                     ) as i32,
                 )))
+            },
+        ),
+    );
+    let map_desc_shared = shared.clone();
+    table.register(
+        "native SetMapDescription takes string description returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                map_desc_shared.set_object_str(
+                    META_STATE_ID,
+                    "map_description",
+                    &string_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let tutorial_shared = shared.clone();
+    table.register(
+        "native SetTutorialCleared takes boolean cleared returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                tutorial_shared.set_object_bool(
+                    META_STATE_ID,
+                    "tutorial_cleared",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let disable_restart_shared = shared.clone();
+    table.register(
+        "native DisableRestartMission takes boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                disable_restart_shared.set_object_bool(
+                    META_STATE_ID,
+                    "disable_restart_mission",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let set_map_flag_shared = shared.clone();
+    table.register(
+        "native SetMapFlag takes mapflag whichFlag, boolean value returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                set_map_flag_shared.set_object_bool(
+                    META_STATE_ID,
+                    &format!("map_flag:{}", int_value(args.first())),
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let is_map_flag_shared = shared.clone();
+    table.register(
+        "native IsMapFlagSet takes mapflag whichFlag returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    is_map_flag_shared.object_field(
+                        META_STATE_ID,
+                        &format!("map_flag:{}", int_value(args.first())),
+                    ) == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let set_players_shared = shared.clone();
+    table.register(
+        "native SetPlayers takes integer count returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                set_players_shared.set_object_int(
+                    META_STATE_ID,
+                    "num_players",
+                    int_value(args.first()).max(0),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let set_teams_shared = shared.clone();
+    table.register(
+        "native SetTeams takes integer count returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                set_teams_shared.set_object_int(
+                    META_STATE_ID,
+                    "num_teams",
+                    int_value(args.first()).max(0),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let get_players_shared = shared.clone();
+    table.register(
+        "native GetPlayers takes nothing returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = match get_players_shared.object_field(META_STATE_ID, "num_players") {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => {
+                        match get_players_shared.object_field(META_STATE_ID, "default_num_players")
+                        {
+                            Some(FieldValue::Int(value)) => value,
+                            Some(FieldValue::Real(value)) => value as i64,
+                            _ => 12,
+                        }
+                    }
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let get_teams_shared = shared.clone();
+    table.register(
+        "native GetTeams takes nothing returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = match get_teams_shared.object_field(META_STATE_ID, "num_teams") {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => match get_teams_shared.object_field(META_STATE_ID, "default_num_teams") {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 3,
+                    },
+                };
+                Ok(Some(Value::Integer(value as i32)))
             },
         ),
     );
