@@ -30,6 +30,7 @@ const START_LOC_STATE_ID: u32 = 0xFFFF_0004;
 const META_STATE_ID: u32 = 0xFFFF_0005;
 const CAMPAIGN_STATE_ID: u32 = 0xFFFF_0006;
 const META_UI_STATE_ID: u32 = 0xFFFF_0007;
+const WORLD_STATE_ID: u32 = 0xFFFF_0008;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -265,6 +266,25 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "ShowInterface",
     "ForceUIKey",
     "ForceUICancel",
+    "GetAllyColorFilterState",
+    "SetAllyColorFilterState",
+    "GetCreepCampFilterState",
+    "SetCreepCampFilterState",
+    "GetCreatureDensity",
+    "SetCreatureDensity",
+    "GetResourceDensity",
+    "SetResourceDensity",
+    "VolumeGroupReset",
+    "VolumeGroupSetVolume",
+    "SetDayNightModels",
+    "SetSkyModel",
+    "SetIntroShotModel",
+    "SetWaterBaseColor",
+    "SetWaterDeforms",
+    "SetTerrainFogEx",
+    "SetTerrainFog",
+    "SetUnitFog",
+    "ResetTerrainFog",
 ];
 
 #[derive(Clone, Debug)]
@@ -6578,6 +6598,293 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                 } + 1;
                 force_ui_cancel_shared.set_object_int(id, "force_ui_cancel_count", count);
                 force_ui_cancel_shared.set_object_real(id, "last_force_ui_cancel_at", 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let ally_filter_get_shared = shared.clone();
+    table.register(
+        "native GetAllyColorFilterState takes nothing returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = match ally_filter_get_shared
+                    .object_field(WORLD_STATE_ID, "filters.ally_color_state")
+                {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => 0,
+                };
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let ally_filter_set_shared = shared.clone();
+    table.register(
+        "native SetAllyColorFilterState takes integer state returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                ally_filter_set_shared.set_object_int(
+                    WORLD_STATE_ID,
+                    "filters.ally_color_state",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let creep_filter_get_shared = shared.clone();
+    table.register(
+        "native GetCreepCampFilterState takes nothing returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = match creep_filter_get_shared
+                    .object_field(WORLD_STATE_ID, "filters.creep_camp_filter")
+                {
+                    Some(FieldValue::Bool(value)) => value,
+                    _ => true,
+                };
+                Ok(Some(Value::Boolean(value)))
+            },
+        ),
+    );
+    let creep_filter_set_shared = shared.clone();
+    table.register(
+        "native SetCreepCampFilterState takes boolean state returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                creep_filter_set_shared.set_object_bool(
+                    WORLD_STATE_ID,
+                    "filters.creep_camp_filter",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for (suffix, name) in [("creature", "Creature"), ("resource", "Resource")] {
+        let density_get_shared = shared.clone();
+        table.register(
+            &format!("native Get{name}Density takes nothing returns mapdensity"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      _args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let value = match density_get_shared
+                        .object_field(WORLD_STATE_ID, &format!("densities.{suffix}"))
+                    {
+                        Some(FieldValue::Int(value)) => value,
+                        Some(FieldValue::Real(value)) => value as i64,
+                        _ => 2,
+                    };
+                    Ok(Some(Value::Integer(value as i32)))
+                },
+            ),
+        );
+        let density_set_shared = shared.clone();
+        table.register(
+            &format!("native Set{name}Density takes mapdensity whichdensity returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    density_set_shared.set_object_int(
+                        WORLD_STATE_ID,
+                        &format!("densities.{suffix}"),
+                        int_value(args.first()),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    let volume_set_shared = shared.clone();
+    table.register(
+        "native VolumeGroupSetVolume takes volumegroup vgroup, real scale returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                volume_set_shared.set_object_real(
+                    WORLD_STATE_ID,
+                    &format!("volume:{}", int_value(args.first())),
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let volume_reset_shared = shared.clone();
+    table.register(
+        "native VolumeGroupReset takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                volume_reset_shared.clear_object_prefix(WORLD_STATE_ID, "volume:");
+                Ok(None)
+            },
+        ),
+    );
+    let day_night_shared = shared.clone();
+    table.register(
+        "native SetDayNightModels takes string terrainDNCFile, string unitDNCFile returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                day_night_shared.set_object_str(
+                    WORLD_STATE_ID,
+                    "env:day_night_terrain",
+                    &string_value(args.first()),
+                );
+                day_night_shared.set_object_str(
+                    WORLD_STATE_ID,
+                    "env:day_night_unit",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sky_model_shared = shared.clone();
+    table.register(
+        "native SetSkyModel takes string skyModelFile returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sky_model_shared.set_object_str(
+                    WORLD_STATE_ID,
+                    "env:sky_model",
+                    &string_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let intro_model_shared = shared.clone();
+    table.register(
+        "native SetIntroShotModel takes string introModelPath returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                intro_model_shared.set_object_str(
+                    WORLD_STATE_ID,
+                    "env:intro_shot_model",
+                    &string_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let water_color_shared = shared.clone();
+    table.register(
+        "native SetWaterBaseColor takes integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                for (index, channel) in ["red", "green", "blue", "alpha"].into_iter().enumerate() {
+                    water_color_shared.set_object_int(
+                        WORLD_STATE_ID,
+                        &format!("env:water_color:{channel}"),
+                        int_value(args.get(index)) & 0xFF,
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let water_deforms_shared = shared.clone();
+    table.register(
+        "native SetWaterDeforms takes boolean val returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                water_deforms_shared.set_object_bool(
+                    WORLD_STATE_ID,
+                    "env:water_deforms",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let terrain_fog_shared = shared.clone();
+    table.register(
+        "native SetTerrainFogEx takes integer style, real zstart, real zend, real density, real red, real green, real blue returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                terrain_fog_shared.set_object_int(
+                    WORLD_STATE_ID,
+                    "fog:terrain:style",
+                    int_value(args.first()),
+                );
+                for (index, key) in [
+                    "zstart", "zend", "density", "red", "green", "blue",
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    terrain_fog_shared.set_object_real(
+                        WORLD_STATE_ID,
+                        &format!("fog:terrain:{key}"),
+                        f64::from(real_value(args.get(index + 1))),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    for (name, prefix) in [
+        ("SetTerrainFog", "fog:legacy:"),
+        ("SetUnitFog", "fog:unit:"),
+    ] {
+        let legacy_fog_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes real a, real b, real c, real d, real e returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    for (index, channel) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+                        legacy_fog_shared.set_object_real(
+                            WORLD_STATE_ID,
+                            &format!("{prefix}{channel}"),
+                            f64::from(real_value(args.get(index))),
+                        );
+                    }
+                    legacy_fog_shared.set_object_bool(
+                        WORLD_STATE_ID,
+                        &format!("{prefix}exists"),
+                        true,
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    let reset_fog_shared = shared.clone();
+    table.register(
+        "native ResetTerrainFog takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                reset_fog_shared.clear_object_prefix(WORLD_STATE_ID, "fog:terrain:");
+                reset_fog_shared.clear_object_prefix(WORLD_STATE_ID, "fog:legacy:");
                 Ok(None)
             },
         ),

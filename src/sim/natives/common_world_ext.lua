@@ -56,10 +56,165 @@ local MAX_HISTORY = 512
 local MAX_AREA_TILES = 128
 local STOCK_DEFAULT_SLOTS = 11 -- Blizzard.j: bj_MAX_STOCK_ITEM_SLOTS / bj_MAX_STOCK_UNIT_SLOTS
 
+local WORLD_STATE_ID = 0xFFFF0008
+local WORLD_PROXIES = setmetatable({}, { __mode = 'k' })
+
+-- World settings (filters/densities/volume/environment/fog) live in VM object
+-- fields under a fixed state id; the world table is a proxy over a raw backing
+-- table so all other world state (terrain/pathing/stock/fog_state/...) is
+-- unchanged. Every nested proxy has the same defaults as the old Lua tables.
+local function make_world_proxy(ctx, raw)
+    local vm = ctx.handle.vm
+    local id = WORLD_STATE_ID
+    local filters = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'ally_color_state' then
+                local value = vm:obj_get_field(id, 'filters.ally_color_state')
+                if value ~= nil then return value end
+                return 0
+            end
+            if key == 'creep_camp_filter' then
+                local value = vm:obj_get_field(id, 'filters.creep_camp_filter')
+                if type(value) == 'boolean' then return value end
+                return true
+            end
+            return nil
+        end,
+        __newindex = function(_, key, value)
+            vm:obj_set_field(id, 'filters.' .. key, value)
+        end,
+    })
+    local densities = setmetatable({}, {
+        __index = function(_, key)
+            local value = vm:obj_get_field(id, 'densities.' .. key)
+            if value ~= nil then return value end
+            return 2
+        end,
+        __newindex = function(_, key, value)
+            vm:obj_set_field(id, 'densities.' .. key, value)
+        end,
+    })
+    local volume = setmetatable({}, {
+        __index = function(_, group)
+            local value = vm:obj_get_field(id, 'volume:' .. tostring(group))
+            if type(value) == 'number' then return value end
+            return 1.0
+        end,
+        __newindex = function(_, group, value)
+            vm:obj_set_field(id, 'volume:' .. tostring(group), value)
+        end,
+    })
+    local water_color = setmetatable({}, {
+        __index = function(_, key)
+            return vm:obj_get_field(id, 'env:water_color:' .. key) or 255
+        end,
+        __newindex = function(_, key, value)
+            vm:obj_set_field(id, 'env:water_color:' .. key, value)
+        end,
+    })
+    local environment = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'water_color' then return water_color end
+            if key == 'sky_model' or key == 'day_night_terrain'
+                or key == 'day_night_unit' or key == 'intro_shot_model' then
+                local value = vm:obj_get_field(id, 'env:' .. key)
+                if value ~= nil then return value end
+                return ''
+            end
+            if key == 'water_deforms' then
+                return vm:obj_get_field(id, 'env:water_deforms') == true
+            end
+            return nil
+        end,
+        __newindex = function(_, key, value)
+            if key == 'water_color' then
+                for _, channel in ipairs { 'red', 'green', 'blue', 'alpha' } do
+                    vm:obj_set_field(id, 'env:water_color:' .. channel,
+                        value[channel] or 255)
+                end
+                return
+            end
+            vm:obj_set_field(id, 'env:' .. key, value)
+        end,
+    })
+    local terrain_fog = setmetatable({}, {
+        __index = function(_, key)
+            local value = vm:obj_get_field(id, 'fog:terrain:' .. key)
+            if value ~= nil then return value end
+            if key == 'style' then return 0 end
+            return 0.0
+        end,
+        __newindex = function(_, key, value)
+            vm:obj_set_field(id, 'fog:terrain:' .. key, value)
+        end,
+    })
+    local function fog_tag(prefix)
+        local entry = { exists = true }
+        for _, channel in ipairs { 'a', 'b', 'c', 'd', 'e' } do
+            entry[channel] = vm:obj_get_field(id, prefix .. channel) or 0.0
+        end
+        return entry
+    end
+    local fog = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'terrain' then return terrain_fog end
+            if key == 'legacy' or key == 'unit' then
+                local prefix = 'fog:' .. key .. ':'
+                if vm:obj_get_field(id, prefix .. 'exists') == true then
+                    return fog_tag(prefix)
+                end
+                return nil
+            end
+            return nil
+        end,
+        __newindex = function(_, key, value)
+            if key == 'terrain' then
+                if type(value) == 'table' then
+                    for k, v in pairs(value) do
+                        vm:obj_set_field(id, 'fog:terrain:' .. k, v)
+                    end
+                end
+                return
+            end
+            if key == 'legacy' or key == 'unit' then
+                local prefix = 'fog:' .. key .. ':'
+                if value == nil then
+                    vm:obj_clear_prefix(id, prefix)
+                    return
+                end
+                for _, channel in ipairs { 'a', 'b', 'c', 'd', 'e' } do
+                    vm:obj_set_field(id, prefix .. channel, value[channel] or 0.0)
+                end
+                vm:obj_set_field(id, prefix .. 'exists', true)
+                return
+            end
+        end,
+    })
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'filters' then return filters end
+            if key == 'densities' then return densities end
+            if key == 'volume' then return volume end
+            if key == 'environment' then return environment end
+            if key == 'fog' then return fog end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            raw[key] = value
+        end,
+    })
+    WORLD_PROXIES[proxy] = true
+    return proxy
+end
+
 local function world_of(ctx)
     local world = ctx.game.world
     if not world then
         world = {}
+        ctx.game.world = world
+    end
+    if not WORLD_PROXIES[world] then
+        world = make_world_proxy(ctx, world)
         ctx.game.world = world
     end
     return world
@@ -1292,10 +1447,8 @@ function R.install(ctx, api)
     end
 
     common.VolumeGroupReset = function()
-        local world = world_of(ctx)
-        local v = {}
+        local v = volumes_of(ctx)
         for group in pairs(volume_defaults) do v[group] = 1.0 end
-        world.volume = v
     end
 
     -- =================================================================
@@ -1396,6 +1549,8 @@ function R.install(ctx, api)
         p.last_action = 'Preloader'
     end
 
+    -- 预初始化世界代理，兼容 JASS-first bridge 写 VM 后直接读取 ctx.game.world.*。
+    world_of(ctx)
     api:impls_table('jass.common', common)
     return common
 end

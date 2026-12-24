@@ -203,6 +203,19 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
   VM bridge 执行。SIM 的 `ctx.game.meta.ui.forced_keys` 为 live 列表代理（支持 `#`、
   索引、追加、key/time 表），`interface_last` 为快照表；Lua 包装经同一代理写 VM，
   与 bridge 共享状态。
+- **状态型 common 第二十八切片（world filters / densities / volume / environment / fog）
+  已迁移**：世界设置迁入固定状态 id `0xFFFF0008` 的 object-field 存储：
+  filters（ally_color_state/creep_camp_filter）、densities（creature/resource）、
+  volume（按 volume group）、environment（sky/day_night/intro/water_deforms/water_color）、
+  fog（terrain 7 字段 + legacy/unit a..e）逐字段迁入 VM；`Get/SetAllyColorFilterState`、
+  `Get/SetCreepCampFilterState`、`Get/SetCreatureDensity`、`Get/SetResourceDensity`、
+  `VolumeGroupReset/SetVolume`、`SetDayNightModels`、`SetSkyModel`、`SetIntroShotModel`、
+  `SetWaterBaseColor`、`SetWaterDeforms`、`SetTerrainFogEx`、`SetTerrainFog`、
+  `SetUnitFog`、`ResetTerrainFog` 共 19 个 native 由 VM bridge 执行。SIM 的
+  `ctx.game.world` 为 raw 后备表 + filters/densities/volume/environment/fog 嵌套 live
+  代理并在安装时预初始化；`VolumeGroupReset` 的 Lua 包装改为逐组写代理（与 bridge 的
+  clear-prefix 语义一致）；修正 `VolumeGroupSetVolume` 的 bridge 声明参数类型
+  （`volumegroup`，此前误写 `soundtype` 会破坏 VM 全局解析）。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -228,7 +241,7 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：729 个 common.j native 仍由 Lua 实现
+## 缺口 2：710 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -240,13 +253,13 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 8 |
 | `common_game.lua`（camera/game/selection/settings…；force 成员状态 + 4 个 force 原生已迁移） | 123 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
-| `common_world_ext.lua` | 72 |
+| `common_world_ext.lua`（world filters/densities/volume/environment/fog 19 迁移） | 53 |
 | `common_meta_ext.lua`（defeatcondition 1 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI 输入显示 3 迁移） | 31 |
 | `common_group.lua`（trackable…；group 4 + region 5 + rect 8 + location 9 等已迁移） | 35 |
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **729** |
+| **合计** | **710** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -267,6 +280,7 @@ ubersplat/lightning 13 个、leaderboard 23 个、texttag/weather 7 个、music/
 sound 17 个、multiboard 22 个、start location 8 个、map meta 9 个，状态型合计 332 个。
 随后新增 campaign/UI flags/difficulty/tax 14 个，状态型合计 346 个。
 随后补全 ShowInterface/ForceUIKey/ForceUICancel 3 个，状态型合计 349 个。
+随后新增 world 设置 19 个，状态型合计 368 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；
