@@ -118,6 +118,8 @@ vm:game_get_game_time(); vm:game_set_game_time(0.0); vm:game_set_day_length(480.
 vm:game_state_set_float(2, 12.5)
 -- group 成员状态
 vm:group_add(handle_id, unit_id); vm:group_contains(handle_id, unit_id)
+-- force 成员按玩家索引存储；player_set_index 建立玩家句柄到索引的映射
+vm:player_set_index(player_handle_id, 0); vm:force_add(...)
 -- gamecache 状态：key 为 mission\0key
 vm:cache_set(handle_id, key, 'integer', 42); vm:cache_get(handle_id, key, 'integer')
 -- hashtable 状态：parent/child 整数键，entry 打包为 kind/value/handle_type
@@ -205,7 +207,7 @@ Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` 
 `SaveGameExists`、`LoadGame`、`SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、
 `GetGamePlacement`、`SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、
 `GetGameTypeSelected` 共 9 个函数已由 bridge 直接返回兼容默认值（不持有状态，也不计入
-149 个状态型迁移）。
+153 个状态型迁移）。
 
 ### 状态型 common：time/game state 切片
 
@@ -236,6 +238,15 @@ bj、code_ext、JAPI 的既有写法不改；`ForGroup`/枚举/`FirstOfGroup` �
 `group_set` / `group_list_len` / `group_list_get` / `group_list_set` / `group_list_remove`。
 另修复跨 runtime 已释放 group 句柄被 `bj_lastCreatedGroup` 误用的问题。
 
+### 状态型 common：force 切片
+
+玩家组（force）成员索引表迁入 VM；`ForceAddPlayer` / `ForceRemovePlayer` /
+`ForceClear` / `IsPlayerInForce` 由 VM bridge 执行。SIM `state.list` / `state.set`
+是玩家索引代理，`ForForce` / `ForceEnum*` 仍由 Lua 遍历 VM 状态。VM 通过
+`vm:player_set_index(handle, index)` 建立 player handle id→SIM index 映射，供 bridge
+转换 JASS 玩家引用；force 句柄同样带跨 runtime 归属校验，避免 `bj_FORCE_ALL_PLAYERS`
+等旧句柄复用。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -260,7 +271,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 已迁入 VM；另有 9 个 core 非状态桩；其余 929 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 已迁入 VM；另有 9 个 core 非状态桩；其余 925 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

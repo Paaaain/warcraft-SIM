@@ -21,6 +21,53 @@ local function new_force()
     return { list = {}, set = {} }
 end
 
+-- Force membership lives in the VM as player handle ids. Lua keeps the legacy
+-- player-index view through transparent list/set proxies.
+local function make_force_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local list_proxy = setmetatable({}, {
+        __len = function()
+            return vm:group_list_len(handle_id)
+        end,
+        __index = function(_, index)
+            if type(index) ~= 'number' then return nil end
+            return vm:group_list_get(handle_id, index)
+        end,
+        __newindex = function(_, index, value)
+            if type(index) ~= 'number' then return end
+            if value == nil then
+                vm:group_list_remove(handle_id, index)
+                return
+            end
+            if type(value) == 'number' then
+                vm:group_list_set(handle_id, index, value)
+            end
+        end,
+    })
+    local set_proxy = setmetatable({}, {
+        __index = function(_, index)
+            return vm:group_contains(handle_id, index)
+        end,
+        __newindex = function(_, index, value)
+            vm:group_set(handle_id, index, value and true or false)
+        end,
+    })
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'list' then return list_proxy end
+            if key == 'set' then return set_proxy end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'list' or key == 'set' then
+                vm:group_clear(handle_id)
+                return
+            end
+            rawset(t, key, value)
+        end,
+    })
+end
+
 local function boolexpr_fn(ctx, value, where)
     if value == nil then return nil end
     if type(value) == 'function' then return value end
@@ -258,7 +305,10 @@ function R.install(ctx, api)
         return H.state(ctx, force, 'force', where)
     end
     common.CreateForce = function()
-        return ctx.handle:create('force', new_force())
+        local force = ctx.handle:create('force', {})
+        local rec = ctx.handle:rec_of(force)
+        rec.state = make_force_state(ctx, rec.id)
+        return force
     end
     common.DestroyForce = function(_, force)
         local st = force_state(ctx, force, 'DestroyForce')

@@ -162,6 +162,7 @@ function Ctx:init_players(count)
         }
         self.player_by_id[i] = state
         self.players[i] = self.handle:create('player', state)
+        self.handle.vm:player_set_index(self.handle:id_of(self.players[i]), i)
     end
     self.players_initialized = true
 end
@@ -180,6 +181,7 @@ function Ctx:player(index)
     local state = self.player_by_id[index] or { index = index, name = '玩家' .. index }
     self.player_by_id[index] = state
     self.players[index] = self.handle:create('player', state)
+    self.handle.vm:player_set_index(self.handle:id_of(self.players[index]), index)
     return self.players[index]
 end
 

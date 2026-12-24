@@ -1028,6 +1028,20 @@ unsafe extern "C" fn lua_group_list_remove(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_player_set_index(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(index)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "player_set_index expects handle and index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge.shared.set_player_index(handle as u32, index as i32);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -1532,6 +1546,7 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "group_list_get", lua_group_list_get);
         set_module_function(state, module, "group_list_set", lua_group_list_set);
         set_module_function(state, module, "group_list_remove", lua_group_list_remove);
+        set_module_function(state, module, "player_set_index", lua_player_set_index);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

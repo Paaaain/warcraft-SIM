@@ -150,7 +150,9 @@ function Handle:rec_of(value)
         -- Unit-group membership now lives in the VM, so a group proxy left in a
         -- global by a disposed runtime must not look valid in the new runtime.
         -- (Other handle types still keep their legacy Lua state until migrated.)
-        if rec and rec.type == 'group' and rec.ctx ~= self.ctx then return nil end
+        if rec and (rec.type == 'group' or rec.type == 'force') and rec.ctx ~= self.ctx then
+            return nil
+        end
         return rec
     end
     if type(value) == 'number' then

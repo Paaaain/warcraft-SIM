@@ -59,6 +59,10 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GroupRemoveUnit",
     "GroupClear",
     "IsUnitInGroup",
+    "ForceAddPlayer",
+    "ForceRemovePlayer",
+    "ForceClear",
+    "IsPlayerInForce",
 ];
 
 #[derive(Clone, Debug)]
@@ -143,6 +147,8 @@ pub struct Shared {
     pub pools: RefCell<HashMap<u32, Vec<PoolEntry>>>,
     /// Per-runtime unit-group membership: group handle -> ordered units + set.
     pub groups: RefCell<HashMap<u32, GroupMembers>>,
+    /// Player handle id -> SIM player index (used by force bridge natives).
+    pub player_indices: RefCell<HashMap<u32, i32>>,
 }
 
 impl Shared {
@@ -171,6 +177,7 @@ impl Shared {
             hashtables: RefCell::new(HashMap::new()),
             pools: RefCell::new(HashMap::new()),
             groups: RefCell::new(HashMap::new()),
+            player_indices: RefCell::new(HashMap::new()),
         })
     }
 
@@ -451,6 +458,14 @@ impl Shared {
         } else {
             false
         }
+    }
+
+    pub fn set_player_index(&self, handle: u32, index: i32) {
+        self.player_indices.borrow_mut().insert(handle, index);
+    }
+
+    pub fn player_index(&self, handle: u32) -> Option<i32> {
+        self.player_indices.borrow().get(&handle).copied()
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -1996,6 +2011,67 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     handle_id_value(args.get(1)) as u32,
                     handle_id_value(args.first()) as u32,
                 ))))
+            },
+        ),
+    );
+    let force_add_shared = shared.clone();
+    table.register(
+        "native ForceAddPlayer takes force whichForce, player whichPlayer returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let force = handle_id_value(args.first()) as u32;
+                if let Some(index) =
+                    force_add_shared.player_index(handle_id_value(args.get(1)) as u32)
+                {
+                    force_add_shared.group_add(force, index as u32);
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let force_remove_shared = shared.clone();
+    table.register(
+        "native ForceRemovePlayer takes force whichForce, player whichPlayer returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let force = handle_id_value(args.first()) as u32;
+                if let Some(index) =
+                    force_remove_shared.player_index(handle_id_value(args.get(1)) as u32)
+                {
+                    force_remove_shared.group_remove(force, index as u32);
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let force_clear_shared = shared.clone();
+    table.register(
+        "native ForceClear takes force whichForce returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                force_clear_shared.group_clear(handle_id_value(args.first()) as u32);
+                Ok(None)
+            },
+        ),
+    );
+    let force_contains_shared = shared.clone();
+    table.register(
+        "native IsPlayerInForce takes player whichPlayer, force whichForce returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let force = handle_id_value(args.get(1)) as u32;
+                let member = force_contains_shared
+                    .player_index(handle_id_value(args.first()) as u32)
+                    .is_some_and(|index| force_contains_shared.group_contains(force, index as u32));
+                Ok(Some(Value::Boolean(member)))
             },
         ),
     );
