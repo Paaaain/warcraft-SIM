@@ -1548,10 +1548,13 @@ unsafe extern "C" fn lua_obj_set_field(state: *mut c_void) -> c_int {
             bridge.shared.set_object_str(handle as u32, &key, &value);
         }
         LUA_TNUMBER => {
-            let value = unsafe { get_integer(state, 4) }
-                .or_else(|| unsafe { get_number(state, 4) }.map(|value| value as i64))
-                .unwrap_or(0);
-            bridge.shared.set_object_int(handle as u32, &key, value);
+            if let Some(value) = unsafe { get_integer(state, 4) } {
+                bridge.shared.set_object_int(handle as u32, &key, value);
+            } else if let Some(value) = unsafe { get_number(state, 4) } {
+                bridge.shared.set_object_real(handle as u32, &key, value);
+            } else {
+                bridge.shared.set_object_int(handle as u32, &key, 0);
+            }
         }
         _ => return unsafe { push_error(state, "object field value must be scalar") },
     }
@@ -1575,6 +1578,7 @@ unsafe extern "C" fn lua_obj_get_field(state: *mut c_void) -> c_int {
             lua_pushboolean(state, i32::from(value))
         },
         Some(bridge::FieldValue::Int(value)) => unsafe { lua_pushinteger(state, value) },
+        Some(bridge::FieldValue::Real(value)) => unsafe { lua_pushnumber(state, value) },
         Some(bridge::FieldValue::Str(value)) => unsafe { push_str(state, &value) },
         None => unsafe { lua_pushnil(state) },
     }

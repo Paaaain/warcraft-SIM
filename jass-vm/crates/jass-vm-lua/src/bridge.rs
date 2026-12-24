@@ -113,6 +113,14 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "DefeatConditionSetDescription",
     "FogModifierStart",
     "FogModifierStop",
+    "ShowImage",
+    "SetImagePosition",
+    "SetImageColor",
+    "SetImageRender",
+    "SetImageRenderAlways",
+    "SetImageAboveWater",
+    "SetImageType",
+    "SetImageConstantHeight",
 ];
 
 #[derive(Clone, Debug)]
@@ -205,6 +213,7 @@ pub struct TimerDialogState {
 pub enum FieldValue {
     Bool(bool),
     Int(i64),
+    Real(f64),
     Str(String),
 }
 
@@ -909,6 +918,14 @@ impl Shared {
             .entry(handle)
             .or_default()
             .insert(key.to_owned(), FieldValue::Str(value.to_owned()));
+    }
+
+    pub fn set_object_real(&self, handle: u32, key: &str, value: f64) {
+        self.object_fields
+            .borrow_mut()
+            .entry(handle)
+            .or_default()
+            .insert(key.to_owned(), FieldValue::Real(value));
     }
 
     pub fn clear_object_field(&self, handle: u32, key: &str) {
@@ -3398,6 +3415,157 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     handle_id_value(args.first()) as u32,
                     "running",
                     false,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let show_image_shared = shared.clone();
+    table.register(
+        "native ShowImage takes image whichImage, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                show_image_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "shown",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let image_position_shared = shared.clone();
+    table.register(
+        "native SetImagePosition takes image whichImage, real x, real y, real z returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                image_position_shared.set_object_real(
+                    handle,
+                    "pos_x",
+                    f64::from(real_value(args.get(1))),
+                );
+                image_position_shared.set_object_real(
+                    handle,
+                    "pos_y",
+                    f64::from(real_value(args.get(2))),
+                );
+                image_position_shared.set_object_real(
+                    handle,
+                    "pos_z",
+                    f64::from(real_value(args.get(3))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let image_color_shared = shared.clone();
+    table.register(
+        "native SetImageColor takes image whichImage, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                image_color_shared.set_object_int(handle, "color:r", int_value(args.get(1)));
+                image_color_shared.set_object_int(handle, "color:g", int_value(args.get(2)));
+                image_color_shared.set_object_int(handle, "color:b", int_value(args.get(3)));
+                image_color_shared.set_object_int(handle, "color:a", int_value(args.get(4)));
+                Ok(None)
+            },
+        ),
+    );
+    let image_render_shared = shared.clone();
+    table.register(
+        "native SetImageRender takes image whichImage, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                image_render_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "render",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let image_render_always_shared = shared.clone();
+    table.register(
+        "native SetImageRenderAlways takes image whichImage, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                image_render_always_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "render_always",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let image_above_water_shared = shared.clone();
+    table.register(
+        "native SetImageAboveWater takes image whichImage, boolean flag, boolean useWaterAlpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                image_above_water_shared.set_object_bool(
+                    handle,
+                    "above_water",
+                    bool_value(args.get(1)),
+                );
+                image_above_water_shared.set_object_bool(
+                    handle,
+                    "water_alpha",
+                    bool_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let image_type_shared = shared.clone();
+    table.register(
+        "native SetImageType takes image whichImage, integer imageType returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                image_type_shared.set_object_int(
+                    handle_id_value(args.first()) as u32,
+                    "image_type",
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let image_height_shared = shared.clone();
+    table.register(
+        "native SetImageConstantHeight takes image whichImage, boolean flag, real height returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                image_height_shared.set_object_bool(
+                    handle,
+                    "constant_height",
+                    bool_value(args.get(1)),
+                );
+                image_height_shared.set_object_real(
+                    handle,
+                    "height",
+                    f64::from(real_value(args.get(2))),
                 );
                 Ok(None)
             },

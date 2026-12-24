@@ -254,6 +254,35 @@ local function make_button_state(ctx, handle_id)
     })
 end
 
+-- Image scalar fields live in the generic object-field store; color is stored
+-- as four integer fields and exposed as a {r,g,b,a} snapshot table.
+local function make_image_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'color' then
+                return {
+                    r = vm:obj_get_field(handle_id, 'color:r') or 255,
+                    g = vm:obj_get_field(handle_id, 'color:g') or 255,
+                    b = vm:obj_get_field(handle_id, 'color:b') or 255,
+                    a = vm:obj_get_field(handle_id, 'color:a') or 255,
+                }
+            end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'color' then
+                vm:obj_set_field(handle_id, 'color:r', value.r or 255)
+                vm:obj_set_field(handle_id, 'color:g', value.g or 255)
+                vm:obj_set_field(handle_id, 'color:b', value.b or 255)
+                vm:obj_set_field(handle_id, 'color:a', value.a or 255)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1157,27 +1186,30 @@ function R.install(ctx, api)
     -------------------------------------------------------------------
     common.CreateImage = function(_, file, size_x, size_y, size_z, pos_x, pos_y, pos_z,
                                   origin_x, origin_y, origin_z, image_type)
-        return ctx.handle:create('image', {
-            file = H.string(file, 'CreateImage'),
-            size_x = H.real(size_x, 'CreateImage'),
-            size_y = H.real(size_y, 'CreateImage'),
-            size_z = H.real(size_z, 'CreateImage'),
-            pos_x = H.real(pos_x, 'CreateImage'),
-            pos_y = H.real(pos_y, 'CreateImage'),
-            pos_z = H.real(pos_z, 'CreateImage'),
-            origin_x = H.real(origin_x, 'CreateImage'),
-            origin_y = H.real(origin_y, 'CreateImage'),
-            origin_z = H.real(origin_z, 'CreateImage'),
-            image_type = H.integer(image_type, 'CreateImage'),
-            shown = false,
-            render = true,
-            render_always = false,
-            above_water = false,
-            water_alpha = false,
-            constant_height = false,
-            height = 0.0,
-            color = color_state(255, 255, 255, 255, 'CreateImage'),
-        })
+        local image = ctx.handle:create('image', {})
+        local rec = ctx.handle:rec_of(image)
+        local st = make_image_state(ctx, rec.id)
+        rec.state = st
+        st.file = H.string(file, 'CreateImage')
+        st.size_x = H.real(size_x, 'CreateImage')
+        st.size_y = H.real(size_y, 'CreateImage')
+        st.size_z = H.real(size_z, 'CreateImage')
+        st.pos_x = H.real(pos_x, 'CreateImage')
+        st.pos_y = H.real(pos_y, 'CreateImage')
+        st.pos_z = H.real(pos_z, 'CreateImage')
+        st.origin_x = H.real(origin_x, 'CreateImage')
+        st.origin_y = H.real(origin_y, 'CreateImage')
+        st.origin_z = H.real(origin_z, 'CreateImage')
+        st.image_type = H.integer(image_type, 'CreateImage')
+        st.shown = false
+        st.render = true
+        st.render_always = false
+        st.above_water = false
+        st.water_alpha = false
+        st.constant_height = false
+        st.height = 0.0
+        st.color = color_state(255, 255, 255, 255, 'CreateImage')
+        return image
     end
     common.ShowImage = function(_, which_image, flag)
         H.state(ctx, which_image, 'image', 'ShowImage').shown = H.boolean(flag, 'ShowImage')
