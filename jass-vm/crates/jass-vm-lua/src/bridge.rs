@@ -85,6 +85,13 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "RegionClearCellAtLoc",
     "MoveRectToLoc",
     "SetRectFromLoc",
+    "TimerDialogSetTitle",
+    "TimerDialogSetTitleColor",
+    "TimerDialogSetTimeColor",
+    "TimerDialogSetSpeed",
+    "TimerDialogSetRealTimeRemaining",
+    "TimerDialogDisplay",
+    "IsTimerDialogDisplayed",
 ];
 
 #[derive(Clone, Debug)]
@@ -161,6 +168,18 @@ pub struct LocationCoords {
     pub z: f64,
 }
 
+#[derive(Clone, Debug)]
+pub struct TimerDialogState {
+    pub timer: u32,
+    pub title: String,
+    pub title_color: [i32; 4],
+    pub time_color: [i32; 4],
+    pub speed: f64,
+    pub real_time_remaining: f64,
+    pub decoupled: bool,
+    pub shown: bool,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -200,6 +219,8 @@ pub struct Shared {
     pub rects: RefCell<HashMap<u32, RectCoords>>,
     /// Per-runtime location state: location handle -> x/y/z.
     pub locations: RefCell<HashMap<u32, LocationCoords>>,
+    /// Per-runtime timer-dialog state.
+    pub timer_dialogs: RefCell<HashMap<u32, TimerDialogState>>,
 }
 
 impl Shared {
@@ -232,6 +253,7 @@ impl Shared {
             regions: RefCell::new(HashMap::new()),
             rects: RefCell::new(HashMap::new()),
             locations: RefCell::new(HashMap::new()),
+            timer_dialogs: RefCell::new(HashMap::new()),
         })
     }
 
@@ -710,6 +732,123 @@ impl Shared {
             _ => return false,
         }
         self.locations.borrow_mut().insert(handle, location);
+        true
+    }
+
+    pub fn timerdialog_init(&self, handle: u32, timer: u32, title: &str) {
+        self.timer_dialogs.borrow_mut().insert(
+            handle,
+            TimerDialogState {
+                timer,
+                title: title.to_owned(),
+                title_color: [255, 255, 255, 255],
+                time_color: [255, 255, 255, 255],
+                speed: 1.0,
+                real_time_remaining: 0.0,
+                decoupled: false,
+                shown: false,
+            },
+        );
+    }
+
+    pub fn timerdialog_title(&self, handle: u32) -> Option<String> {
+        self.timer_dialogs
+            .borrow()
+            .get(&handle)
+            .map(|state| state.title.clone())
+    }
+
+    pub fn set_timerdialog_title(&self, handle: u32, title: String) -> bool {
+        if let Some(state) = self.timer_dialogs.borrow_mut().get_mut(&handle) {
+            state.title = title;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn timerdialog_timer(&self, handle: u32) -> Option<u32> {
+        self.timer_dialogs
+            .borrow()
+            .get(&handle)
+            .map(|state| state.timer)
+    }
+
+    pub fn set_timerdialog_timer(&self, handle: u32, timer: u32) -> bool {
+        if let Some(state) = self.timer_dialogs.borrow_mut().get_mut(&handle) {
+            state.timer = timer;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn timerdialog_color(&self, handle: u32, which: usize) -> Option<[i32; 4]> {
+        let dialogs = self.timer_dialogs.borrow();
+        let state = dialogs.get(&handle)?;
+        match which {
+            0 => Some(state.title_color),
+            1 => Some(state.time_color),
+            _ => None,
+        }
+    }
+
+    pub fn set_timerdialog_color(&self, handle: u32, which: usize, color: [i32; 4]) -> bool {
+        let mut dialogs = self.timer_dialogs.borrow_mut();
+        let Some(state) = dialogs.get_mut(&handle) else {
+            return false;
+        };
+        match which {
+            0 => state.title_color = color,
+            1 => state.time_color = color,
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn timerdialog_number(&self, handle: u32, field: usize) -> Option<f64> {
+        let dialogs = self.timer_dialogs.borrow();
+        let state = dialogs.get(&handle)?;
+        match field {
+            0 => Some(state.speed),
+            1 => Some(state.real_time_remaining),
+            _ => None,
+        }
+    }
+
+    pub fn set_timerdialog_number(&self, handle: u32, field: usize, value: f64) -> bool {
+        let mut dialogs = self.timer_dialogs.borrow_mut();
+        let Some(state) = dialogs.get_mut(&handle) else {
+            return false;
+        };
+        match field {
+            0 => state.speed = value,
+            1 => state.real_time_remaining = value,
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn timerdialog_bool(&self, handle: u32, field: usize) -> Option<bool> {
+        let dialogs = self.timer_dialogs.borrow();
+        let state = dialogs.get(&handle)?;
+        match field {
+            0 => Some(state.decoupled),
+            1 => Some(state.shown),
+            _ => None,
+        }
+    }
+
+    pub fn set_timerdialog_bool(&self, handle: u32, field: usize, value: bool) -> bool {
+        let mut dialogs = self.timer_dialogs.borrow_mut();
+        let Some(state) = dialogs.get_mut(&handle) else {
+            return false;
+        };
+        match field {
+            0 => state.decoupled = value,
+            1 => state.shown = value,
+            _ => return false,
+        }
         true
     }
 
@@ -2732,6 +2871,130 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     );
                 }
                 Ok(None)
+            },
+        ),
+    );
+    let td_title_shared = shared.clone();
+    table.register(
+        "native TimerDialogSetTitle takes timerdialog whichDialog, string title returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                td_title_shared.set_timerdialog_title(
+                    handle_id_value(args.first()) as u32,
+                    string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let td_title_color_shared = shared.clone();
+    table.register(
+        "native TimerDialogSetTitleColor takes timerdialog whichDialog, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let color = [
+                    int_value(args.get(1)) as i32,
+                    int_value(args.get(2)) as i32,
+                    int_value(args.get(3)) as i32,
+                    int_value(args.get(4)) as i32,
+                ];
+                td_title_color_shared.set_timerdialog_color(
+                    handle_id_value(args.first()) as u32,
+                    0,
+                    color,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let td_time_color_shared = shared.clone();
+    table.register(
+        "native TimerDialogSetTimeColor takes timerdialog whichDialog, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let color = [
+                    int_value(args.get(1)) as i32,
+                    int_value(args.get(2)) as i32,
+                    int_value(args.get(3)) as i32,
+                    int_value(args.get(4)) as i32,
+                ];
+                td_time_color_shared.set_timerdialog_color(
+                    handle_id_value(args.first()) as u32,
+                    1,
+                    color,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let td_speed_shared = shared.clone();
+    table.register(
+        "native TimerDialogSetSpeed takes timerdialog whichDialog, real speedMultFactor returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                td_speed_shared.set_timerdialog_number(
+                    handle_id_value(args.first()) as u32,
+                    0,
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let td_remaining_shared = shared.clone();
+    table.register(
+        "native TimerDialogSetRealTimeRemaining takes timerdialog whichDialog, real timeRemaining returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let dialog = handle_id_value(args.first()) as u32;
+                td_remaining_shared.set_timerdialog_number(
+                    dialog,
+                    1,
+                    f64::from(real_value(args.get(1))),
+                );
+                td_remaining_shared.set_timerdialog_bool(dialog, 0, true);
+                Ok(None)
+            },
+        ),
+    );
+    let td_display_shared = shared.clone();
+    table.register(
+        "native TimerDialogDisplay takes timerdialog whichDialog, boolean display returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                td_display_shared.set_timerdialog_bool(
+                    handle_id_value(args.first()) as u32,
+                    1,
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let td_displayed_shared = shared.clone();
+    table.register(
+        "native IsTimerDialogDisplayed takes timerdialog whichDialog returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    td_displayed_shared
+                        .timerdialog_bool(handle_id_value(args.first()) as u32, 1)
+                        .unwrap_or(false),
+                )))
             },
         ),
     );

@@ -36,6 +36,64 @@ local function color_state(red, green, blue, alpha, where)
     }
 end
 
+-- Timer-dialog state lives in the VM; field/timer/color access remains a
+-- transparent proxy so tests and common_ui/code_ext/bj direct field reads work.
+local function make_timerdialog_state(ctx, handle_id, timer)
+    local vm = ctx.handle.vm
+    local timer_id = timer and ctx.handle:id_of(timer) or 0
+    vm:td_init(handle_id, timer_id, '剩余时间')
+    local function get_color(which)
+        local r, g, b, a = vm:td_get_color(handle_id, which)
+        return { r = r, g = g, b = b, a = a }
+    end
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'timer' then
+                local id = vm:td_get_timer(handle_id)
+                if id == 0 then return nil end
+                local rec = ctx.handle:rec_of(id)
+                return rec and ctx.handle:wrap(rec) or nil
+            elseif key == 'title' then
+                return vm:td_get_title(handle_id)
+            elseif key == 'title_color' then
+                return get_color(0)
+            elseif key == 'time_color' then
+                return get_color(1)
+            elseif key == 'speed' then
+                return vm:td_get_number(handle_id, 0)
+            elseif key == 'real_time_remaining' then
+                return vm:td_get_number(handle_id, 1)
+            elseif key == 'decoupled' then
+                return vm:td_get_bool(handle_id, 0)
+            elseif key == 'shown' then
+                return vm:td_get_bool(handle_id, 1)
+            end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'timer' then
+                vm:td_set_timer(handle_id, value and ctx.handle:id_of(value) or 0)
+            elseif key == 'title' then
+                vm:td_set_title(handle_id, value)
+            elseif key == 'title_color' or key == 'time_color' then
+                local which = key == 'title_color' and 0 or 1
+                vm:td_set_color(handle_id, which,
+                    value.r or 255, value.g or 255, value.b or 255, value.a or 255)
+            elseif key == 'speed' then
+                vm:td_set_number(handle_id, 0, value)
+            elseif key == 'real_time_remaining' then
+                vm:td_set_number(handle_id, 1, value)
+            elseif key == 'decoupled' then
+                vm:td_set_bool(handle_id, 0, value and true or false)
+            elseif key == 'shown' then
+                vm:td_set_bool(handle_id, 1, value and true or false)
+            else
+                rawset(t, key, value)
+            end
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1548,16 +1606,11 @@ function R.install(ctx, api)
     -- 计时器窗口与 timer 解耦。本地照此保存状态。
     -------------------------------------------------------------------
     common.CreateTimerDialog = function(_, timer)
-        return ctx.handle:create('timerdialog', {
-            timer = H.opt_handle(ctx, timer, 'timer', 'CreateTimerDialog'),
-            title = '剩余时间',
-            title_color = color_state(255, 255, 255, 255, 'CreateTimerDialog'),
-            time_color = color_state(255, 255, 255, 255, 'CreateTimerDialog'),
-            speed = 1.0,
-            real_time_remaining = 0.0,
-            decoupled = false,
-            shown = false,
-        })
+        local timer_proxy = H.opt_handle(ctx, timer, 'timer', 'CreateTimerDialog')
+        local dialog = ctx.handle:create('timerdialog', {})
+        local rec = ctx.handle:rec_of(dialog)
+        rec.state = make_timerdialog_state(ctx, rec.id, timer_proxy)
+        return dialog
     end
     common.DestroyTimerDialog = function(_, which_dialog)
         H.state(ctx, which_dialog, 'timerdialog', 'DestroyTimerDialog')

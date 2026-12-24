@@ -1280,6 +1280,247 @@ unsafe extern "C" fn lua_location_set_fields(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_td_init(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "timerdialog handle must be an integer") };
+    };
+    let Some(timer) = (unsafe { get_integer(state, 3) }) else {
+        return unsafe { push_error(state, "timer id must be an integer") };
+    };
+    let title = match unsafe { read_string_argument(state, 4, "timerdialog title") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    bridge
+        .shared
+        .timerdialog_init(handle as u32, timer as u32, &title);
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_td_get_timer(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "timerdialog handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushinteger(
+            state,
+            i64::from(bridge.shared.timerdialog_timer(handle as u32).unwrap_or(0)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_set_timer(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(timer)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog set timer expects handle and timer id") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .set_timerdialog_timer(handle as u32, timer as u32),
+            ),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_get_title(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "timerdialog handle must be an integer") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let title = bridge
+        .shared
+        .timerdialog_title(handle as u32)
+        .unwrap_or_default();
+    unsafe { push_str(state, &title) };
+    1
+}
+
+unsafe extern "C" fn lua_td_set_title(state: *mut c_void) -> c_int {
+    let Some(handle) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "timerdialog handle must be an integer") };
+    };
+    let title = match unsafe { read_string_argument(state, 3, "timerdialog title") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.set_timerdialog_title(handle as u32, title)),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_get_color(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(which)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog get color expects handle and index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let Some(color) = bridge
+        .shared
+        .timerdialog_color(handle as u32, which as usize)
+    else {
+        unsafe { lua_pushnil(state) };
+        return 1;
+    };
+    unsafe {
+        lua_pushinteger(state, i64::from(color[0]));
+        lua_pushinteger(state, i64::from(color[1]));
+        lua_pushinteger(state, i64::from(color[2]));
+        lua_pushinteger(state, i64::from(color[3]));
+    }
+    4
+}
+
+unsafe extern "C" fn lua_td_set_color(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(which)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog set color expects handle and index") };
+    };
+    let (Some(red), Some(green), Some(blue), Some(alpha)) = (
+        unsafe { get_integer(state, 4) },
+        unsafe { get_integer(state, 5) },
+        unsafe { get_integer(state, 6) },
+        unsafe { get_integer(state, 7) },
+    ) else {
+        return unsafe { push_error(state, "timerdialog set color expects four integers") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(bridge.shared.set_timerdialog_color(
+                handle as u32,
+                which as usize,
+                [red as i32, green as i32, blue as i32, alpha as i32],
+            )),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_get_number(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(field)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog get number expects handle and field") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushnumber(
+            state,
+            bridge
+                .shared
+                .timerdialog_number(handle as u32, field as usize)
+                .unwrap_or(0.0),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_set_number(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(field)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog set number expects handle and field") };
+    };
+    let Some(value) = (unsafe { get_number(state, 4) }) else {
+        return unsafe { push_error(state, "timerdialog set number expects a real value") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .set_timerdialog_number(handle as u32, field as usize, value),
+            ),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_get_bool(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(field)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog get bool expects handle and field") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .timerdialog_bool(handle as u32, field as usize)
+                    .unwrap_or(false),
+            ),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_td_set_bool(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(field)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "timerdialog set bool expects handle and field") };
+    };
+    let value = unsafe { lua_toboolean(state, 4) } != 0;
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .set_timerdialog_bool(handle as u32, field as usize, value),
+            ),
+        )
+    };
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -1801,6 +2042,17 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
             "location_set_fields",
             lua_location_set_fields,
         );
+        set_module_function(state, module, "td_init", lua_td_init);
+        set_module_function(state, module, "td_get_timer", lua_td_get_timer);
+        set_module_function(state, module, "td_set_timer", lua_td_set_timer);
+        set_module_function(state, module, "td_get_title", lua_td_get_title);
+        set_module_function(state, module, "td_set_title", lua_td_set_title);
+        set_module_function(state, module, "td_get_color", lua_td_get_color);
+        set_module_function(state, module, "td_set_color", lua_td_set_color);
+        set_module_function(state, module, "td_get_number", lua_td_get_number);
+        set_module_function(state, module, "td_set_number", lua_td_set_number);
+        set_module_function(state, module, "td_get_bool", lua_td_get_bool);
+        set_module_function(state, module, "td_set_bool", lua_td_set_bool);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);
