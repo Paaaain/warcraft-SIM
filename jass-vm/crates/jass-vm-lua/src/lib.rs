@@ -1169,6 +1169,52 @@ unsafe extern "C" fn lua_region_contains(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_rect_get_field(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(field)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "rect get expects handle and field index") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushnumber(
+            state,
+            bridge
+                .shared
+                .rect_get_field(handle as u32, field as usize)
+                .unwrap_or(0.0),
+        )
+    };
+    1
+}
+
+unsafe extern "C" fn lua_rect_set_field(state: *mut c_void) -> c_int {
+    let (Some(handle), Some(field)) = (unsafe { get_integer(state, 2) }, unsafe {
+        get_integer(state, 3)
+    }) else {
+        return unsafe { push_error(state, "rect set expects handle and field index") };
+    };
+    let Some(value) = (unsafe { get_number(state, 4) }) else {
+        return unsafe { push_error(state, "rect set expects a real value") };
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_pushboolean(
+            state,
+            i32::from(
+                bridge
+                    .shared
+                    .rect_set_field(handle as u32, field as usize, value),
+            ),
+        )
+    };
+    1
+}
+
 unsafe extern "C" fn lua_cache_set(state: *mut c_void) -> c_int {
     let Some(handle) = (unsafe { get_integer(state, 2) }) else {
         return unsafe { push_error(state, "cache handle must be an integer") };
@@ -1680,6 +1726,8 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "region_list_set", lua_region_list_set);
         set_module_function(state, module, "region_list_remove", lua_region_list_remove);
         set_module_function(state, module, "region_contains", lua_region_contains);
+        set_module_function(state, module, "rect_get_field", lua_rect_get_field);
+        set_module_function(state, module, "rect_set_field", lua_rect_set_field);
         set_module_function(state, module, "cache_set", lua_cache_set);
         set_module_function(state, module, "cache_get", lua_cache_get);
         set_module_function(state, module, "cache_has", lua_cache_has);

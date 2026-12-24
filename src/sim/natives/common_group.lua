@@ -148,6 +148,28 @@ local function make_region_state(ctx, handle_id)
     })
 end
 
+-- Rect coordinates live in the VM; the old state.minx/miny/maxx/maxy view is a
+-- property proxy so common_group/bj/code_ext/context code keeps working.
+local function make_rect_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local fields = { minx = 0, miny = 1, maxx = 2, maxy = 3 }
+    return setmetatable({}, {
+        __index = function(t, key)
+            local index = fields[key]
+            if index ~= nil then return vm:rect_get_field(handle_id, index) end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            local index = fields[key]
+            if index ~= nil then
+                vm:rect_set_field(handle_id, index, value)
+                return
+            end
+            rawset(t, key, value)
+        end,
+    })
+end
+
 function R.install(ctx, api)
     local common = {}
 
@@ -396,12 +418,14 @@ function R.install(ctx, api)
     -- 矩形（rect）
     -------------------------------------------------------------------
     local function new_rect(minx, miny, maxx, maxy)
-        return ctx.handle:create('rect', {
-            minx = minx + 0.0,
-            miny = miny + 0.0,
-            maxx = maxx + 0.0,
-            maxy = maxy + 0.0,
-        })
+        local rect = ctx.handle:create('rect', {})
+        local rec = ctx.handle:rec_of(rect)
+        rec.state = make_rect_state(ctx, rec.id)
+        rec.state.minx = minx + 0.0
+        rec.state.miny = miny + 0.0
+        rec.state.maxx = maxx + 0.0
+        rec.state.maxy = maxy + 0.0
+        return rect
     end
     common.Rect = function(_, minx, miny, maxx, maxy)
         return new_rect(H.real(minx, 'Rect'), H.real(miny, 'Rect'), H.real(maxx, 'Rect'), H.real(maxy, 'Rect'))

@@ -517,10 +517,12 @@ function R.install(ctx, api)
             end
             bjset('bj_FORCE_ALL_PLAYERS', force)
         end
-        if bjget 'bj_mapInitialCameraBounds' == nil then
+        local initial_bounds = bjget 'bj_mapInitialCameraBounds'
+        if initial_bounds == nil or not ctx.handle:is_valid(initial_bounds) then
             bjset('bj_mapInitialCameraBounds', camera_bounds_rect())
         end
-        if bjget 'bj_mapInitialPlayableArea' == nil then
+        local initial_area = bjget 'bj_mapInitialPlayableArea'
+        if initial_area == nil or not ctx.handle:is_valid(initial_area) then
             -- 本地没有地图边界数据，用初始镜头边界近似“可玩区域”
             local camera = camera_of_game()
             local b = camera.bounds

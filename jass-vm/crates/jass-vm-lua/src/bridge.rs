@@ -66,6 +66,16 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "RegionAddCell",
     "RegionClearCell",
     "IsPointInRegion",
+    "GetRectMinX",
+    "GetRectMinY",
+    "GetRectMaxX",
+    "GetRectMaxY",
+    "GetRectCenterX",
+    "GetRectCenterY",
+    "SetRect",
+    "MoveRectTo",
+    "RegionAddRect",
+    "RegionClearRect",
 ];
 
 #[derive(Clone, Debug)]
@@ -127,6 +137,14 @@ pub struct RegionRect {
     pub maxy: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct RectCoords {
+    pub minx: f64,
+    pub miny: f64,
+    pub maxx: f64,
+    pub maxy: f64,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -162,6 +180,8 @@ pub struct Shared {
     pub player_indices: RefCell<HashMap<u32, i32>>,
     /// Per-runtime region rects: region handle -> ordered rect snapshots.
     pub regions: RefCell<HashMap<u32, Vec<RegionRect>>>,
+    /// Per-runtime rect state: rect handle -> min/max coordinates.
+    pub rects: RefCell<HashMap<u32, RectCoords>>,
 }
 
 impl Shared {
@@ -192,6 +212,7 @@ impl Shared {
             groups: RefCell::new(HashMap::new()),
             player_indices: RefCell::new(HashMap::new()),
             regions: RefCell::new(HashMap::new()),
+            rects: RefCell::new(HashMap::new()),
         })
     }
 
@@ -566,6 +587,70 @@ impl Shared {
         } else {
             false
         }
+    }
+
+    pub fn region_remove_rect(
+        &self,
+        handle: u32,
+        minx: f64,
+        miny: f64,
+        maxx: f64,
+        maxy: f64,
+    ) -> bool {
+        let mut regions = self.regions.borrow_mut();
+        let Some(rects) = regions.get_mut(&handle) else {
+            return false;
+        };
+        if let Some(index) = rects.iter().position(|rect| {
+            rect.minx == minx && rect.miny == miny && rect.maxx == maxx && rect.maxy == maxy
+        }) {
+            rects.remove(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn rect_set(&self, handle: u32, rect: RectCoords) {
+        self.rects.borrow_mut().insert(handle, rect);
+    }
+
+    pub fn rect_get(&self, handle: u32) -> Option<RectCoords> {
+        self.rects.borrow().get(&handle).copied()
+    }
+
+    pub fn rect_get_field(&self, handle: u32, field: usize) -> Option<f64> {
+        let rect = self.rects.borrow().get(&handle).copied()?;
+        match field {
+            0 => Some(rect.minx),
+            1 => Some(rect.miny),
+            2 => Some(rect.maxx),
+            3 => Some(rect.maxy),
+            _ => None,
+        }
+    }
+
+    pub fn rect_set_field(&self, handle: u32, field: usize, value: f64) -> bool {
+        let mut rect = self
+            .rects
+            .borrow()
+            .get(&handle)
+            .copied()
+            .unwrap_or(RectCoords {
+                minx: 0.0,
+                miny: 0.0,
+                maxx: 0.0,
+                maxy: 0.0,
+            });
+        match field {
+            0 => rect.minx = value,
+            1 => rect.miny = value,
+            2 => rect.maxx = value,
+            3 => rect.maxy = value,
+            _ => return false,
+        }
+        self.rects.borrow_mut().insert(handle, rect);
+        true
     }
 
     pub fn cache_store(&self, handle: u32, key: String, kind: &str, value: CacheValue) {
@@ -2227,6 +2312,185 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                         f64::from(real_value(args.get(2))),
                     ),
                 )))
+            },
+        ),
+    );
+    let rect_minx_shared = shared.clone();
+    table.register(
+        "native GetRectMinX takes rect whichRect returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = rect_minx_shared
+                    .rect_get_field(handle_id_value(args.first()) as u32, 0)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let rect_miny_shared = shared.clone();
+    table.register(
+        "native GetRectMinY takes rect whichRect returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = rect_miny_shared
+                    .rect_get_field(handle_id_value(args.first()) as u32, 1)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let rect_maxx_shared = shared.clone();
+    table.register(
+        "native GetRectMaxX takes rect whichRect returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = rect_maxx_shared
+                    .rect_get_field(handle_id_value(args.first()) as u32, 2)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let rect_maxy_shared = shared.clone();
+    table.register(
+        "native GetRectMaxY takes rect whichRect returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = rect_maxy_shared
+                    .rect_get_field(handle_id_value(args.first()) as u32, 3)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let rect_centerx_shared = shared.clone();
+    table.register(
+        "native GetRectCenterX takes rect whichRect returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = rect_centerx_shared
+                    .rect_get(handle_id_value(args.first()) as u32)
+                    .map(|rect| (rect.minx + rect.maxx) / 2.0)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let rect_centery_shared = shared.clone();
+    table.register(
+        "native GetRectCenterY takes rect whichRect returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = rect_centery_shared
+                    .rect_get(handle_id_value(args.first()) as u32)
+                    .map(|rect| (rect.miny + rect.maxy) / 2.0)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let set_rect_shared = shared.clone();
+    table.register(
+        "native SetRect takes rect whichRect, real minx, real miny, real maxx, real maxy returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                set_rect_shared.rect_set(
+                    handle_id_value(args.first()) as u32,
+                    RectCoords {
+                        minx: f64::from(real_value(args.get(1))),
+                        miny: f64::from(real_value(args.get(2))),
+                        maxx: f64::from(real_value(args.get(3))),
+                        maxy: f64::from(real_value(args.get(4))),
+                    },
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let move_rect_shared = shared.clone();
+    table.register(
+        "native MoveRectTo takes rect whichRect, real newCenterX, real newCenterY returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                if let Some(rect) = move_rect_shared.rect_get(handle) {
+                    let x = f64::from(real_value(args.get(1)));
+                    let y = f64::from(real_value(args.get(2)));
+                    let w = rect.maxx - rect.minx;
+                    let h = rect.maxy - rect.miny;
+                    move_rect_shared.rect_set(
+                        handle,
+                        RectCoords {
+                            minx: x,
+                            miny: y,
+                            maxx: x + w,
+                            maxy: y + h,
+                        },
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let region_add_rect_shared = shared.clone();
+    table.register(
+        "native RegionAddRect takes region whichRegion, rect whichRect returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some(rect) =
+                    region_add_rect_shared.rect_get(handle_id_value(args.get(1)) as u32)
+                {
+                    region_add_rect_shared.region_add(
+                        handle_id_value(args.first()) as u32,
+                        RegionRect {
+                            minx: rect.minx,
+                            miny: rect.miny,
+                            maxx: rect.maxx,
+                            maxy: rect.maxy,
+                        },
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let region_clear_rect_shared = shared.clone();
+    table.register(
+        "native RegionClearRect takes region whichRegion, rect whichRect returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some(rect) =
+                    region_clear_rect_shared.rect_get(handle_id_value(args.get(1)) as u32)
+                {
+                    region_clear_rect_shared.region_remove_rect(
+                        handle_id_value(args.first()) as u32,
+                        rect.minx,
+                        rect.miny,
+                        rect.maxx,
+                        rect.maxy,
+                    );
+                }
+                Ok(None)
             },
         ),
     );
