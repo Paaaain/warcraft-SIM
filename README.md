@@ -46,8 +46,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 435 个外仍暂由 VM native API
-  绑定 SIM；另有 30 个非状态桩（9 个 core 存档/放置/常量桩 + 21 个空操作/查询桩）
+  调用不再经过 Lua hook；状态型 common 除已迁移的 444 个外仍暂由 VM native API
+  绑定 SIM；另有 41 个非状态桩（9 个 core 存档/放置/常量桩 + 21 个空操作/查询桩 +
+  11 个可见性/结构常量查询桩）
   已迁入 bridge。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
@@ -171,6 +172,10 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   迁入固定状态；21 个 GetPlayer*/SetPlayer*/ForcePlayerStartLocation 函数由 bridge
   执行；`ctx.player_by_id` / handle rec.state 改为 raw 后备表 + VM 标量 live 代理，
   通过 after_init_players 钩子在玩家初始化后包裹。
+- **状态型 common 迁移：camera setup + 可见性常量查询**：camerasetup 句柄的 x/y 与
+  camerafield 字段表迁入固定状态，9 个 CameraSetup* 函数由 bridge 执行（fields 代理
+  支持 `__pairs`）；CreateCameraSetup 仍创建 Lua 句柄并包裹状态代理。另将 10 个可见性
+  常量查询与 GetPlayerStructureCount 共 11 个非状态查询桩按 common.j 精确声明迁入 bridge。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

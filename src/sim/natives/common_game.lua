@@ -23,6 +23,95 @@ local PLAYER_MIGRATED = {
     online = true, has_left = true,
 }
 local PLAYER_DEFAULTS = { selectable = true, handicap_xp = 1.0 }
+local CAMERA_SETUP_STATE_ID = 0xFFFF000C
+
+-- Camera setup state lives in VM object fields keyed by setup handle id:
+-- x/y, field:<id> values and an append-only fieldkey:<n> list for __pairs.
+local function make_camera_setup_state(ctx, sid, raw)
+    raw = raw or {}
+    local vm = ctx.handle.vm
+    local prefix = 'setup:' .. tostring(sid) .. ':'
+    for _, key in ipairs({ 'x', 'y' }) do
+        if vm:obj_get_field(CAMERA_SETUP_STATE_ID, prefix .. key) == nil then
+            vm:obj_set_field(CAMERA_SETUP_STATE_ID, prefix .. key,
+                raw[key] or 0.0)
+        end
+    end
+    local count = vm:obj_get_field(CAMERA_SETUP_STATE_ID, prefix .. 'fieldcount')
+    if type(count) ~= 'number' then count = 0 end
+    if type(raw.fields) == 'table' then
+        for field, value in pairs(raw.fields) do
+            local key = prefix .. 'field:' .. tostring(field)
+            if vm:obj_get_field(CAMERA_SETUP_STATE_ID, key) == nil then
+                count = count + 1
+                vm:obj_set_field(CAMERA_SETUP_STATE_ID,
+                    prefix .. 'fieldkey:' .. count, field)
+                vm:obj_set_field(CAMERA_SETUP_STATE_ID, key, value)
+            end
+        end
+    end
+    vm:obj_set_field(CAMERA_SETUP_STATE_ID, prefix .. 'fieldcount', count)
+    local fields = setmetatable({}, {
+        __index = function(_, field)
+            return vm:obj_get_field(CAMERA_SETUP_STATE_ID,
+                prefix .. 'field:' .. tostring(field))
+        end,
+        __newindex = function(_, field, value)
+            local key = prefix .. 'field:' .. tostring(field)
+            if value ~= nil and vm:obj_get_field(CAMERA_SETUP_STATE_ID, key) == nil then
+                local n = vm:obj_get_field(CAMERA_SETUP_STATE_ID,
+                    prefix .. 'fieldcount')
+                if type(n) ~= 'number' then n = 0 end
+                n = n + 1
+                vm:obj_set_field(CAMERA_SETUP_STATE_ID,
+                    prefix .. 'fieldkey:' .. n, field)
+                vm:obj_set_field(CAMERA_SETUP_STATE_ID,
+                    prefix .. 'fieldcount', n)
+            end
+            vm:obj_set_field(CAMERA_SETUP_STATE_ID, key, value)
+        end,
+        __pairs = function()
+            local i = 0
+            return function()
+                while true do
+                    i = i + 1
+                    local field = vm:obj_get_field(CAMERA_SETUP_STATE_ID,
+                        prefix .. 'fieldkey:' .. i)
+                    if field == nil then return nil end
+                    local value = vm:obj_get_field(CAMERA_SETUP_STATE_ID,
+                        prefix .. 'field:' .. tostring(field))
+                    if value ~= nil then return field, value end
+                end
+            end
+        end,
+    })
+    return setmetatable({}, {
+        __index = function(_, key)
+            if key == 'fields' then return fields end
+            if key == 'x' or key == 'y' then
+                local value = vm:obj_get_field(CAMERA_SETUP_STATE_ID, prefix .. key)
+                if value ~= nil then return value end
+                return raw[key] or 0.0
+            end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            if key == 'fields' then
+                if type(value) == 'table' then
+                    for field, field_value in pairs(value) do
+                        fields[field] = field_value
+                    end
+                end
+                return
+            end
+            if key == 'x' or key == 'y' then
+                vm:obj_set_field(CAMERA_SETUP_STATE_ID, prefix .. key, value)
+                return
+            end
+            raw[key] = value
+        end,
+    })
+end
 
 -- Player scalar state lives in VM object fields under a fixed state id; the
 -- player-state table exposed through ctx.player_by_id / handle rec.state is a
@@ -714,7 +803,10 @@ function R.install(ctx, api)
         camera().fields[id] = (camera().fields[id] or 0.0) + H.real(offset, 'AdjustCameraField')
     end
     common.CreateCameraSetup = function()
-        return ctx.handle:create('camerasetup', { fields = {}, x = 0.0, y = 0.0 })
+        local setup = ctx.handle:create('camerasetup', { fields = {}, x = 0.0, y = 0.0 })
+        local rec = ctx.handle:rec_of(setup)
+        rec.state = make_camera_setup_state(ctx, rec.id, rec.state)
+        return setup
     end
     common.CameraSetupSetField = function(_, setup, field, value, duration)
         local st = H.state(ctx, setup, 'camerasetup', 'CameraSetupSetField')

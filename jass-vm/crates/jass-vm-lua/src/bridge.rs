@@ -34,6 +34,7 @@ const WORLD_STATE_ID: u32 = 0xFFFF_0008;
 const GAME_SETTINGS_ID: u32 = 0xFFFF_0009;
 const CAMERA_STATE_ID: u32 = 0xFFFF_000A;
 const PLAYER_STATE_ID: u32 = 0xFFFF_000B;
+const CAMERA_SETUP_STATE_ID: u32 = 0xFFFF_000C;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -376,6 +377,26 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GetPlayerHandicapXP",
     "SetPlayerHandicapXP",
     "SetPlayerOnScoreScreen",
+    "CameraSetupSetField",
+    "CameraSetupGetField",
+    "CameraSetupSetDestPosition",
+    "CameraSetupGetDestPositionX",
+    "CameraSetupGetDestPositionY",
+    "CameraSetupApply",
+    "CameraSetupApplyWithZ",
+    "CameraSetupApplyForceDuration",
+    "CameraSetupApplyForceDurationWithZ",
+    "IsUnitVisible",
+    "IsUnitFogged",
+    "IsUnitMasked",
+    "IsUnitDetected",
+    "IsVisibleToPlayer",
+    "IsLocationVisibleToPlayer",
+    "IsLocationFoggedToPlayer",
+    "IsLocationMaskedToPlayer",
+    "IsFoggedToPlayer",
+    "IsMaskedToPlayer",
+    "GetPlayerStructureCount",
 ];
 
 #[derive(Clone, Debug)]
@@ -2669,6 +2690,35 @@ fn player_string(shared: &Shared, pid: i64, field: &str, default: &str) -> Strin
     match shared.object_field(PLAYER_STATE_ID, &player_key(pid, field)) {
         Some(FieldValue::Str(value)) => value,
         _ => default.to_string(),
+    }
+}
+
+fn setup_key(id: i64, field: &str) -> String {
+    format!("setup:{id}:{field}")
+}
+
+fn setup_field_set(shared: &Shared, id: i64, field: i64, value: f64) {
+    let key = setup_key(id, &format!("field:{field}"));
+    if shared.object_field(CAMERA_SETUP_STATE_ID, &key).is_none() {
+        let count = match shared.object_field(CAMERA_SETUP_STATE_ID, &setup_key(id, "fieldcount")) {
+            Some(FieldValue::Int(value)) => value,
+            _ => 0,
+        } + 1;
+        shared.set_object_int(CAMERA_SETUP_STATE_ID, &setup_key(id, "fieldcount"), count);
+        shared.set_object_int(
+            CAMERA_SETUP_STATE_ID,
+            &setup_key(id, &format!("fieldkey:{count}")),
+            field,
+        );
+    }
+    shared.set_object_real(CAMERA_SETUP_STATE_ID, &key, value);
+}
+
+fn setup_number(shared: &Shared, id: i64, field: &str, default: f64) -> f64 {
+    match shared.object_field(CAMERA_SETUP_STATE_ID, &setup_key(id, field)) {
+        Some(FieldValue::Real(value)) => value,
+        Some(FieldValue::Int(value)) => value as f64,
+        _ => default,
     }
 }
 
@@ -8143,6 +8193,149 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     bool_value(args.get(1)),
                 );
                 Ok(None)
+            },
+        ),
+    );
+    let setup_set_field_shared = shared.clone();
+    table.register(
+        "native CameraSetupSetField takes camerasetup p0, camerafield p1, real p2, real p3 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let sid = handle_id_value(args.first());
+                setup_field_set(
+                    &setup_set_field_shared,
+                    sid,
+                    int_value(args.get(1)),
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let setup_get_field_shared = shared.clone();
+    table.register(
+        "native CameraSetupGetField takes camerasetup p0, camerafield p1 returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let sid = handle_id_value(args.first());
+                let field = int_value(args.get(1));
+                let value =
+                    setup_number(&setup_get_field_shared, sid, &format!("field:{field}"), 0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let setup_set_dest_shared = shared.clone();
+    table.register(
+        "native CameraSetupSetDestPosition takes camerasetup p0, real p1, real p2, real p3 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let sid = handle_id_value(args.first());
+                setup_set_dest_shared.set_object_real(
+                    CAMERA_SETUP_STATE_ID,
+                    &setup_key(sid, "x"),
+                    f64::from(real_value(args.get(1))),
+                );
+                setup_set_dest_shared.set_object_real(
+                    CAMERA_SETUP_STATE_ID,
+                    &setup_key(sid, "y"),
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for (name, field) in [
+        ("CameraSetupGetDestPositionX", "x"),
+        ("CameraSetupGetDestPositionY", "y"),
+    ] {
+        let setup_get_dest_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes camerasetup p0 returns real"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let sid = handle_id_value(args.first());
+                    let value = setup_number(&setup_get_dest_shared, sid, field, 0.0);
+                    Ok(Some(Value::Real((value as f32).to_bits())))
+                },
+            ),
+        );
+    }
+    for declaration in [
+        "native CameraSetupApply takes camerasetup p0, boolean p1, boolean p2 returns nothing",
+        "native CameraSetupApplyWithZ takes camerasetup p0, real p1 returns nothing",
+        "native CameraSetupApplyForceDuration takes camerasetup p0, boolean p1, real p2 returns nothing",
+        "native CameraSetupApplyForceDurationWithZ takes camerasetup p0, real p1, real p2 returns nothing",
+    ] {
+        let setup_apply_shared = shared.clone();
+        table.register(
+            declaration,
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let sid = handle_id_value(args.first());
+                    let x = setup_number(&setup_apply_shared, sid, "x", 0.0);
+                    let y = setup_number(&setup_apply_shared, sid, "y", 0.0);
+                    setup_apply_shared.set_object_real(CAMERA_STATE_ID, "x", x);
+                    setup_apply_shared.set_object_real(CAMERA_STATE_ID, "y", y);
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    for (name, value) in [
+        ("IsUnitVisible", true),
+        ("IsUnitFogged", false),
+        ("IsUnitMasked", false),
+        ("IsUnitDetected", true),
+        ("IsVisibleToPlayer", true),
+        ("IsLocationVisibleToPlayer", true),
+        ("IsLocationFoggedToPlayer", false),
+        ("IsLocationMaskedToPlayer", false),
+        ("IsFoggedToPlayer", false),
+        ("IsMaskedToPlayer", false),
+    ] {
+        let declaration = if name == "IsUnitVisible"
+            || name == "IsUnitFogged"
+            || name == "IsUnitMasked"
+            || name == "IsUnitDetected"
+        {
+            format!("native {name} takes unit p0, player p1 returns boolean")
+        } else if name == "IsLocationVisibleToPlayer"
+            || name == "IsLocationFoggedToPlayer"
+            || name == "IsLocationMaskedToPlayer"
+        {
+            format!("native {name} takes location p0, player p1 returns boolean")
+        } else {
+            format!("native {name} takes real p0, real p1, player p2 returns boolean")
+        };
+        table.register(
+            &declaration,
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      _args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    Ok(Some(Value::Boolean(value)))
+                },
+            ),
+        );
+    }
+    table.register(
+        "native GetPlayerStructureCount takes player p0, boolean p1 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Integer(0)))
             },
         ),
     );
