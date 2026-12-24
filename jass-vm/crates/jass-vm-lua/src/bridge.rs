@@ -52,6 +52,9 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GetFloatGameState",
     "GetTimeOfDayScale",
     "SuspendTimeOfDay",
+    "SetIntegerGameState",
+    "SetFloatGameState",
+    "SetTimeOfDayScale",
 ];
 
 #[derive(Clone, Debug)]
@@ -117,6 +120,9 @@ pub struct Shared {
     pub time_scale: Cell<f64>,
     pub tod_suspended: Cell<bool>,
     pub time_of_day_start: Cell<f64>,
+    pub game_time: Cell<f64>,
+    pub day_length: Cell<f64>,
+    pub game_state_hook_ref: Cell<i32>,
     pub int_game_states: RefCell<HashMap<i32, i64>>,
     pub float_game_states: RefCell<HashMap<i32, f64>>,
     /// Per-runtime game-cache entries: cache handle -> `mission\0key` -> entry.
@@ -144,6 +150,9 @@ impl Shared {
             time_scale: Cell::new(1.0),
             tod_suspended: Cell::new(false),
             time_of_day_start: Cell::new(8.0),
+            game_time: Cell::new(0.0),
+            day_length: Cell::new(480.0),
+            game_state_hook_ref: Cell::new(-1),
             int_game_states: RefCell::new(HashMap::new()),
             float_game_states: RefCell::new(HashMap::new()),
             caches: RefCell::new(HashMap::new()),
@@ -246,6 +255,22 @@ impl Shared {
 
     pub fn set_time_of_day_start(&self, value: f64) {
         self.time_of_day_start.set(value);
+    }
+
+    pub fn game_time(&self) -> f64 {
+        self.game_time.get()
+    }
+
+    pub fn set_game_time(&self, value: f64) {
+        self.game_time.set(value);
+    }
+
+    pub fn day_length(&self) -> f64 {
+        self.day_length.get()
+    }
+
+    pub fn set_day_length(&self, value: f64) {
+        self.day_length.set(value);
     }
 
     pub fn int_game_state(&self, state: i32) -> i64 {
@@ -985,6 +1010,44 @@ fn invoke_hook(
     result
 }
 
+/// Notify the SIM event layer when a JASS game-state write changes a value.
+/// Lua direct calls go through the wrappers and trigger their own checks; this
+/// hook keeps JASS bridge calls behaviourally equivalent.
+fn notify_game_state(shared: &Shared, state: i32, old_value: f64, new_value: f64) {
+    let callback = shared.game_state_hook_ref.get();
+    if callback < 0 {
+        return;
+    }
+    let state_ptr = shared.lua;
+    let base = unsafe { lua_gettop(state_ptr) };
+    if unsafe { lua_checkstack(state_ptr, 8) } == 0 {
+        return;
+    }
+    unsafe {
+        lua_rawgeti(state_ptr, LUA_REGISTRYINDEX, i64::from(callback));
+        // The registry only roots a weak-value box; the owning Ctx keeps the
+        // callback alive for as long as the runtime exists.
+        lua_rawgeti(state_ptr, -1, 1);
+        if lua_type(state_ptr, -1) != LUA_TFUNCTION {
+            lua_settop(state_ptr, base);
+            return;
+        }
+        lua_pushinteger(state_ptr, i64::from(state));
+        lua_pushnumber(state_ptr, old_value);
+        lua_pushnumber(state_ptr, new_value);
+        let status = lua_pcallk(state_ptr, 3, 0, 0, 0, std::ptr::null_mut());
+        if status != 0 {
+            let message =
+                get_string(state_ptr, -1).unwrap_or_else(|| "game-state hook error".to_string());
+            shared
+                .warnings
+                .borrow_mut()
+                .push(format!("game-state hook failed: {message}"));
+        }
+        lua_settop(state_ptr, base);
+    }
+}
+
 fn int_value(value: Option<&Value>) -> i64 {
     match value {
         Some(Value::Integer(value)) => i64::from(*value),
@@ -1690,6 +1753,84 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                   args: &[Value]|
                   -> Result<Option<Value>, RuntimeError> {
                 suspend_tod_shared.set_tod_suspended(bool_value(args.first()));
+                Ok(None)
+            },
+        ),
+    );
+    let int_state_set_shared = shared.clone();
+    table.register(
+        "native SetIntegerGameState takes igamestate state, integer value returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let state = handle_id_value(args.first()) as i32;
+                let new_value = int_value(args.get(1));
+                let old_value = int_state_set_shared.int_game_state(state);
+                int_state_set_shared.set_int_game_state(state, new_value);
+                if new_value != old_value {
+                    notify_game_state(
+                        &int_state_set_shared,
+                        state,
+                        old_value as f64,
+                        new_value as f64,
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let float_state_set_shared = shared.clone();
+    table.register(
+        "native SetFloatGameState takes fgamestate state, real value returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let state = handle_id_value(args.first()) as i32;
+                let value = f64::from(real_value(args.get(1)));
+                if state == 2 {
+                    let old_value = float_state_set_shared.time_of_day();
+                    let day_length = float_state_set_shared.day_length();
+                    let day_length = if day_length == 0.0 { 480.0 } else { day_length };
+                    let start = (value
+                        - float_state_set_shared.game_time() * float_state_set_shared.time_scale()
+                            / day_length
+                            * 24.0)
+                        .rem_euclid(24.0);
+                    float_state_set_shared.set_time_of_day_start(start);
+                    let new_value = value.rem_euclid(24.0);
+                    float_state_set_shared.set_time_of_day(new_value);
+                    if new_value != old_value {
+                        notify_game_state(&float_state_set_shared, state, old_value, new_value);
+                    }
+                } else {
+                    let old_value = float_state_set_shared.float_game_state(state);
+                    float_state_set_shared.set_float_game_state(state, value);
+                    if value != old_value {
+                        notify_game_state(&float_state_set_shared, state, old_value, value);
+                    }
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let time_scale_set_shared = shared.clone();
+    table.register(
+        "native SetTimeOfDayScale takes real scale returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let scale = f64::from(real_value(args.first()));
+                let current = time_scale_set_shared.time_of_day();
+                let day_length = time_scale_set_shared.day_length();
+                let day_length = if day_length == 0.0 { 480.0 } else { day_length };
+                let start = (current
+                    - time_scale_set_shared.game_time() * scale / day_length * 24.0)
+                    .rem_euclid(24.0);
+                time_scale_set_shared.set_time_scale(scale);
+                time_scale_set_shared.set_time_of_day_start(start);
                 Ok(None)
             },
         ),

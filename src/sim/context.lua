@@ -44,6 +44,7 @@ local function make_game_proxy(game, vm)
         time_scale = { get = 'game_get_time_scale', set = 'game_set_time_scale' },
         tod_suspended = { get = 'game_get_tod_suspended', set = 'game_set_tod_suspended' },
         time_of_day_start = { get = 'game_get_tod_start', set = 'game_set_tod_start' },
+        game_time = { get = 'game_get_game_time', set = 'game_set_game_time' },
     }
     return setmetatable(game, {
         __index = function(t, key)
@@ -89,12 +90,19 @@ function Ctx.new(opts)
         abort_reason = nil,
         abort_reported = false,
         game = {
-            game_time = 0.0,
             random_seed = 0,
         },
         stats = { events = 0, conditions = 0, actions = 0, native_calls = 0 },
     }, Ctx)
     self.handle = Handle.new(self)
+    self.game_state_hook = function(state, old_value, new_value)
+        self:check_game_state_event(state, old_value, new_value)
+    end
+    -- The bridge roots only this weak box; ctx owns the callback strongly.
+    -- This avoids keeping the whole VM/runtime alive through the Lua registry.
+    self.handle.vm:set_game_state_hook(setmetatable(
+        { self.game_state_hook }, { __mode = 'v' }))
+    self.handle.vm:game_set_day_length(self.cfg.day_length or 480.0)
     self.rng = make_vm_rng(self.handle.vm)
     self.rng:seed(opts.seed)
     self.game = make_game_proxy(self.game, self.handle.vm)
@@ -366,6 +374,7 @@ end
 function Ctx:on_time_changed(now)
     self.game.game_time = now
     local day_length = self.cfg.day_length or 480.0
+    self.handle.vm:game_set_day_length(day_length)
     local g = self.game
     local old_tod = g.time_of_day
     g.time_scale = g.time_scale or 1.0

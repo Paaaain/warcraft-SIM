@@ -14,6 +14,7 @@ pub const LUA_REGISTRYINDEX: c_int = -1001000;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 4;
+pub const LUA_TTABLE: c_int = 5;
 pub const LUA_TFUNCTION: c_int = 6;
 
 pub type LuaCFunction = Option<unsafe extern "C" fn(*mut c_void) -> c_int>;
