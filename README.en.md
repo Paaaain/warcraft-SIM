@@ -42,6 +42,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   `vm:unregister_native(name)` / `vm:registered_natives()` bind individual functions from
   `japi`, Blizzard.j, common.ai and other non-`common.j` modules into the VM; per-name binds
   take precedence, and unbound names fall back to the generic hook.
+- **Built-in common.j pure functions (phase 1)**: 75 stateless common.j natives
+  (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
+  instead of the Lua hook. Stateful common.j natives are still bound from Lua through the
+  VM native API for now. These changes live on `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
 - Full Rust source, tests and rebuild instructions are in [jass-vm/README.md](jass-vm/README.md).
   To rebuild the DLL: `cd jass-vm`, `rustup target add i686-pc-windows-msvc`,
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy/rename the

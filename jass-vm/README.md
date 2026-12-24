@@ -3,7 +3,7 @@
 `jass-vm` 是一个独立的 Rust Cargo workspace：读取 JASS 源码，完成词法/语法分析、类型检查、
 字节码编译、线程化执行，并提供嵌入式和命令行宿主；同时通过随项目保留的现成 Lua 5.3
 运行时检查地图 Lua 源码。它还能构建成 Lua 5.3 可直接 `require` 的 Windows DLL
-（`jass_vm.dll`），供主分支的 Lua SIM 把 JASS 初始化交给 Rust 虚拟机执行。
+（`jass_vm.dll`），供集成分支 `feat/jass-vm-dll` 的 Lua SIM 把 JASS 初始化交给 Rust 虚拟机执行。
 
 > 目标：**完整的经典 JASS 语言虚拟机**（以 Warcraft III 1.27b 语义为基准），并额外支持
 > 1.29 引入的整数 `%` 运算符。它不是 vJASS/Zinc 编译器，也不是完整 Warcraft III 游戏引擎。
@@ -61,7 +61,7 @@
 
 ### Lua C 模块 DLL（`jass_vm.dll`）
 
-`crates/jass-vm-lua` 是独立 cdylib，导出 Lua 5.3 入口 `luaopen_jass_vm`，由主分支 SIM 的
+`crates/jass-vm-lua` 是独立 cdylib，导出 Lua 5.3 入口 `luaopen_jass_vm`，由集成分支 SIM 的
 `bin/jass_vm.dll` 使用（32 位 Windows Lua 5.3.5；运行时链接 `bin/lua53.dll`）：
 
 ```powershell
@@ -69,7 +69,7 @@ rustup target add i686-pc-windows-msvc
 cd jass-vm
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 # 产物：target/i686-pc-windows-msvc/release/jass_vm_lua.dll
-# 部署时复制并重命名为 jass_vm.dll（主分支 SIM 使用 bin/jass_vm.dll）
+# 部署时复制并重命名为 jass_vm.dll（集成分支 SIM 使用 bin/jass_vm.dll）
 ```
 
 cdylib 文件名使用 `jass_vm_lua`，是为了避免与 CLI 的 `jass-vm.exe` 在 MSVC
@@ -114,13 +114,31 @@ native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现
 返回 `(值, 可选警告)`。`ExecuteFunc` 与 `TriggerSleepAction` 是 VM 保留内置，
 不走该绑定。japi / Blizzard.j / common.ai 等非 common 模块由 Lua 侧注册到 VM。
 
+### 内置 common.j：纯函数阶段
+
+`crates/jass-vm/src/common.rs` 已把 **75 个纯 common.j native** 写进 VM，宿主不提供
+Lua hook 时也能运行（`test` 中普通 JASS 脚本调用它们不会再进入 Lua）：
+
+- 44 个枚举转换 `Convert*`；
+- 转换/数值/字符串：`I2R`、`R2I`、`I2S`、`S2I`、`R2S`、`S2R`、`R2SW`、`StringLength`、
+  `SubString`、`StringCase`、`StringHash`、`GetLocalizedString`、`GetObjectName`、
+  `UnitId2String`、`AbilityId2String`、`OrderId2String`、`UnitId`、`AbilityId`、`OrderId`；
+- 数学：`Deg2Rad`、`Rad2Deg`、`Sin`、`Cos`、`Tan`、`Asin`、`Acos`、`Atan`、`Atan2`、
+  `SquareRoot`、`Pow`；
+- `GetHandleId`（读取 VM 分配的句柄 id）。
+
+JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖；主分支 `main` 仍停留在
+`v1.0.0`（纯 Lua SIM），本阶段及后续改动只在 `feat/jass-vm-dll` 验证，稳定后再合并。
+依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
+API 由 Lua 绑定；`common.j` 声明/类型/常量的内置化是下一阶段。
+
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：
 从 `0x100000` 起分配、不复用 ID，维护 created/destroyed/alive/max 与按类型 counts。
-主分支的 `src/sim/jass_vm.lua` 让每个 SIM runtime 只创建一个 VM 实例，`Handle.new` 在
+集成分支的 `src/sim/jass_vm.lua` 让每个 SIM runtime 只创建一个 VM 实例，`Handle.new` 在
 启动时就使用它分配 player 等句柄；`src/sim/handle.lua` 只保存 recs/state/代理和泄漏明细，
 `jass.debug.handlemax/handlecount`、`ctx.handle.counts` 都从 VM 统计读取，Lua 不再累加计数。
 
-主分支（`main`）的 SIM 集成：`src/sim/jass_prelude.lua` 从 `data/api_db.lua` 生成前置声明，
+集成分支 `feat/jass-vm-dll` 的 SIM 集成：`src/sim/jass_prelude.lua` 从 `data/api_db.lua` 生成前置声明，
 `src/sim/modules/globals.lua` 已改为调用 `bin/jass_vm.dll`（旧 Lua JASS 解释器已移除）。
 接入后在共享的本地 292 个 Lua SIM 检查上全部通过（包括 JASS 全局、原生调用、触发器
 动作/条件桥接与 `jass.debug.globaldef`）。
@@ -136,8 +154,8 @@ cargo build --release
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**49 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 8 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过主分支 SIM 的
+当前测试：**50 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、common 纯函数 1 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
 ## 命令行用法

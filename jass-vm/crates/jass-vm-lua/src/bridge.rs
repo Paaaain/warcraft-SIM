@@ -773,10 +773,16 @@ impl Bridge {
         let shared = self.shared.clone();
         let hook_enabled = shared.hook_ref.get() >= 0;
         let engine = Engine::load_with_natives(&sources, false, |_host, table| {
+            // common.j's pure helpers are VM built-ins and remain available
+            // even when no Lua host hook is installed.
+            jass_vm::common::register_pure_natives(table);
             if !hook_enabled {
                 return;
             }
             for spec in &native_specs {
+                if jass_vm::common::is_pure_native(&spec.name) {
+                    continue;
+                }
                 if RESERVED_NATIVES.contains(&spec.name.as_str()) {
                     continue;
                 }

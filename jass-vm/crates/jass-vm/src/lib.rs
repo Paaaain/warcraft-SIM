@@ -13,6 +13,7 @@
 //! specification. Gameplay natives are host-provided and are not simulated
 //! by the language VM unless the host registers them.
 
+pub mod common;
 pub mod handles;
 pub mod host;
 pub mod lua_runtime;

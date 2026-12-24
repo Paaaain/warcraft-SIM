@@ -38,6 +38,10 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 - **非 common native 的 Lua 綁定 API**：`vm:register_native(name, callback)`／
   `vm:unregister_native(name)`／`vm:registered_natives()` 可把 `japi`、Blizzard.j、
   common.ai 等非 `common.j` 函式註冊進 VM（逐函式優先，未綁定名稱回退通用 hook）。
+- **common.j 純函式已內建 VM（階段一）**：75 個不依賴 SIM 世界狀態的 common.j
+  native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
+  呼叫不再經過 Lua hook；狀態型 common.j 仍暫由 VM native API 綁定 SIM。目前改動僅在
+  `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - 完整 Rust 原始碼、測試與重建方式見 [jass-vm/README.md](jass-vm/README.md)。重建 DLL：
   `cd jass-vm` → `rustup target add i686-pc-windows-msvc` →
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`，把產生的

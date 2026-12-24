@@ -480,3 +480,54 @@ endfunction
     assert_eq!(engine.vm().statement_calls, 2);
     assert_eq!(engine.global("total"), Some(&Value::Integer(15)));
 }
+
+#[test]
+fn pure_common_natives_are_built_into_vm() {
+    let prelude = r#"
+type unitstate extends handle
+native I2S takes integer i returns string
+native R2S takes real r returns string
+native StringLength takes string s returns integer
+native SubString takes string source, integer start, integer stop returns string
+native StringCase takes string source, boolean upper returns string
+native StringHash takes string s returns integer
+native UnitId2String takes integer unitId returns string
+native ConvertUnitState takes integer i returns unitstate
+native GetHandleId takes handle h returns integer
+native Sin takes real radians returns real
+native SquareRoot takes real x returns real
+"#;
+    let script = r#"
+function text takes nothing returns string
+    return I2S(-7) + "|" + R2S(2.5) + "|" + R2S(2.0) + "|" + I2S(StringLength("abcdef")) + "|" + SubString("abcdef", 1, 4) + "|" + StringCase("AbC", false) + "|" + I2S(StringHash("abc")) + "|" + UnitId2String('hfoo')
+endfunction
+function handle_id takes nothing returns integer
+    return GetHandleId(ConvertUnitState(7))
+endfunction
+function math takes nothing returns real
+    return Sin(0.0) + SquareRoot(9.0)
+endfunction
+"#;
+    let sources = [
+        SourceFile::new("<common>", prelude),
+        SourceFile::new("<test>", script),
+    ];
+    // No Lua hook is installed here: these functions can only work if the VM
+    // itself provides the common.j implementations.
+    let mut engine = Engine::load_with_natives(&sources, false, |_host, natives| {
+        jass_vm::common::register_pure_natives(natives);
+    })
+    .expect("load pure common");
+    assert_eq!(
+        engine.call_name("text", vec![]).unwrap(),
+        Some(Value::string("-7|2.500|2.000|6|bcd|abc|96354|hfoo"))
+    );
+    assert_eq!(
+        engine.call_name("handle_id", vec![]).unwrap(),
+        Some(Value::Integer(7))
+    );
+    let Some(Value::Real(bits)) = engine.call_name("math", vec![]).unwrap() else {
+        panic!("math should return a real");
+    };
+    assert!((f32::from_bits(bits) - 3.0).abs() < 0.001);
+}
