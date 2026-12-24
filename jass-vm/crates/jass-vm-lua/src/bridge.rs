@@ -332,6 +332,28 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GetCameraBoundMaxY",
     "SetCameraBounds",
     "CameraSetSmoothingFactor",
+    "EnableWorldFogBoundary",
+    "SetAltMinimapIcon",
+    "EnableMinimapFilterButtons",
+    "SyncSelections",
+    "EnableSelect",
+    "EnablePreSelect",
+    "EnableDragSelect",
+    "SetCameraQuickPosition",
+    "StopCamera",
+    "SetCameraRotateMode",
+    "SetCameraTargetController",
+    "SetCameraOrientController",
+    "SetCinematicCamera",
+    "GetCameraMargin",
+    "SetCinematicScene",
+    "EndCinematicScene",
+    "SetIntroShotText",
+    "PlayCinematic",
+    "PlayModelCinematic",
+    "SetOpCinematicAvailable",
+    "SetEdCinematicAvailable",
+    "ForceCinematicSubtitles",
 ];
 
 #[derive(Clone, Debug)]
@@ -7797,6 +7819,63 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     CAMERA_STATE_ID,
                     "smoothing_factor",
                     f64::from(real_value(args.first())),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for declaration in [
+        "native EnableDragSelect takes boolean p0, boolean p1 returns nothing",
+        "native EnableMinimapFilterButtons takes boolean p0, boolean p1 returns nothing",
+        "native EnablePreSelect takes boolean p0, boolean p1 returns nothing",
+        "native EnableSelect takes boolean p0, boolean p1 returns nothing",
+        "native EnableWorldFogBoundary takes boolean p0 returns nothing",
+        "native EndCinematicScene takes nothing returns nothing",
+        "native PlayCinematic takes string p0 returns nothing",
+        "native PlayModelCinematic takes string p0 returns nothing",
+        "native SetAltMinimapIcon takes string p0 returns nothing",
+        "native SetCameraOrientController takes unit p0, real p1, real p2 returns nothing",
+        "native SetCameraQuickPosition takes real p0, real p1 returns nothing",
+        "native SetCameraRotateMode takes real p0, real p1, real p2, real p3 returns nothing",
+        "native SetCameraTargetController takes unit p0, real p1, real p2, boolean p3 returns nothing",
+        "native SetCinematicCamera takes string p0 returns nothing",
+        "native SetCinematicScene takes integer p0, playercolor p1, string p2, string p3, real p4, real p5 returns nothing",
+        "native SetEdCinematicAvailable takes integer p0, boolean p1 returns nothing",
+        "native SetIntroShotText takes string p0 returns nothing",
+        "native SetOpCinematicAvailable takes integer p0, boolean p1 returns nothing",
+        "native StopCamera takes nothing returns nothing",
+        "native SyncSelections takes nothing returns nothing",
+    ] {
+        table.register(
+            declaration,
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      _args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> { Ok(None) },
+            ),
+        );
+    }
+    table.register(
+        "native GetCameraMargin takes integer p0 returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Real(0.0f32.to_bits())))
+            },
+        ),
+    );
+    let cinematic_subtitles_shared = shared.clone();
+    table.register(
+        "native ForceCinematicSubtitles takes boolean p0 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cinematic_subtitles_shared.set_object_bool(
+                    GAME_SETTINGS_ID,
+                    "cinematic_subtitles",
+                    bool_value(args.first()),
                 );
                 Ok(None)
             },

@@ -46,8 +46,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 413 个外仍暂由 VM native API
-  绑定 SIM；另有 9 个 core 非状态存档/放置/常量桩已迁入 bridge。当前改动仅在
+  调用不再经过 Lua hook；状态型 common 除已迁移的 414 个外仍暂由 VM native API
+  绑定 SIM；另有 30 个非状态桩（9 个 core 存档/放置/常量桩 + 21 个空操作/查询桩）
+  已迁入 bridge。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
   的状态已移入 VM bridge（xorshift64*，与 SIM `U.rng` 序列一致）；`ctx.rng` 改为 VM
@@ -162,6 +163,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   固定状态；21 个 GetCamera*/SetCamera*/PanCamera*/ResetToGameCamera/CameraSetSmoothingFactor
   函数由 bridge 执行；`ctx.game.camera` 保留 raw 后备表 + VM 标量/fields map/bounds
   live 代理并预初始化。
+- **cinematic subtitles + 非状态空操作/查询桩**：`ForceCinematicSubtitles` 的状态迁入
+  固定状态；common_game 的 20 个空操作（选择/小地图开关/控制器/电影播放等）与
+  `GetCameraMargin` 查询共 21 个保持原语义迁入 bridge，声明按 common.j 精确类型。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

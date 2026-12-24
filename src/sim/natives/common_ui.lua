@@ -2458,7 +2458,9 @@ function R.install(ctx, api)
         }
     end
     common.ForceCinematicSubtitles = function(_, flag)
-        ctx.game.cinematic_subtitles = H.boolean(flag, 'ForceCinematicSubtitles')
+        local value = H.boolean(flag, 'ForceCinematicSubtitles')
+        ctx.game.cinematic_subtitles = value
+        ctx.handle.vm:obj_set_field(0xFFFF0009, 'cinematic_subtitles', value)
     end
 
     -------------------------------------------------------------------

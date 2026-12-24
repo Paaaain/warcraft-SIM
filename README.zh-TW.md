@@ -46,8 +46,9 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 413 個外仍暫由 VM native API
-  綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 414 個外仍暫由 VM native API
+  綁定 SIM；另有 30 個非狀態樁（9 個 core 存檔／放置／常數樁 + 21 個空操作／查詢樁）
+  已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
   的狀態已移入 VM bridge（xorshift64*，與 SIM `U.rng` 序列一致）；`ctx.rng` 改為 VM
@@ -163,6 +164,9 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   固定狀態；21 個 GetCamera*／SetCamera*／PanCamera*／ResetToGameCamera／
   CameraSetSmoothingFactor 函式由 bridge 執行；`ctx.game.camera` 保留 raw 後備表 + VM
   純量／fields map／bounds live 代理並預初始化。
+- **cinematic subtitles + 非狀態空操作／查詢樁**：`ForceCinematicSubtitles` 的狀態遷入
+  固定狀態；common_game 的 20 個空操作與 `GetCameraMargin` 查詢共 21 個保持原語意
+  遷入 bridge，宣告按 common.j 精確型別。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`
