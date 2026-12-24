@@ -23,6 +23,8 @@ use ow3_jass::vm::RuntimeError;
 use crate::ffi::*;
 
 const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
+const MUSIC_STATE_ID: u32 = 0xFFFF_0001;
+const CINE_FILTER_STATE_ID: u32 = 0xFFFF_0002;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -163,6 +165,28 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetTextTagVisibility",
     "SetTextTagFadepoint",
     "EnableWeatherEffect",
+    "PlayMusic",
+    "PlayMusicEx",
+    "StopMusic",
+    "ResumeMusic",
+    "SetMusicVolume",
+    "SetMusicPlayPosition",
+    "SetThematicMusicPlayPosition",
+    "PlayThematicMusic",
+    "PlayThematicMusicEx",
+    "EndThematicMusic",
+    "ClearMapMusic",
+    "SetMapMusic",
+    "DisplayCineFilter",
+    "IsCineFilterDisplayed",
+    "SetCineFilterTexture",
+    "SetCineFilterBlendMode",
+    "SetCineFilterTexMapFlags",
+    "SetCineFilterDuration",
+    "SetCineFilterStartColor",
+    "SetCineFilterEndColor",
+    "SetCineFilterStartUV",
+    "SetCineFilterEndUV",
 ];
 
 #[derive(Clone, Debug)]
@@ -4529,6 +4553,359 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             },
         ),
     );
+    let play_music_shared = shared.clone();
+    table.register(
+        "native PlayMusic takes string musicName returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = MUSIC_STATE_ID;
+                play_music_shared.set_object_str(id, "name", &string_value(args.first()));
+                play_music_shared.set_object_bool(id, "playing", true);
+                play_music_shared.set_object_bool(id, "thematic", false);
+                play_music_shared.set_object_int(id, "position_ms", 0);
+                play_music_shared.set_object_int(id, "from_ms", 0);
+                Ok(None)
+            },
+        ),
+    );
+    let play_music_ex_shared = shared.clone();
+    table.register(
+        "native PlayMusicEx takes string musicName, integer fromMsecs, integer fadeInMsecs returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = MUSIC_STATE_ID;
+                play_music_ex_shared.set_object_str(id, "name", &string_value(args.first()));
+                play_music_ex_shared.set_object_bool(id, "playing", true);
+                play_music_ex_shared.set_object_bool(id, "thematic", false);
+                play_music_ex_shared.set_object_int(
+                    id,
+                    "from_ms",
+                    int_value(args.get(1)),
+                );
+                play_music_ex_shared.set_object_int(
+                    id,
+                    "position_ms",
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let stop_music_shared = shared.clone();
+    table.register(
+        "native StopMusic takes boolean fadeOut returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let _ = bool_value(_args.first());
+                stop_music_shared.set_object_bool(MUSIC_STATE_ID, "playing", false);
+                Ok(None)
+            },
+        ),
+    );
+    let resume_music_shared = shared.clone();
+    table.register(
+        "native ResumeMusic takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                resume_music_shared.set_object_bool(MUSIC_STATE_ID, "playing", true);
+                Ok(None)
+            },
+        ),
+    );
+    let music_volume_shared = shared.clone();
+    table.register(
+        "native SetMusicVolume takes integer volume returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                music_volume_shared.set_object_int(
+                    MUSIC_STATE_ID,
+                    "volume",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let music_position_shared = shared.clone();
+    table.register(
+        "native SetMusicPlayPosition takes integer millisecs returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                music_position_shared.set_object_int(
+                    MUSIC_STATE_ID,
+                    "position_ms",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let thematic_position_shared = shared.clone();
+    table.register(
+        "native SetThematicMusicPlayPosition takes integer millisecs returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                thematic_position_shared.set_object_int(
+                    MUSIC_STATE_ID,
+                    "position_ms",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let play_thematic_shared = shared.clone();
+    table.register(
+        "native PlayThematicMusic takes string musicFileName returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = MUSIC_STATE_ID;
+                play_thematic_shared.set_object_str(id, "name", &string_value(args.first()));
+                play_thematic_shared.set_object_bool(id, "playing", true);
+                play_thematic_shared.set_object_bool(id, "thematic", true);
+                play_thematic_shared.set_object_int(id, "from_ms", 0);
+                play_thematic_shared.set_object_int(id, "position_ms", 0);
+                Ok(None)
+            },
+        ),
+    );
+    let play_thematic_ex_shared = shared.clone();
+    table.register(
+        "native PlayThematicMusicEx takes string musicFileName, integer fromMsecs returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = MUSIC_STATE_ID;
+                play_thematic_ex_shared.set_object_str(id, "name", &string_value(args.first()));
+                play_thematic_ex_shared.set_object_bool(id, "playing", true);
+                play_thematic_ex_shared.set_object_bool(id, "thematic", true);
+                play_thematic_ex_shared.set_object_int(id, "from_ms", int_value(args.get(1)));
+                play_thematic_ex_shared.set_object_int(id, "position_ms", int_value(args.get(1)));
+                Ok(None)
+            },
+        ),
+    );
+    let end_thematic_shared = shared.clone();
+    table.register(
+        "native EndThematicMusic takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                end_thematic_shared.set_object_bool(MUSIC_STATE_ID, "thematic", false);
+                end_thematic_shared.set_object_bool(MUSIC_STATE_ID, "playing", false);
+                Ok(None)
+            },
+        ),
+    );
+    let clear_map_music_shared = shared.clone();
+    table.register(
+        "native ClearMapMusic takes nothing returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                clear_map_music_shared.clear_object_prefix(MUSIC_STATE_ID, "map_music:");
+                clear_map_music_shared.set_object_str(MUSIC_STATE_ID, "name", "");
+                clear_map_music_shared.set_object_bool(MUSIC_STATE_ID, "playing", false);
+                Ok(None)
+            },
+        ),
+    );
+    let set_map_music_shared = shared.clone();
+    table.register(
+        "native SetMapMusic takes string musicName, boolean random, integer index returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let id = MUSIC_STATE_ID;
+                set_map_music_shared.set_object_str(
+                    id,
+                    "map_music:name",
+                    &string_value(args.first()),
+                );
+                set_map_music_shared.set_object_bool(
+                    id,
+                    "map_music:random",
+                    bool_value(args.get(1)),
+                );
+                set_map_music_shared.set_object_int(id, "map_music:index", int_value(args.get(2)));
+                set_map_music_shared.set_object_bool(id, "map_music:exists", true);
+                Ok(None)
+            },
+        ),
+    );
+    let display_cine_shared = shared.clone();
+    table.register(
+        "native DisplayCineFilter takes boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                display_cine_shared.set_object_bool(
+                    CINE_FILTER_STATE_ID,
+                    "shown",
+                    bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let is_cine_shared = shared.clone();
+    table.register(
+        "native IsCineFilterDisplayed takes nothing returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  _args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                Ok(Some(Value::Boolean(
+                    is_cine_shared.object_field(CINE_FILTER_STATE_ID, "shown")
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let cine_texture_shared = shared.clone();
+    table.register(
+        "native SetCineFilterTexture takes string filename returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cine_texture_shared.set_object_str(
+                    CINE_FILTER_STATE_ID,
+                    "texture",
+                    &string_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let cine_blend_shared = shared.clone();
+    table.register(
+        "native SetCineFilterBlendMode takes blendmode whichMode returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cine_blend_shared.set_object_int(
+                    CINE_FILTER_STATE_ID,
+                    "blend_mode",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let cine_flags_shared = shared.clone();
+    table.register(
+        "native SetCineFilterTexMapFlags takes texmapflags whichFlags returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cine_flags_shared.set_object_int(
+                    CINE_FILTER_STATE_ID,
+                    "tex_flags",
+                    int_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let cine_duration_shared = shared.clone();
+    table.register(
+        "native SetCineFilterDuration takes real duration returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                cine_duration_shared.set_object_real(
+                    CINE_FILTER_STATE_ID,
+                    "duration",
+                    f64::from(real_value(args.first())),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let cine_start_color_shared = shared.clone();
+    table.register(
+        "native SetCineFilterStartColor takes integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let color = lb_color_from(args, 0);
+                let id = CINE_FILTER_STATE_ID;
+                cine_start_color_shared.set_object_int(id, "start_color:r", i64::from(color.r));
+                cine_start_color_shared.set_object_int(id, "start_color:g", i64::from(color.g));
+                cine_start_color_shared.set_object_int(id, "start_color:b", i64::from(color.b));
+                cine_start_color_shared.set_object_int(id, "start_color:a", i64::from(color.a));
+                Ok(None)
+            },
+        ),
+    );
+    let cine_end_color_shared = shared.clone();
+    table.register(
+        "native SetCineFilterEndColor takes integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let color = lb_color_from(args, 0);
+                let id = CINE_FILTER_STATE_ID;
+                cine_end_color_shared.set_object_int(id, "end_color:r", i64::from(color.r));
+                cine_end_color_shared.set_object_int(id, "end_color:g", i64::from(color.g));
+                cine_end_color_shared.set_object_int(id, "end_color:b", i64::from(color.b));
+                cine_end_color_shared.set_object_int(id, "end_color:a", i64::from(color.a));
+                Ok(None)
+            },
+        ),
+    );
+    for (name, prefix) in [
+        ("SetCineFilterStartUV", "uv_start:"),
+        ("SetCineFilterEndUV", "uv_end:"),
+    ] {
+        let cine_uv_shared = shared.clone();
+        table.register(
+            &format!(
+                "native {name} takes real minu, real minv, real maxu, real maxv returns nothing"
+            ),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    for (index, suffix) in ["1", "2", "3", "4"].into_iter().enumerate() {
+                        cine_uv_shared.set_object_real(
+                            CINE_FILTER_STATE_ID,
+                            &format!("{prefix}{suffix}"),
+                            f64::from(real_value(args.get(index))),
+                        );
+                    }
+                    Ok(None)
+                },
+            ),
+        );
+    }
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {

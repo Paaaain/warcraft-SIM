@@ -368,6 +368,105 @@ local function make_texttag_state(ctx, handle_id)
     })
 end
 
+local MUSIC_STATE_ID = 0xFFFF0001
+local CINE_FILTER_STATE_ID = 0xFFFF0002
+
+local function make_music_state_proxy(ctx)
+    local vm = ctx.handle.vm
+    local id = MUSIC_STATE_ID
+    local state = setmetatable({}, {
+        __index = function(t, key)
+            if key == 'map_music' then
+                if vm:obj_get_field(id, 'map_music:exists') ~= true then return nil end
+                return {
+                    name = vm:obj_get_field(id, 'map_music:name') or '',
+                    random = vm:obj_get_field(id, 'map_music:random') or false,
+                    index = vm:obj_get_field(id, 'map_music:index') or 0,
+                }
+            end
+            return vm:obj_get_field(id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'map_music' then
+                if value == nil then
+                    vm:obj_clear_prefix(id, 'map_music:')
+                    return
+                end
+                vm:obj_set_field(id, 'map_music:exists', true)
+                vm:obj_set_field(id, 'map_music:name', value.name or '')
+                vm:obj_set_field(id, 'map_music:random', value.random and true or false)
+                vm:obj_set_field(id, 'map_music:index', value.index or 0)
+                return
+            end
+            vm:obj_set_field(id, key, value)
+        end,
+    })
+    state.name = ''
+    state.playing = false
+    state.thematic = false
+    state.from_ms = 0
+    state.position_ms = 0
+    state.volume = 127
+    return state
+end
+
+local function make_cine_filter_state_proxy(ctx)
+    local vm = ctx.handle.vm
+    local id = CINE_FILTER_STATE_ID
+    local function color_of(prefix)
+        return {
+            r = vm:obj_get_field(id, prefix .. ':r') or 0,
+            g = vm:obj_get_field(id, prefix .. ':g') or 0,
+            b = vm:obj_get_field(id, prefix .. ':b') or 0,
+            a = vm:obj_get_field(id, prefix .. ':a') or 0,
+        }
+    end
+    local function uv_of(prefix)
+        return {
+            vm:obj_get_field(id, prefix .. '1') or 0.0,
+            vm:obj_get_field(id, prefix .. '2') or 0.0,
+            vm:obj_get_field(id, prefix .. '3') or 0.0,
+            vm:obj_get_field(id, prefix .. '4') or 0.0,
+        }
+    end
+    local state = setmetatable({}, {
+        __index = function(t, key)
+            if key == 'start_color' then return color_of('start_color') end
+            if key == 'end_color' then return color_of('end_color') end
+            if key == 'start_uv' then return uv_of('uv_start:') end
+            if key == 'end_uv' then return uv_of('uv_end:') end
+            return vm:obj_get_field(id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'start_color' or key == 'end_color' then
+                vm:obj_set_field(id, key .. ':r', value.r or 0)
+                vm:obj_set_field(id, key .. ':g', value.g or 0)
+                vm:obj_set_field(id, key .. ':b', value.b or 0)
+                vm:obj_set_field(id, key .. ':a', value.a or 0)
+                return
+            end
+            if key == 'start_uv' or key == 'end_uv' then
+                local prefix = key == 'start_uv' and 'uv_start:' or 'uv_end:'
+                for i = 1, 4 do
+                    vm:obj_set_field(id, prefix .. i, value[i] or 0.0)
+                end
+                return
+            end
+            vm:obj_set_field(id, key, value)
+        end,
+    })
+    state.shown = false
+    state.texture = ''
+    state.blend_mode = 0
+    state.duration = 0.0
+    state.start_color = color_state(0, 0, 0, 0, 'SetCineFilterStartColor')
+    state.end_color = color_state(0, 0, 0, 0, 'SetCineFilterEndColor')
+    state.start_uv = { 0.0, 0.0, 1.0, 1.0 }
+    state.end_uv = { 0.0, 0.0, 1.0, 1.0 }
+    state.tex_flags = 0
+    return state
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1736,15 +1835,7 @@ function R.install(ctx, api)
     local function music_state()
         local g = ctx.game
         if not g.music then
-            g.music = {
-                name = '',
-                playing = false,
-                thematic = false,
-                from_ms = 0,
-                position_ms = 0,
-                volume = 127,
-                map_music = nil,
-            }
+            g.music = make_music_state_proxy(ctx)
         end
         return g.music
     end
@@ -2179,17 +2270,7 @@ function R.install(ctx, api)
     local function cine_filter_state()
         local g = ctx.game
         if not g.cine_filter then
-            g.cine_filter = {
-                shown = false,
-                texture = '',
-                blend_mode = 0,
-                duration = 0.0,
-                start_color = color_state(0, 0, 0, 0, 'SetCineFilterStartColor'),
-                end_color = color_state(0, 0, 0, 0, 'SetCineFilterEndColor'),
-                start_uv = { 0.0, 0.0, 1.0, 1.0 },
-                end_uv = { 0.0, 0.0, 1.0, 1.0 },
-                tex_flags = 0,
-            }
+            g.cine_filter = make_cine_filter_state_proxy(ctx)
         end
         return g.cine_filter
     end
@@ -2285,6 +2366,10 @@ function R.install(ctx, api)
     R.names_by_module = {}
     for name in pairs(common) do R.names_by_module[name] = 'jass.common' end
     for name in pairs(code_extra) do R.names_by_module[name] = 'jass.code' end
+    -- 全局 UI 状态（音乐/电影滤镜）使用固定状态 id；在安装时就创建代理，
+    -- 这样 JASS bridge 直接写 VM 字段后，ctx.game.music / cine_filter 也能立即读取。
+    if not ctx.game.music then ctx.game.music = make_music_state_proxy(ctx) end
+    if not ctx.game.cine_filter then ctx.game.cine_filter = make_cine_filter_state_proxy(ctx) end
     return common
 end
 
