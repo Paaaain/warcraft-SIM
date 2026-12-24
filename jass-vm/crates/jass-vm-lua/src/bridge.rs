@@ -156,6 +156,13 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "LeaderboardSortItemsByLabel",
     "LeaderboardSortItemsByPlayer",
     "LeaderboardSortItemsByValue",
+    "SetTextTagText",
+    "SetTextTagPos",
+    "SetTextTagColor",
+    "SetTextTagVelocity",
+    "SetTextTagVisibility",
+    "SetTextTagFadepoint",
+    "EnableWeatherEffect",
 ];
 
 #[derive(Clone, Debug)]
@@ -4402,6 +4409,126 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             ),
         );
     }
+    let texttag_text_shared = shared.clone();
+    table.register(
+        "native SetTextTagText takes texttag t, string s, real height returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                texttag_text_shared.set_object_str(handle, "text", &string_value(args.get(1)));
+                texttag_text_shared.set_object_real(
+                    handle,
+                    "height",
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let texttag_pos_shared = shared.clone();
+    table.register(
+        "native SetTextTagPos takes texttag t, real x, real y, real heightOffset returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                texttag_pos_shared.set_object_real(handle, "x", f64::from(real_value(args.get(1))));
+                texttag_pos_shared.set_object_real(handle, "y", f64::from(real_value(args.get(2))));
+                texttag_pos_shared.set_object_real(handle, "z", f64::from(real_value(args.get(3))));
+                texttag_pos_shared.clear_object_field(handle, "unit");
+                Ok(None)
+            },
+        ),
+    );
+    let texttag_color_shared = shared.clone();
+    table.register(
+        "native SetTextTagColor takes texttag t, integer red, integer green, integer blue, integer alpha returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                texttag_color_shared.set_object_int(handle, "color:r", int_value(args.get(1)));
+                texttag_color_shared.set_object_int(handle, "color:g", int_value(args.get(2)));
+                texttag_color_shared.set_object_int(handle, "color:b", int_value(args.get(3)));
+                texttag_color_shared.set_object_int(handle, "color:a", int_value(args.get(4)));
+                Ok(None)
+            },
+        ),
+    );
+    let texttag_velocity_shared = shared.clone();
+    table.register(
+        "native SetTextTagVelocity takes texttag t, real xvel, real yvel returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                texttag_velocity_shared.set_object_real(
+                    handle,
+                    "velocity_x",
+                    f64::from(real_value(args.get(1))),
+                );
+                texttag_velocity_shared.set_object_real(
+                    handle,
+                    "velocity_y",
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let texttag_visibility_shared = shared.clone();
+    table.register(
+        "native SetTextTagVisibility takes texttag t, boolean flag returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                texttag_visibility_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "visible",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let texttag_fadepoint_shared = shared.clone();
+    table.register(
+        "native SetTextTagFadepoint takes texttag t, real fadepoint returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                texttag_fadepoint_shared.set_object_real(
+                    handle_id_value(args.first()) as u32,
+                    "fadepoint",
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let weather_enable_shared = shared.clone();
+    table.register(
+        "native EnableWeatherEffect takes weathereffect whichEffect, boolean enable returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                weather_enable_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "enabled",
+                    bool_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {

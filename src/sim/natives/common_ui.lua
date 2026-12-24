@@ -326,6 +326,48 @@ local function make_leaderboard_state(ctx, handle_id)
     })
 end
 
+-- TextTag fields live in the generic object-field store; scheduling fields
+-- (age_base/age_time/lifespan/suspended/permanent/expire_seq) are also VM
+-- fields read/written by the Lua scheduler through this proxy, so JASS/Lua
+-- property writes stay shared while expiry logic continues to run in Lua.
+local function make_texttag_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'color' then
+                return {
+                    r = vm:obj_get_field(handle_id, 'color:r') or 255,
+                    g = vm:obj_get_field(handle_id, 'color:g') or 255,
+                    b = vm:obj_get_field(handle_id, 'color:b') or 255,
+                    a = vm:obj_get_field(handle_id, 'color:a') or 255,
+                }
+            end
+            if key == 'unit' then
+                local id = vm:obj_get_field(handle_id, 'unit')
+                if id == nil or id == 0 then return nil end
+                local rec = ctx.handle:rec_of(id)
+                return rec and ctx.handle:wrap(rec) or nil
+            end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'color' then
+                vm:obj_set_field(handle_id, 'color:r', value.r or 255)
+                vm:obj_set_field(handle_id, 'color:g', value.g or 255)
+                vm:obj_set_field(handle_id, 'color:b', value.b or 255)
+                vm:obj_set_field(handle_id, 'color:a', value.a or 255)
+                return
+            end
+            if key == 'unit' then
+                vm:obj_set_field(handle_id, 'unit',
+                    value and ctx.handle:id_of(value) or nil)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1202,26 +1244,27 @@ function R.install(ctx, api)
     end
 
     common.CreateTextTag = function()
-        local st = {
-            text = '',
-            height = 0.0,
-            x = 0.0,
-            y = 0.0,
-            z = 0.0,
-            color = color_state(255, 255, 255, 255, 'CreateTextTag'),
-            velocity_x = 0.0,
-            velocity_y = 0.0,
-            visible = true,
-            suspended = false,
-            permanent = false,
-            age_base = 0.0,
-            age_time = ctx.sched.now,
-            lifespan = TEXT_TAG_DEFAULT_LIFESPAN,
-            fadepoint = 0.0,
-            expire_seq = 0,
-            unit = nil,
-        }
-        local tag = ctx.handle:create('texttag', st)
+        local tag = ctx.handle:create('texttag', {})
+        local rec = ctx.handle:rec_of(tag)
+        local st = make_texttag_state(ctx, rec.id)
+        rec.state = st
+        st.text = ''
+        st.height = 0.0
+        st.x = 0.0
+        st.y = 0.0
+        st.z = 0.0
+        st.color = color_state(255, 255, 255, 255, 'CreateTextTag')
+        st.velocity_x = 0.0
+        st.velocity_y = 0.0
+        st.visible = true
+        st.suspended = false
+        st.permanent = false
+        st.age_base = 0.0
+        st.age_time = ctx.sched.now
+        st.lifespan = TEXT_TAG_DEFAULT_LIFESPAN
+        st.fadepoint = 0.0
+        st.expire_seq = 0
+        st.unit = nil
         tag_schedule_expiry(tag, st)
         return tag
     end
@@ -1914,7 +1957,7 @@ function R.install(ctx, api)
     -------------------------------------------------------------------
     common.AddWeatherEffect = function(_, where, effect_id)
         local rect_state = H.state(ctx, where, 'rect', 'AddWeatherEffect')
-        return ctx.handle:create('weathereffect', {
+        local effect = ctx.handle:create('weathereffect', {
             rect = where,
             bounds = {
                 minx = rect_state.minx,
@@ -1923,8 +1966,25 @@ function R.install(ctx, api)
                 maxy = rect_state.maxy,
             },
             effect_id = H.integer(effect_id, 'AddWeatherEffect'),
-            enabled = false,
         })
+        local rec = ctx.handle:rec_of(effect)
+        local vm = ctx.handle.vm
+        local state = rec.state
+        vm:obj_set_field(rec.id, 'enabled', false)
+        setmetatable(state, {
+            __index = function(t, key)
+                if key == 'enabled' then return vm:obj_get_field(rec.id, 'enabled') end
+                return rawget(t, key)
+            end,
+            __newindex = function(t, key, value)
+                if key == 'enabled' then
+                    vm:obj_set_field(rec.id, 'enabled', value and true or false)
+                    return
+                end
+                rawset(t, key, value)
+            end,
+        })
+        return effect
     end
     common.RemoveWeatherEffect = function(_, which_effect)
         H.state(ctx, which_effect, 'weathereffect', 'RemoveWeatherEffect')
