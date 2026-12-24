@@ -124,6 +124,8 @@ vm:player_set_index(player_handle_id, 0); vm:force_add(...)
 vm:region_list_len(handle_id); vm:region_contains(handle_id, x, y)
 -- rect 坐标
 vm:rect_get_field(handle_id, 0); vm:rect_set_field(handle_id, 0, 0.0)
+-- location 坐标
+vm:location_get_field(handle_id, 0); vm:location_set_fields(handle_id, 1.0, 2.0, 0.0)
 -- gamecache 状态：key 为 mission\0key
 vm:cache_set(handle_id, key, 'integer', 42); vm:cache_get(handle_id, key, 'integer')
 -- hashtable 状态：parent/child 整数键，entry 打包为 kind/value/handle_type
@@ -211,7 +213,7 @@ Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` 
 `SaveGameExists`、`LoadGame`、`SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、
 `GetGamePlacement`、`SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、
 `GetGameTypeSelected` 共 9 个函数已由 bridge 直接返回兼容默认值（不持有状态，也不计入
-166 个状态型迁移）。
+175 个状态型迁移）。
 
 ### 状态型 common：time/game state 切片
 
@@ -269,6 +271,15 @@ minx/miny/maxx/maxy 透明属性代理，bj/code_ext/context 直接字段读写�
 rect 句柄加入跨 runtime 归属校验，`bj` 会重建失效的初始镜头/可玩区域 rect。
 DLL 提供 `vm:rect_get_field(handle, index)` / `rect_set_field(handle, index, value)`。
 
+### 状态型 common：location 切片
+
+点（location）坐标迁入 VM；`GetLocationX` / `GetLocationY` / `GetLocationZ` /
+`MoveLocation` / `IsLocationInRegion` / `RegionAddCellAtLoc` / `RegionClearCellAtLoc` /
+`MoveRectToLoc` / `SetRectFromLoc` 由 VM bridge 执行。所有
+`ctx.handle:create('location', ...)` 创建路径统一挂 x/y/z 透明属性代理（由 handle.lua
+集中处理），Distance/Angle/GetUnitLoc/GetRectCenter 等现有读写继续工作。
+DLL 提供 `vm:location_get_field` / `location_set_field` / `location_set_fields`。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -293,7 +304,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 + region 5 + rect 8 已迁入 VM；另有 9 个 core 非状态桩；其余 912 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 + region 5 + rect 8 + location 9 已迁入 VM；另有 9 个 core 非状态桩；其余 903 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

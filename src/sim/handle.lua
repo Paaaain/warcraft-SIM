@@ -118,10 +118,38 @@ end
 ---@param type_name string
 ---@param state table?
 ---@param meta table?  额外元信息（例如 timer 的周期、trigger 的名字）
+local function make_location_state(vm, id, initial)
+    local fields = { x = 0, y = 1, z = 2 }
+    initial = initial or {}
+    vm:location_set_fields(id, initial.x or 0.0, initial.y or 0.0, initial.z or 0.0)
+    local state = setmetatable({}, {
+        __index = function(t, key)
+            local index = fields[key]
+            if index ~= nil then return vm:location_get_field(id, index) end
+            return rawget(t, key)
+        end,
+        __newindex = function(t, key, value)
+            local index = fields[key]
+            if index ~= nil then
+                vm:location_set_field(id, index, value)
+                return
+            end
+            rawset(t, key, value)
+        end,
+    })
+    for key, value in pairs(initial) do
+        if key ~= 'x' and key ~= 'y' and key ~= 'z' then rawset(state, key, value) end
+    end
+    return state
+end
+
 function Handle:create(type_name, state, meta)
     local ctx = self.ctx
     local id, seq = self.vm:handle_alloc(type_name)
     if not id then error('[handle] ' .. tostring(seq), 2) end
+    if type_name == 'location' then
+        state = make_location_state(self.vm, id, state)
+    end
     local rec = {
         id = id,
         type = type_name,

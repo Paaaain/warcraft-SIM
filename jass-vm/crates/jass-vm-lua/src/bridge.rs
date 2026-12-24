@@ -76,6 +76,15 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "MoveRectTo",
     "RegionAddRect",
     "RegionClearRect",
+    "GetLocationX",
+    "GetLocationY",
+    "GetLocationZ",
+    "MoveLocation",
+    "IsLocationInRegion",
+    "RegionAddCellAtLoc",
+    "RegionClearCellAtLoc",
+    "MoveRectToLoc",
+    "SetRectFromLoc",
 ];
 
 #[derive(Clone, Debug)]
@@ -145,6 +154,13 @@ pub struct RectCoords {
     pub maxy: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct LocationCoords {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
@@ -182,6 +198,8 @@ pub struct Shared {
     pub regions: RefCell<HashMap<u32, Vec<RegionRect>>>,
     /// Per-runtime rect state: rect handle -> min/max coordinates.
     pub rects: RefCell<HashMap<u32, RectCoords>>,
+    /// Per-runtime location state: location handle -> x/y/z.
+    pub locations: RefCell<HashMap<u32, LocationCoords>>,
 }
 
 impl Shared {
@@ -213,6 +231,7 @@ impl Shared {
             player_indices: RefCell::new(HashMap::new()),
             regions: RefCell::new(HashMap::new()),
             rects: RefCell::new(HashMap::new()),
+            locations: RefCell::new(HashMap::new()),
         })
     }
 
@@ -650,6 +669,47 @@ impl Shared {
             _ => return false,
         }
         self.rects.borrow_mut().insert(handle, rect);
+        true
+    }
+
+    pub fn location_set_fields(&self, handle: u32, x: f64, y: f64, z: f64) {
+        self.locations
+            .borrow_mut()
+            .insert(handle, LocationCoords { x, y, z });
+    }
+
+    pub fn location_get(&self, handle: u32) -> Option<LocationCoords> {
+        self.locations.borrow().get(&handle).copied()
+    }
+
+    pub fn location_get_field(&self, handle: u32, field: usize) -> Option<f64> {
+        let location = self.locations.borrow().get(&handle).copied()?;
+        match field {
+            0 => Some(location.x),
+            1 => Some(location.y),
+            2 => Some(location.z),
+            _ => None,
+        }
+    }
+
+    pub fn location_set_field(&self, handle: u32, field: usize, value: f64) -> bool {
+        let mut location =
+            self.locations
+                .borrow()
+                .get(&handle)
+                .copied()
+                .unwrap_or(LocationCoords {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                });
+        match field {
+            0 => location.x = value,
+            1 => location.y = value,
+            2 => location.z = value,
+            _ => return false,
+        }
+        self.locations.borrow_mut().insert(handle, location);
         true
     }
 
@@ -2488,6 +2548,187 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                         rect.miny,
                         rect.maxx,
                         rect.maxy,
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let location_x_shared = shared.clone();
+    table.register(
+        "native GetLocationX takes location whichLocation returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = location_x_shared
+                    .location_get_field(handle_id_value(args.first()) as u32, 0)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let location_y_shared = shared.clone();
+    table.register(
+        "native GetLocationY takes location whichLocation returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = location_y_shared
+                    .location_get_field(handle_id_value(args.first()) as u32, 1)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let location_z_shared = shared.clone();
+    table.register(
+        "native GetLocationZ takes location whichLocation returns real",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let value = location_z_shared
+                    .location_get_field(handle_id_value(args.first()) as u32, 2)
+                    .unwrap_or(0.0);
+                Ok(Some(Value::Real((value as f32).to_bits())))
+            },
+        ),
+    );
+    let move_location_shared = shared.clone();
+    table.register(
+        "native MoveLocation takes location whichLocation, real newX, real newY returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                move_location_shared.location_set_field(
+                    handle,
+                    0,
+                    f64::from(real_value(args.get(1))),
+                );
+                move_location_shared.location_set_field(
+                    handle,
+                    1,
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let location_in_region_shared = shared.clone();
+    table.register(
+        "native IsLocationInRegion takes region whichRegion, location whichLocation returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let inside = location_in_region_shared
+                    .location_get(handle_id_value(args.get(1)) as u32)
+                    .is_some_and(|location| {
+                        location_in_region_shared.region_contains(
+                            handle_id_value(args.first()) as u32,
+                            location.x,
+                            location.y,
+                        )
+                    });
+                Ok(Some(Value::Boolean(inside)))
+            },
+        ),
+    );
+    let region_add_cell_at_loc_shared = shared.clone();
+    table.register(
+        "native RegionAddCellAtLoc takes region whichRegion, location whichLocation returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some(location) = region_add_cell_at_loc_shared
+                    .location_get(handle_id_value(args.get(1)) as u32)
+                {
+                    region_add_cell_at_loc_shared.region_add(
+                        handle_id_value(args.first()) as u32,
+                        RegionRect {
+                            minx: location.x,
+                            miny: location.y,
+                            maxx: location.x + 128.0,
+                            maxy: location.y + 128.0,
+                        },
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let region_clear_cell_at_loc_shared = shared.clone();
+    table.register(
+        "native RegionClearCellAtLoc takes region whichRegion, location whichLocation returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let Some(location) = region_clear_cell_at_loc_shared
+                    .location_get(handle_id_value(args.get(1)) as u32)
+                {
+                    region_clear_cell_at_loc_shared.region_clear_cell(
+                        handle_id_value(args.first()) as u32,
+                        location.x,
+                        location.y,
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let move_rect_to_loc_shared = shared.clone();
+    table.register(
+        "native MoveRectToLoc takes rect whichRect, location newCenterLoc returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let rect_handle = handle_id_value(args.first()) as u32;
+                if let (Some(rect), Some(location)) = (
+                    move_rect_to_loc_shared.rect_get(rect_handle),
+                    move_rect_to_loc_shared.location_get(handle_id_value(args.get(1)) as u32),
+                ) {
+                    let w = rect.maxx - rect.minx;
+                    let h = rect.maxy - rect.miny;
+                    move_rect_to_loc_shared.rect_set(
+                        rect_handle,
+                        RectCoords {
+                            minx: location.x,
+                            miny: location.y,
+                            maxx: location.x + w,
+                            maxy: location.y + h,
+                        },
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let set_rect_from_loc_shared = shared.clone();
+    table.register(
+        "native SetRectFromLoc takes rect whichRect, location minLoc, location maxLoc returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                if let (Some(min_loc), Some(max_loc)) = (
+                    set_rect_from_loc_shared.location_get(handle_id_value(args.get(1)) as u32),
+                    set_rect_from_loc_shared.location_get(handle_id_value(args.get(2)) as u32),
+                ) {
+                    set_rect_from_loc_shared.rect_set(
+                        handle_id_value(args.first()) as u32,
+                        RectCoords {
+                            minx: min_loc.x,
+                            miny: min_loc.y,
+                            maxx: max_loc.x,
+                            maxy: max_loc.y,
+                        },
                     );
                 }
                 Ok(None)
