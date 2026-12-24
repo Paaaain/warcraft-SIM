@@ -136,6 +136,51 @@ local function make_player_state_proxy(ctx, raw)
             vm:obj_set_field(PLAYER_STATE_ID, prefix .. field, raw[field])
         end
     end
+    local function map_proxy(field_prefix, raw_map)
+        local map = setmetatable({}, {
+            __index = function(_, key)
+                return vm:obj_get_field(PLAYER_STATE_ID,
+                    prefix .. field_prefix .. tostring(key))
+            end,
+            __newindex = function(_, key, value)
+                vm:obj_set_field(PLAYER_STATE_ID,
+                    prefix .. field_prefix .. tostring(key), value)
+            end,
+        })
+        if type(raw_map) == 'table' then
+            for key, value in pairs(raw_map) do
+                local vm_key = prefix .. field_prefix .. tostring(key)
+                if vm:obj_get_field(PLAYER_STATE_ID, vm_key) == nil then
+                    vm:obj_set_field(PLAYER_STATE_ID, vm_key, value)
+                end
+            end
+        end
+        return map
+    end
+    local player_state_map = map_proxy('state:', raw.player_state)
+    local tech_researched = map_proxy('tech:', raw.tech_researched)
+    local tech_count = map_proxy('techcount:', raw.tech_count)
+    local tech_max = map_proxy('techmax:', raw.tech_max)
+    local abilities = map_proxy('ability:', raw.abilities)
+    local C = ctx.api and ctx.api.modules and ctx.api.modules['jass.common'] or {}
+    local default_states = {
+        { C.PLAYER_STATE_RESOURCE_GOLD, raw.gold or 500 },
+        { C.PLAYER_STATE_RESOURCE_LUMBER, raw.lumber or 500 },
+        { C.PLAYER_STATE_RESOURCE_FOOD_USED, raw.food_used or 0 },
+        { C.PLAYER_STATE_RESOURCE_FOOD_CAP, raw.food_cap or 100 },
+        { C.PLAYER_STATE_RESOURCE_FOOD_MADE, raw.food_made or 0 },
+        { C.PLAYER_STATE_HERO_TOKENS, raw.hero_tokens or 1 },
+        { C.PLAYER_STATE_GOLD_GATHERED, raw.gold_gathered or 0 },
+        { C.PLAYER_STATE_LUMBER_GATHERED, raw.lumber_gathered or 0 },
+    }
+    for _, entry in ipairs(default_states) do
+        if entry[1] ~= nil then
+            local vm_key = prefix .. 'state:' .. tostring(entry[1])
+            if vm:obj_get_field(PLAYER_STATE_ID, vm_key) == nil then
+                vm:obj_set_field(PLAYER_STATE_ID, vm_key, entry[2])
+            end
+        end
+    end
     local scores = setmetatable({}, {
         __index = function(_, which)
             return vm:obj_get_field(PLAYER_STATE_ID,
@@ -221,6 +266,11 @@ local function make_player_state_proxy(ctx, raw)
         __index = function(_, key)
             if key == 'scores' then return scores end
             if key == 'alliance' then return alliance end
+            if key == 'player_state' then return player_state_map end
+            if key == 'tech_researched' then return tech_researched end
+            if key == 'tech_count' then return tech_count end
+            if key == 'tech_max' then return tech_max end
+            if key == 'abilities' then return abilities end
             if PLAYER_MIGRATED[key] then
                 local value = vm:obj_get_field(PLAYER_STATE_ID, prefix .. key)
                 if value ~= nil then return value end
@@ -239,6 +289,26 @@ local function make_player_state_proxy(ctx, raw)
             if key == 'alliance' then
                 if type(value) == 'table' then
                     for dst, entry in pairs(value) do alliance[dst] = entry end
+                end
+                return
+            end
+            if key == 'player_state' then
+                if type(value) == 'table' then
+                    for which, state_value in pairs(value) do
+                        player_state_map[which] = state_value
+                    end
+                end
+                return
+            end
+            if key == 'tech_researched' or key == 'tech_count'
+                or key == 'tech_max' or key == 'abilities' then
+                local map = ({ tech_researched = tech_researched,
+                    tech_count = tech_count, tech_max = tech_max,
+                    abilities = abilities })[key]
+                if type(value) == 'table' then
+                    for which, field_value in pairs(value) do
+                        map[which] = field_value
+                    end
                 end
                 return
             end

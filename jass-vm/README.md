@@ -220,7 +220,7 @@ Lua SIM 创建单位/物品。DLL 提供 `vm:game_get_ended` / `game_set_ended` 
 `SaveGameExists`、`LoadGame`、`SaveGameCache`、`ReloadGameCachesFromDisk`、`ReloadGame`、
 `GetGamePlacement`、`SetGamePlacement`、`GetTournamentFinishSoonTimeRemaining`、
 `GetGameTypeSelected` 共 9 个函数已由 bridge 直接返回兼容默认值（不持有状态，也不计入
-449 个状态型迁移）。
+457 个状态型迁移）。
 
 ### 状态型 common：time/game state 切片
 
@@ -537,6 +537,17 @@ source × other × alliancetype 的布尔表迁入 `0xFFFF000B`（嵌套 allianc
 player × playerscore 迁入 VM，`GetPlayerScore` 由 bridge 执行；`st.scores` 改为 live
 map 代理，`alliance` 改为嵌套 live 代理。
 
+### 状态型 common：player_state / tech / abilities 映射
+
+玩家资源/状态表 `player_state[id]`（含 gold/lumber/food_used/food_cap/food_made/
+hero_tokens/gold_gathered/lumber_gathered 默认值种子）迁入 `0xFFFF000B`；
+`GetPlayerState` 由 bridge 执行，**SetPlayerState 仍留在 Lua 包装**以保留
+TriggerRegisterPlayerStateEvent 的事件检查与旧值/新值比较（JASS 直接调用走 Lua hook
+写同一 VM map 代理）。科技 `tech_researched` / `tech_count` / `tech_max` 与 `abilities`
+表改为 live map 代理；`GetPlayerTechCount` / `GetPlayerTechMaxAllowed` /
+`GetPlayerTechResearched` / `SetPlayerTechMaxAllowed` / `SetPlayerTechResearched` /
+`AddPlayerTechResearched` 与 `SetPlayerAbilityAvailable` 共 7 个 native 由 bridge 执行。
+
 ### 内置 common.j：声明/类型/常量 + 纯函数
 
 `crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
@@ -561,7 +572,7 @@ JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖�
 从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
 CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 + region 5 + rect 8 + location 9 + timerdialog 7 + quest 16 + dialog/defeat/fog 5 + image 8 + ubersplat/lightning 13 + leaderboard 23 + texttag/weather 7 + music/cinefilter 22 + sound 17 + multiboard 22 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI input/display 3 + world settings 19 + terrain/pathing/camera noise 10 + blight/fog 8 + fog enable/doodad 6 + camera 21 + ForceCinematicSubtitles 1 + player 标量状态 21 + camera setup 9 + ping/alliance/score 5 已迁入 VM；另有 41 个非状态桩（9 core + 21 空操作/查询 + 11 可见性/结构查询）；其余 597 个见 [GAPS.md](GAPS.md)）；后续按子系统
+API 由 Lua 绑定（RNG 3 + 游戏状态 10 + 游戏类型 2 + gamecache 26 + hashtable 97 + pool 4 + time 3 + group 4 + force 4 + region 5 + rect 8 + location 9 + timerdialog 7 + quest 16 + dialog/defeat/fog 5 + image 8 + ubersplat/lightning 13 + leaderboard 23 + texttag/weather 7 + music/cinefilter 22 + sound 17 + multiboard 22 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI input/display 3 + world settings 19 + terrain/pathing/camera noise 10 + blight/fog 8 + fog enable/doodad 6 + camera 21 + ForceCinematicSubtitles 1 + player 标量状态 21 + camera setup 9 + ping/alliance/score 5 + player_state/tech/abilities 8 已迁入 VM；另有 41 个非状态桩（9 core + 21 空操作/查询 + 11 可见性/结构查询）；其余 589 个见 [GAPS.md](GAPS.md)）；后续按子系统
 迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：

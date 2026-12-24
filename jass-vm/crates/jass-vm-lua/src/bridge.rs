@@ -403,6 +403,14 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "GetPlayerAlliance",
     "SetPlayerAlliance",
     "GetPlayerScore",
+    "GetPlayerState",
+    "GetPlayerTechCount",
+    "GetPlayerTechMaxAllowed",
+    "GetPlayerTechResearched",
+    "SetPlayerTechMaxAllowed",
+    "SetPlayerTechResearched",
+    "AddPlayerTechResearched",
+    "SetPlayerAbilityAvailable",
 ];
 
 #[derive(Clone, Debug)]
@@ -2674,6 +2682,14 @@ fn player_int(shared: &Shared, pid: i64, field: &str, default: i64) -> i64 {
         Some(FieldValue::Int(value)) => value,
         Some(FieldValue::Real(value)) => value as i64,
         _ => default,
+    }
+}
+
+fn player_int_opt(shared: &Shared, pid: i64, field: &str) -> Option<i64> {
+    match shared.object_field(PLAYER_STATE_ID, &player_key(pid, field)) {
+        Some(FieldValue::Int(value)) => Some(value),
+        Some(FieldValue::Real(value)) => Some(value as i64),
+        _ => None,
     }
 }
 
@@ -8475,6 +8491,149 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     dst,
                     int_value(args.get(2)),
                     bool_value(args.get(3)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let player_state_get_shared = shared.clone();
+    table.register(
+        "native GetPlayerState takes player p0, playerstate p1 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_state_get_shared, args.first()).unwrap_or(-1));
+                let field = format!("state:{}", int_value(args.get(1)));
+                Ok(Some(Value::Integer(
+                    player_int(&player_state_get_shared, pid, &field, 0) as i32,
+                )))
+            },
+        ),
+    );
+    let tech_count_shared = shared.clone();
+    table.register(
+        "native GetPlayerTechCount takes player p0, integer p1, boolean p2 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&tech_count_shared, args.first()).unwrap_or(-1));
+                let tech = int_value(args.get(1));
+                let value = player_int_opt(&tech_count_shared, pid, &format!("tech:{tech}"))
+                    .or_else(|| {
+                        player_int_opt(&tech_count_shared, pid, &format!("techcount:{tech}"))
+                    })
+                    .unwrap_or(0);
+                Ok(Some(Value::Integer(value as i32)))
+            },
+        ),
+    );
+    let tech_max_get_shared = shared.clone();
+    table.register(
+        "native GetPlayerTechMaxAllowed takes player p0, integer p1 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&tech_max_get_shared, args.first()).unwrap_or(-1));
+                let tech = int_value(args.get(1));
+                Ok(Some(Value::Integer(player_int(
+                    &tech_max_get_shared,
+                    pid,
+                    &format!("techmax:{tech}"),
+                    -1,
+                ) as i32)))
+            },
+        ),
+    );
+    let tech_researched_get_shared = shared.clone();
+    table.register(
+        "native GetPlayerTechResearched takes player p0, integer p1, boolean p2 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(
+                    player_id_arg(&tech_researched_get_shared, args.first()).unwrap_or(-1),
+                );
+                let tech = int_value(args.get(1));
+                let value =
+                    player_int_opt(&tech_researched_get_shared, pid, &format!("tech:{tech}"))
+                        .unwrap_or(0);
+                Ok(Some(Value::Boolean(value > 0)))
+            },
+        ),
+    );
+    let tech_max_set_shared = shared.clone();
+    table.register(
+        "native SetPlayerTechMaxAllowed takes player p0, integer p1, integer p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&tech_max_set_shared, args.first()).unwrap_or(-1));
+                tech_max_set_shared.set_object_int(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, &format!("techmax:{}", int_value(args.get(1)))),
+                    int_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let tech_set_shared = shared.clone();
+    table.register(
+        "native SetPlayerTechResearched takes player p0, integer p1, integer p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&tech_set_shared, args.first()).unwrap_or(-1));
+                tech_set_shared.set_object_int(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, &format!("tech:{}", int_value(args.get(1)))),
+                    int_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let tech_add_shared = shared.clone();
+    table.register(
+        "native AddPlayerTechResearched takes player p0, integer p1, integer p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&tech_add_shared, args.first()).unwrap_or(-1));
+                let field = format!("tech:{}", int_value(args.get(1)));
+                let current = player_int_opt(&tech_add_shared, pid, &field).unwrap_or(0);
+                tech_add_shared.set_object_int(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, &field),
+                    current + int_value(args.get(2)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let ability_avail_shared = shared.clone();
+    table.register(
+        "native SetPlayerAbilityAvailable takes player p0, integer p1, boolean p2 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&ability_avail_shared, args.first()).unwrap_or(-1));
+                ability_avail_shared.set_object_bool(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, &format!("ability:{}", int_value(args.get(1)))),
+                    bool_value(args.get(2)),
                 );
                 Ok(None)
             },
