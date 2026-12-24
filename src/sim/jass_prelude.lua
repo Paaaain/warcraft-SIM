@@ -1,12 +1,9 @@
--- sim/jass_prelude.lua — 由 SIM 的 API 数据库生成 JASS 前置声明
+-- sim/jass_prelude.lua — 由 SIM 的 API 数据库生成 JASS 扩展前置声明
 --
--- Rust JASS 虚拟机负责 JASS 的词法、语法、类型检查与执行；它需要一个
--- common.j / Blizzard.j 式的声明环境来解析 native 与枚举常量。离线的
--- API 数据库已经保存了这些签名，因此在使用前按需生成一段 JASS prelude：
---   * 句柄类型继承树（type X extends Y）；
---   * jass.common / jass.code / jass.japi / jass.ai 的 native 声明；
---   * 可表达为 JASS 字面量的常量，以及通过 Convert* 生成的枚举句柄常量。
--- 不生成任何 JASS 语句或函数实现；真正的执行由 bin/jass_vm.dll 完成。
+-- common.j 的类型、native 与常量已由 Rust VM 内置（jass-vm/src/common.j）；
+-- 这里只生成 non-common 扩展（jass.code = Blizzard.j、jass.ai = common.ai、
+-- jass.japi），由 Lua side 经 VM native API 注册/绑定。P.build_common 仅用于
+-- 开发时重新生成 VM 内置的 common.j 资源。真正的执行由 bin/jass_vm.dll 完成。
 
 local P = {}
 
@@ -77,48 +74,52 @@ local function sorted_keys(map)
     return keys
 end
 
---- 生成 JASS 前置声明文本；db 为 data/api_db.lua 返回的数据库。
----@param db table
----@return string
-function P.build(db)
+local function build(db, opts)
+    opts = opts or {}
+    local include_types = opts.include_types ~= false
+    local selected_modules = opts.modules or MODULES
+    local skip_natives = opts.skip_natives or {}
+    local skip_constants = opts.skip_constants or {}
     local out = {}
     local function add(line) out[#out + 1] = line end
     local types = db.types or {}
     local modules = db.modules or {}
 
-    -- 类型必须按父类型在前排列。
-    local function type_depth(name)
-        local depth = 0
-        local current = name
-        while types[current] and types[current].super do
-            current = types[current].super
-            depth = depth + 1
-            if depth > 64 then break end
+    if include_types then
+        -- 类型必须按父类型在前排列。
+        local function type_depth(name)
+            local depth = 0
+            local current = name
+            while types[current] and types[current].super do
+                current = types[current].super
+                depth = depth + 1
+                if depth > 64 then break end
+            end
+            return depth
         end
-        return depth
-    end
-    local type_names = {}
-    for name, info in pairs(types) do
-        if not PRIMITIVES[name] and info.super then
-            type_names[#type_names + 1] = name
+        local type_names = {}
+        for name, info in pairs(types) do
+            if not PRIMITIVES[name] and info.super then
+                type_names[#type_names + 1] = name
+            end
         end
-    end
-    table.sort(type_names, function(a, b)
-        local da, dbv = type_depth(a), type_depth(b)
-        if da ~= dbv then return da < dbv end
-        return a < b
-    end)
-    for _, name in ipairs(type_names) do
-        add(('type %s extends %s'):format(name, types[name].super))
+        table.sort(type_names, function(a, b)
+            local da, dbv = type_depth(a), type_depth(b)
+            if da ~= dbv then return da < dbv end
+            return a < b
+        end)
+        for _, name in ipairs(type_names) do
+            add(('type %s extends %s'):format(name, types[name].super))
+        end
     end
 
     -- 先收集所有可用的 native，避免重名（common/japi 有少量重复）。
     local emitted = {}
-    for _, mod_name in ipairs(MODULES) do
+    for _, mod_name in ipairs(selected_modules) do
         local mod = modules[mod_name]
         local functions = mod and mod.functions or {}
         for _, name in ipairs(sorted_keys(functions)) do
-            if not emitted[name] and valid_identifier(name) then
+            if not emitted[name] and not skip_natives[name] and valid_identifier(name) then
                 local signature = functions[name]
                 local params = {}
                 local ok = true
@@ -161,12 +162,13 @@ function P.build(db)
 
     local constants = {}
     local seen_constant = {}
-    for _, mod_name in ipairs(MODULES) do
+    for _, mod_name in ipairs(selected_modules) do
         local mod = modules[mod_name]
         local values = mod and mod.constants or {}
         local const_types = mod and mod.const_types or {}
         for _, name in ipairs(sorted_keys(const_types)) do
-            if valid_identifier(name) and not seen_constant[name] and values[name] ~= nil then
+            if valid_identifier(name) and not seen_constant[name]
+                and not skip_constants[name] and values[name] ~= nil then
                 local type_name = normalize_type(db, const_types[name])
                 local value = values[name]
                 local declaration
@@ -209,6 +211,35 @@ function P.build(db)
     end
 
     return table.concat(out, '\n') .. '\n'
+end
+
+--- 生成完整 JASS 前置声明（兼容调试/旧调用；运行时不使用）。
+function P.build(db)
+    return build(db, {})
+end
+
+--- 生成 VM 内置的 common.j：类型 + jass.common native + jass.common 常量。
+function P.build_common(db)
+    return build(db, {
+        include_types = true,
+        modules = { 'jass.common' },
+    })
+end
+
+--- 生成 Lua 侧扩展声明：仅 jass.code / jass.japi / jass.ai 的 native 与常量，
+--- 跳过所有已在 common.j 中声明的 native/常量（类型也由 common.j 提供）。
+function P.build_extensions(db)
+    local common = db.modules and db.modules['jass.common'] or {}
+    local skip_natives = {}
+    for name in pairs(common.functions or {}) do skip_natives[name] = true end
+    local skip_constants = {}
+    for name in pairs(common.constants or {}) do skip_constants[name] = true end
+    return build(db, {
+        include_types = false,
+        modules = { 'jass.code', 'jass.japi', 'jass.ai' },
+        skip_natives = skip_natives,
+        skip_constants = skip_constants,
+    })
 end
 
 return P

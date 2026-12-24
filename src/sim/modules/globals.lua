@@ -3,7 +3,8 @@
 -- 与上一版 Lua 解释器不同，本模块不再在 Lua 里定义 JASS 的词法、语法、类型
 -- 检查或求值器。真正解析、检查并运行 JASS 的是 Rust 虚拟机：
 --   * bin/jass_vm.dll 提供 Lua 5.3 C 接口（jass_vm 模块）；
---   * 运行时用 data/api_db.lua 生成声明 prelude（sim/jass_prelude.lua）；
+--   * 运行时用 data/api_db.lua 生成 non-common 扩展 prelude（sim/jass_prelude.lua）；
+--     common.j 的类型/native/常量由 VM 内置，Lua 只提供 jass.code/jass.japi/jass.ai；
 --   * JASS native 调用通过 hook 转回 SIM 的 jass.common/code/japi/ai 实现，
 --     JASS code 值则转换为可在 SIM 事件系统中调用的 Lua 回调；
 --   * 本文件只保留 globals_info、Lua 侧全局变量/数组代理、常量只读与警告
@@ -144,7 +145,7 @@ local function build_prelude(api)
     if not db or not db.modules then return '' end
     local cached = prelude_cache[db]
     if cached == nil then
-        local ok, text = pcall(Prelude.build, db)
+        local ok, text = pcall(Prelude.build_extensions, db)
         if not ok then return nil, tostring(text) end
         prelude_cache[db] = text
         cached = text
@@ -547,7 +548,8 @@ function M.new(ctx, api)
         end
         info.loaded = true
 
-        local script_index = prelude ~= '' and 1 or 0
+        -- VM 始终先加载内置 common.j，因此 war3map.j 的脚本索引固定为 1。
+        local script_index = 1
         local metadata = vm:globals()
         for _, def in ipairs(metadata) do
             if def.script == script_index then

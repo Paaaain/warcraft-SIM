@@ -14,7 +14,7 @@ Warcraft map repository and let an AI follow a consistent SIM workflow.
 - **Handles and leaks**: tracks creation/destruction/references of locations, groups, timers, triggers, frames, etc., and reports leak locations and use-after-free.
 - **JASS natives**: local implementations for all 3490 annotated `jass.common` / `code` / `japi` / `ai` natives; most are state models, not engine-equivalent behavior.
 - **Object data**: `jass.slk` loads base data from `data/lni/Custom/*.ini`; `--map` overlays map `table/*.ini`.
-- **JASS initialization**: a Rust source-level JASS virtual machine (`bin/jass_vm.dll`) parses and runs `war3map.j` globals and its `config` → `main` chain, calling SIM natives through a host hook; Lua no longer carries a JASS interpreter.
+- **JASS initialization**: a Rust source-level JASS virtual machine (`bin/jass_vm.dll`) parses and runs `war3map.j` globals and its `config` → `main` chain; common.j declarations/constants and pure functions run inside the VM, while stateful natives call SIM through a host hook; Lua no longer carries a JASS interpreter.
 - **Host libraries**: `jass.log/console/runtime/debug/hook/bignum/message/selector/storm` and compatibility extensions in `jass.japi`.
 - **Combat helpers**: simplified damage/armor/attack-speed/range simulation and the `sim.combat` API.
 - **AI Skill**: disposable `sim` assertion scripts, reports, explicit boundaries and an installer.
@@ -26,8 +26,9 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
 
 - `bin/jass_vm.dll`: a 32-bit Windows Lua 5.3 C module (`luaopen_jass_vm`), built from
   `jass-vm/crates/jass-vm-lua`;
-- `src/sim/jass_prelude.lua`: generates JASS type/native/constant declarations from
-  `data/api_db.lua` at load time;
+- `src/sim/jass_prelude.lua`: generates only non-common extension declarations
+  (`jass.code` / `jass.japi` / `jass.ai`) from `data/api_db.lua`; the VM embeds
+  `common.j` types, natives and constants itself;
 - `src/sim/modules/globals.lua`: the `jass.globals` Lua adapter for global/array proxies and
   entry scheduling; it asks the DLL to run `war3map.j`. JASS native calls are hooked back to
   SIM's `jass.common` / `code` / `japi` / `ai` implementations, and JASS `code` values become
@@ -42,7 +43,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   `vm:unregister_native(name)` / `vm:registered_natives()` bind individual functions from
   `japi`, Blizzard.j, common.ai and other non-`common.j` modules into the VM; per-name binds
   take precedence, and unbound names fall back to the generic hook.
-- **Built-in common.j pure functions (phase 1)**: 75 stateless common.j natives
+- **Built-in common.j declarations/types/constants**: `jass-vm/src/common.j` contains 93
+  handle types, 1162 native declarations and 426 constants; `vm:load` always loads it first,
+  so an empty Lua prelude can still use common.j types and enum constants.
+- **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
   instead of the Lua hook. Stateful common.j natives are still bound from Lua through the
   VM native API for now. These changes live on `feat/jass-vm-dll`; `main` stays at `v1.0.0`.

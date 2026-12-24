@@ -13,7 +13,7 @@
 - **句柄与泄漏**：追踪 location、group、timer、trigger、frame 等句柄的创建/销毁/引用，报告泄漏位置与销毁后使用。
 - **JASS native**：`jass.common` / `code` / `japi` / `ai` 注解 native 3490/3490 有本地实现；多数为状态建模，不等同真实引擎。
 - **物编数据**：`jass.slk` 从 `data/lni/Custom/*.ini` 读取基础对象；`--map` 叠加地图 `table/*.ini`。
-- **JASS 初始化**：Rust 源码级 JASS 虚拟机（`bin/jass_vm.dll`）解析并执行 `war3map.j` 的 `globals` / `config` → `main`，经 host hook 调用 SIM native；Lua 侧不再自带 JASS 解释器。
+- **JASS 初始化**：Rust 源码级 JASS 虚拟机（`bin/jass_vm.dll`）解析并执行 `war3map.j` 的 `globals` / `config` → `main`；`common.j` 声明/常量与纯函数在 VM 内直接执行，状态型 native 经 host hook 调用 SIM；Lua 侧不再自带 JASS 解释器。
 - **宿主库**：`jass.log/console/runtime/debug/hook/bignum/message/selector/storm` 等；`jass.japi` 兼容常见平台扩展。
 - **战斗辅助**：基于物编的简化伤害/护甲/攻防/攻速/射程模拟与 `sim.combat` 接口。
 - **AI Skill**：一次性 `sim` 断言脚本、报告输出、明确的能力边界和安装器。
@@ -25,7 +25,8 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 
 - `bin/jass_vm.dll`：32 位 Windows Lua 5.3 C 模块（入口 `luaopen_jass_vm`），由
   `jass-vm/crates/jass-vm-lua` 构建；
-- `src/sim/jass_prelude.lua`：运行时从 `data/api_db.lua` 生成 JASS 类型、native 与常量声明；
+- `src/sim/jass_prelude.lua`：运行时从 `data/api_db.lua` 只生成 non-common 扩展声明
+  （`jass.code` / `jass.japi` / `jass.ai`）；`common.j` 的类型、native 与常量由 VM 内置；
 - `src/sim/modules/globals.lua`：为 `jass.globals` 提供 Lua 侧全局变量表/数组代理与入口调度，
   调用 DLL 执行 `war3map.j`。JASS native 调用经 hook 回到 SIM 的
   `jass.common` / `code` / `japi` / `ai` 实现；JASS `code` 值会转换为 Lua 回调，交给 SIM
@@ -38,7 +39,10 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 - **非 common native 的 Lua 绑定 API**：`vm:register_native(name, callback)` /
   `vm:unregister_native(name)` / `vm:registered_natives()` 可把 `japi`、Blizzard.j、
   common.ai 等非 `common.j` 函数注册进 VM（逐函数优先，未绑定名称回退通用 hook）。
-- **common.j 纯函数已内置 VM（阶段一）**：75 个不依赖 SIM 世界状态的 common.j
+- **common.j 声明/类型/常量已内置 VM**：`jass-vm/src/common.j` 保存 93 个句柄类型、
+  1162 个 native 声明与 426 个常量；`vm:load` 自动先加载它，Lua 扩展 prelude 只含
+  non-common 模块。空 prelude 也能使用 `common.j` 类型与枚举常量。
+- **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
   调用不再经过 Lua hook；状态型 common.j 仍暂由 VM native API 绑定 SIM。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。

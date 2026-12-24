@@ -13,7 +13,7 @@
 - **句柄與洩漏**：追蹤 location、group、timer、trigger、frame 等句柄的建立／銷毀／參考，回報洩漏位置與銷毀後使用。
 - **JASS native**：`jass.common`／`code`／`japi`／`ai` 註解 native 3490/3490 皆有本機實作；多數為狀態模型，不等同真實引擎。
 - **物編資料**：`jass.slk` 從 `data/lni/Custom/*.ini` 讀取基礎物件；`--map` 疊加地圖 `table/*.ini`。
-- **JASS 初始化**：由 Rust 原始碼級 JASS 虛擬機器（`bin/jass_vm.dll`）解析並執行 `war3map.j` 的 `globals`／`config`→`main`，經 host hook 呼叫 SIM native；Lua 端不再內建 JASS 解譯器。
+- **JASS 初始化**：由 Rust 原始碼級 JASS 虛擬機器（`bin/jass_vm.dll`）解析並執行 `war3map.j` 的 `globals`／`config`→`main`；`common.j` 聲明／常數與純函式在 VM 內直接執行，狀態型 native 經 host hook 呼叫 SIM；Lua 端不再內建 JASS 解譯器。
 - **宿主函式庫**：`jass.log/console/runtime/debug/hook/bignum/message/selector/storm` 等，以及 `jass.japi` 常見平台擴充。
 - **戰鬥輔助**：基於物編的簡化傷害／護甲／攻防／攻速／射程模擬與 `sim.combat` 介面。
 - **AI Skill**：一次性 `sim` 斷言腳本、報告輸出、明確能力邊界與安裝器。
@@ -25,7 +25,8 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 
 - `bin/jass_vm.dll`：32 位元 Windows Lua 5.3 C 模組（入口 `luaopen_jass_vm`），由
   `jass-vm/crates/jass-vm-lua` 建置；
-- `src/sim/jass_prelude.lua`：執行時由 `data/api_db.lua` 產生 JASS 型別、native 與常數宣告；
+- `src/sim/jass_prelude.lua`：執行時由 `data/api_db.lua` 只產生 non-common 擴充聲明
+  （`jass.code` / `jass.japi` / `jass.ai`）；`common.j` 的型別、native 與常數由 VM 內建；
 - `src/sim/modules/globals.lua`：`jass.globals` 的 Lua 端全域變數表／陣列代理與入口排程，
   呼叫 DLL 執行 `war3map.j`。JASS native 呼叫經 hook 回到 SIM 的
   `jass.common`／`code`／`japi`／`ai` 實作；JASS `code` 值會轉成 Lua 回呼，交由 SIM 的
@@ -38,7 +39,10 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 - **非 common native 的 Lua 綁定 API**：`vm:register_native(name, callback)`／
   `vm:unregister_native(name)`／`vm:registered_natives()` 可把 `japi`、Blizzard.j、
   common.ai 等非 `common.j` 函式註冊進 VM（逐函式優先，未綁定名稱回退通用 hook）。
-- **common.j 純函式已內建 VM（階段一）**：75 個不依賴 SIM 世界狀態的 common.j
+- **common.j 聲明／型別／常數已內建 VM**：`jass-vm/src/common.j` 保存 93 個句柄型別、
+  1162 個 native 聲明與 426 個常數；`vm:load` 自動先載入它，Lua 擴充 prelude 只含
+  non-common 模組。空 prelude 也能使用 `common.j` 型別與列舉常數。
+- **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
   呼叫不再經過 Lua hook；狀態型 common.j 仍暫由 VM native API 綁定 SIM。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。

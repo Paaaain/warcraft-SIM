@@ -33,7 +33,9 @@
   `jass-vm/licenses/openwar3-LICENSE-APACHE`，上游语言/数学规范副本位于 `jass-vm/specs/`。
 - 本项目的 Rust 宿主、CLI、Lua 检查器、Lua C 模块桥接（`crates/jass-vm-lua`）及测试采用本仓库
   MIT 许可。`bin/jass_vm.dll` 是该桥接为 32 位 Windows Lua 5.3 构建的产物，动态链接
-  `bin/lua53.dll`；`src/sim/jass_prelude.lua` 生成声明，`src/sim/modules/globals.lua`
+  `bin/lua53.dll`；`src/sim/jass_prelude.lua` 生成 non-common 扩展声明，
+  `jass-vm/crates/jass-vm/src/common.j` 由项目 API 数据库（`data/api_db.lua` 的
+  `jass.common` 模块）生成，不是复制的 Blizzard 游戏脚本；`src/sim/modules/globals.lua`
   负责 SIM 侧接入。
 - 本项目修改包括：1.29 风格整数 `%`、`debug`/块注释等 SIM 兼容子集、赋值/调用统计、全局变量与
   数组访问、`call_name`/`call_index` 与 native hook。完整记录见 `jass-vm/README.md` 与

@@ -531,3 +531,39 @@ endfunction
     };
     assert!((f32::from_bits(bits) - 3.0).abs() < 0.001);
 }
+
+#[test]
+fn built_in_common_prelude_supplies_types_natives_and_constants() {
+    let prelude = jass_vm::common::COMMON_PRELUDE;
+    assert!(prelude.contains("type unit extends widget"));
+    assert!(prelude.contains("native I2S takes integer p0 returns string"));
+    assert!(
+        prelude.contains("constant playerstate PLAYER_STATE_RESOURCE_GOLD = ConvertPlayerState(1)")
+    );
+    let script = r#"
+function text takes nothing returns string
+    return I2S(42) + "|" + SubString("abcdef", 1, 4)
+endfunction
+function gold takes nothing returns integer
+    return GetHandleId(PLAYER_STATE_RESOURCE_GOLD)
+endfunction
+"#;
+    let sources = [
+        SourceFile::new("<common>", prelude),
+        SourceFile::new("<test>", script),
+    ];
+    // The user supplied no prelude at all: types, native declarations and
+    // enum constants all come from the VM's embedded common.j.
+    let mut engine = Engine::load_with_natives(&sources, false, |_host, natives| {
+        jass_vm::common::register_pure_natives(natives);
+    })
+    .expect("load built-in common prelude");
+    assert_eq!(
+        engine.call_name("text", vec![]).unwrap(),
+        Some(Value::string("42|bcd"))
+    );
+    assert_eq!(
+        engine.call_name("gold", vec![]).unwrap(),
+        Some(Value::Integer(1))
+    );
+}

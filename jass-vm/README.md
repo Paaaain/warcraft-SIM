@@ -84,6 +84,9 @@ vm:set_native_hook(function(name, args, info)
     -- info = { params = {类型名...}, returns = 返回类型名 }
     -- 返回 (值, 可选警告)
 end)
+-- VM 自动先加载内置 common.j（类型/native/常量）；prelude_text 只放
+-- jass.code / jass.japi / jass.ai 等 non-common 扩展。
+-- 因此 globals()/functions() 中地图脚本固定为 script == 1，预置声明为 0。
 assert(vm:load(prelude_text, script_text))
 vm:call_name('main')
 vm:get_global('udg_x'); vm:set_global('udg_x', 42)
@@ -114,7 +117,13 @@ native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现
 返回 `(值, 可选警告)`。`ExecuteFunc` 与 `TriggerSleepAction` 是 VM 保留内置，
 不走该绑定。japi / Blizzard.j / common.ai 等非 common 模块由 Lua 侧注册到 VM。
 
-### 内置 common.j：纯函数阶段
+### 内置 common.j：声明/类型/常量 + 纯函数
+
+`crates/jass-vm/src/common.j` 是由 `data/api_db.lua` 的 `jass.common` 模块生成的
+**VM 内置 common.j 声明环境**：93 个句柄类型、1162 个 native 声明、426 个枚举/原始常量。
+`vm:load` 会在 Lua 传入的扩展 prelude 之前自动加载它，调用者即使传空 prelude 也能解析
+`common.j` 类型与常量（`vm:globals()` 中它们属于 `script == 0`）。`src/sim/jass_prelude.lua`
+现在只生成 `jass.code` / `jass.japi` / `jass.ai` 的扩展声明，并跳过所有 common 重名项。
 
 `crates/jass-vm/src/common.rs` 已把 **75 个纯 common.j native** 写进 VM，宿主不提供
 Lua hook 时也能运行（`test` 中普通 JASS 脚本调用它们不会再进入 Lua）：
@@ -130,7 +139,7 @@ Lua hook 时也能运行（`test` 中普通 JASS 脚本调用它们不会再进�
 JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖；主分支 `main` 仍停留在
 `v1.0.0`（纯 Lua SIM），本阶段及后续改动只在 `feat/jass-vm-dll` 验证，稳定后再合并。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
-API 由 Lua 绑定；`common.j` 声明/类型/常量的内置化是下一阶段。
+API 由 Lua 绑定；后续按子系统迁移这些实现与状态。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：
 从 `0x100000` 起分配、不复用 ID，维护 created/destroyed/alive/max 与按类型 counts。
@@ -138,7 +147,7 @@ API 由 Lua 绑定；`common.j` 声明/类型/常量的内置化是下一阶段�
 启动时就使用它分配 player 等句柄；`src/sim/handle.lua` 只保存 recs/state/代理和泄漏明细，
 `jass.debug.handlemax/handlecount`、`ctx.handle.counts` 都从 VM 统计读取，Lua 不再累加计数。
 
-集成分支 `feat/jass-vm-dll` 的 SIM 集成：`src/sim/jass_prelude.lua` 从 `data/api_db.lua` 生成前置声明，
+集成分支 `feat/jass-vm-dll` 的 SIM 集成：`src/sim/jass_prelude.lua` 从 `data/api_db.lua` 生成 non-common 扩展声明，
 `src/sim/modules/globals.lua` 已改为调用 `bin/jass_vm.dll`（旧 Lua JASS 解释器已移除）。
 接入后在共享的本地 292 个 Lua SIM 检查上全部通过（包括 JASS 全局、原生调用、触发器
 动作/条件桥接与 `jass.debug.globaldef`）。
@@ -154,8 +163,8 @@ cargo build --release
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**50 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 8 个、common 纯函数 1 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
+当前测试：**51 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、common 内置 2 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
 ## 命令行用法

@@ -11,6 +11,11 @@ use std::rc::Rc;
 use ow3_jass::semantics::Value;
 use ow3_jass::vm::{NativeFn, Natives, RuntimeError, Vm};
 
+/// Built-in `common.j` declaration environment: all common.j handle types,
+/// `jass.common` native declarations and enum/primitive constants, generated
+/// from `data/api_db.lua` by `Prelude.build_common(db)`.
+pub const COMMON_PRELUDE: &str = include_str!("common.j");
+
 /// `(name, return type)` of the `Convert*` enum helpers that are part of the
 /// common.j surface. These are pure integer-to-handle wrappers.
 const CONVERTS: &[(&str, &str)] = &[

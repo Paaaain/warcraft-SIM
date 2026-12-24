@@ -672,60 +672,61 @@ impl Bridge {
         self.functions.clear();
 
         let script_ast = parse_or_error(script)?;
-        let prelude_ast = if prelude.trim().is_empty() {
-            None
-        } else {
-            Some(parse_or_error(prelude)?)
-        };
+        // common.j is owned by the VM. The Lua prelude passed to `load` only
+        // contains non-common declarations (jass.code / jass.japi / jass.ai).
+        let mut prelude_combined = String::from(jass_vm::common::COMMON_PRELUDE);
+        if !prelude_combined.ends_with('\n') {
+            prelude_combined.push('\n');
+        }
+        if !prelude.trim().is_empty() {
+            prelude_combined.push_str(prelude);
+            if !prelude_combined.ends_with('\n') {
+                prelude_combined.push('\n');
+            }
+        }
+        let prelude_ast = parse_or_error(&prelude_combined)?;
 
         let mut signatures = HashMap::new();
         let mut global_types = HashMap::new();
-        if let Some(ast) = &prelude_ast {
-            add_signatures(ast, &mut signatures, &mut global_types);
-        }
+        add_signatures(&prelude_ast, &mut signatures, &mut global_types);
         add_signatures(&script_ast, &mut signatures, &mut global_types);
 
         let synthetic = UnknownCollector::new(&signatures, &global_types).collect(&script_ast);
         let synthetic_text = synthetic_prelude(&synthetic);
 
-        let mut prelude_combined = prelude.to_string();
         if !synthetic_text.is_empty() {
-            if !prelude_combined.is_empty() && !prelude_combined.ends_with('\n') {
+            if !prelude_combined.ends_with('\n') {
                 prelude_combined.push('\n');
             }
             prelude_combined.push_str(&synthetic_text);
         }
 
-        let has_prelude = !prelude_combined.trim().is_empty();
-        let map_script_index = usize::from(has_prelude);
-        let mut sources = Vec::new();
-        if has_prelude {
-            sources.push(SourceFile::new("<prelude>", prelude_combined));
-        }
-        sources.push(SourceFile::new("<script>", script));
+        // The built-in common.j prelude is always present, so the user script
+        // is always source index 1.
+        let map_script_index = 1;
+        let sources = vec![
+            SourceFile::new("<prelude>", prelude_combined),
+            SourceFile::new("<script>", script),
+        ];
 
         let mut globals = Vec::new();
         let mut functions = Vec::new();
-        if let Some(ast) = &prelude_ast {
-            collect_metadata(ast, 0, &mut globals, &mut functions);
-        }
+        collect_metadata(&prelude_ast, 0, &mut globals, &mut functions);
         collect_metadata(&script_ast, map_script_index, &mut globals, &mut functions);
 
         let mut natives: BTreeMap<String, NativeSpec> = BTreeMap::new();
-        if let Some(ast) = &prelude_ast {
-            for declaration in &ast.declarations {
-                if let Declaration::Native(native) = declaration {
-                    let (params, returns) = signature_parts(&native.signature);
-                    natives.insert(
-                        native.signature.name.clone(),
-                        NativeSpec {
-                            name: native.signature.name.clone(),
-                            params,
-                            returns,
-                            declaration: declaration_text(native),
-                        },
-                    );
-                }
+        for declaration in &prelude_ast.declarations {
+            if let Declaration::Native(native) = declaration {
+                let (params, returns) = signature_parts(&native.signature);
+                natives.insert(
+                    native.signature.name.clone(),
+                    NativeSpec {
+                        name: native.signature.name.clone(),
+                        params,
+                        returns,
+                        declaration: declaration_text(native),
+                    },
+                );
             }
         }
         for declaration in &script_ast.declarations {
