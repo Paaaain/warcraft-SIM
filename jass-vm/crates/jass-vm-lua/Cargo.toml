@@ -1,0 +1,19 @@
+[package]
+name = "jass-vm-lua"
+description = "Lua 5.3 C-module DLL bridge for the Rust JASS virtual machine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "jass_vm"
+crate-type = ["cdylib"]
+
+[dependencies]
+jass-vm = { path = "../jass-vm" }
+ow3-jass = { path = "../ow3-jass" }
+
+[lints]
+workspace = true

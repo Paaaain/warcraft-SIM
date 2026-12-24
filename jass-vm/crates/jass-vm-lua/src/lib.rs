@@ -1,0 +1,401 @@
+#![allow(unsafe_code)]
+
+//! Lua 5.3 C-module entry points for the Rust JASS virtual machine.
+//!
+//! Build for the 32-bit Windows Lua:
+//! `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`
+//! and load the resulting `jass_vm.dll` with `require 'jass_vm'`.
+
+mod bridge;
+mod ffi;
+
+use std::ffi::{c_char, c_int, c_void};
+use std::mem::size_of;
+use std::ptr;
+
+use bridge::Bridge;
+use ffi::*;
+
+const LUA_UPVALUE1: c_int = LUA_REGISTRYINDEX - 1;
+
+unsafe fn get_bridge<'a>(state: *mut c_void) -> Option<&'a mut Bridge> {
+    let storage = unsafe { lua_touserdata(state, 1) } as *mut *mut Bridge;
+    if storage.is_null() {
+        return None;
+    }
+    let pointer = unsafe { *storage };
+    if pointer.is_null() {
+        None
+    } else {
+        Some(unsafe { &mut *pointer })
+    }
+}
+
+unsafe fn push_error(state: *mut c_void, message: &str) -> c_int {
+    unsafe {
+        lua_pushnil(state);
+        push_str(state, message);
+    }
+    2
+}
+
+unsafe extern "C" fn lua_vm_gc(state: *mut c_void) -> c_int {
+    let storage = unsafe { lua_touserdata(state, 1) } as *mut *mut Bridge;
+    if !storage.is_null() {
+        let pointer = unsafe { *storage };
+        if !pointer.is_null() {
+            unsafe {
+                *storage = ptr::null_mut();
+                drop(Box::from_raw(pointer));
+            }
+        }
+    }
+    0
+}
+
+unsafe extern "C" fn lua_new(state: *mut c_void) -> c_int {
+    unsafe {
+        lua_pushvalue(state, LUA_UPVALUE1);
+        let module_copy = lua_gettop(state);
+        let userdata = lua_newuserdata(state, size_of::<*mut Bridge>());
+        let userdata_index = lua_gettop(state);
+        let bridge = Box::into_raw(Box::new(Bridge::new(state)));
+        *(userdata as *mut *mut Bridge) = bridge;
+
+        lua_createtable(state, 0, 2);
+        let meta_index = lua_gettop(state);
+        lua_pushcclosure(state, Some(lua_vm_gc), 0);
+        lua_setfield(state, meta_index, b"__gc\0".as_ptr().cast::<c_char>());
+        lua_pushvalue(state, module_copy);
+        lua_setfield(state, meta_index, b"__index\0".as_ptr().cast::<c_char>());
+        lua_pushvalue(state, meta_index);
+        lua_setmetatable(state, userdata_index);
+        lua_settop(state, userdata_index);
+        1
+    }
+}
+
+unsafe extern "C" fn lua_set_native_hook(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.set_hook(state) {
+        Ok(()) => {
+            unsafe { lua_pushboolean(state, 1) };
+            1
+        }
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe fn read_string_argument(
+    state: *mut c_void,
+    index: c_int,
+    what: &str,
+) -> Result<String, String> {
+    if unsafe { lua_type(state, index) } != LUA_TSTRING {
+        return Err(format!("{what} must be a string"));
+    }
+    unsafe { get_string(state, index) }.ok_or_else(|| format!("{what} must be a string"))
+}
+
+unsafe extern "C" fn lua_load(state: *mut c_void) -> c_int {
+    let top = unsafe { lua_gettop(state) };
+    let (prelude, script) = match top {
+        2 => (
+            String::new(),
+            match unsafe { read_string_argument(state, 2, "script") } {
+                Ok(value) => value,
+                Err(message) => return unsafe { push_error(state, &message) },
+            },
+        ),
+        3 => {
+            let prelude = if unsafe { lua_type(state, 2) } == LUA_TNIL {
+                String::new()
+            } else {
+                match unsafe { read_string_argument(state, 2, "prelude") } {
+                    Ok(value) => value,
+                    Err(message) => return unsafe { push_error(state, &message) },
+                }
+            };
+            let script = match unsafe { read_string_argument(state, 3, "script") } {
+                Ok(value) => value,
+                Err(message) => return unsafe { push_error(state, &message) },
+            };
+            (prelude, script)
+        }
+        _ => return unsafe { push_error(state, "load expects (script) or (prelude, script)") },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.load(&prelude, &script) {
+        Ok(()) => {
+            unsafe { lua_pushboolean(state, 1) };
+            1
+        }
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe fn push_call_result(
+    state: *mut c_void,
+    result: Result<Option<jass_vm::Value>, String>,
+) -> c_int {
+    match result {
+        Ok(Some(value)) => {
+            crate::bridge::push_value(state, &value);
+            1
+        }
+        Ok(None) => {
+            unsafe { lua_pushnil(state) };
+            1
+        }
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe extern "C" fn lua_call_name(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "function name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let result = bridge.call_name(state, &name);
+    unsafe { push_call_result(state, result) }
+}
+
+unsafe extern "C" fn lua_call_index(state: *mut c_void) -> c_int {
+    let Some(index) = (unsafe { get_integer(state, 2) }) else {
+        return unsafe { push_error(state, "function index must be an integer") };
+    };
+    if index < 0 {
+        return unsafe { push_error(state, "function index must be non-negative") };
+    }
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let result = bridge.call_index(state, index as usize);
+    unsafe { push_call_result(state, result) }
+}
+
+unsafe extern "C" fn lua_get_global(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "global name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.push_global(state, &name) {
+        Ok(()) => 1,
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe extern "C" fn lua_set_global(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "global name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.set_global(state, &name) {
+        Ok(()) => {
+            unsafe { lua_pushboolean(state, 1) };
+            1
+        }
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe fn read_index(state: *mut c_void, argument: c_int) -> Result<i32, String> {
+    let value = unsafe { get_integer(state, argument) }
+        .or_else(|| unsafe { get_number(state, argument) }.map(|v| v as i64))
+        .ok_or_else(|| "array index must be an integer".to_string())?;
+    i32::try_from(value).map_err(|_| "array index out of range".to_string())
+}
+
+unsafe extern "C" fn lua_get_array(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "array name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let index = match unsafe { read_index(state, 3) } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.get_array(state, &name, index) {
+        Ok(()) => 1,
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe extern "C" fn lua_set_array(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "array name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let index = match unsafe { read_index(state, 3) } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    match bridge.set_array(state, &name, index) {
+        Ok(()) => {
+            unsafe { lua_pushboolean(state, 1) };
+            1
+        }
+        Err(message) => unsafe { push_error(state, &message) },
+    }
+}
+
+unsafe extern "C" fn lua_globals(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_createtable(state, bridge.globals.len() as c_int, 0);
+        let outer = lua_gettop(state);
+        for (index, global) in bridge.globals.iter().enumerate() {
+            lua_createtable(state, 0, 7);
+            let table = lua_gettop(state);
+            set_table_string(state, table, b"name\0", &global.name);
+            set_table_string(state, table, b"type\0", &global.type_name);
+            set_table_bool(state, table, b"array\0", global.array);
+            set_table_bool(state, table, b"constant\0", global.constant);
+            set_table_integer(state, table, b"line\0", i64::from(global.line));
+            set_table_integer(state, table, b"script\0", global.script as i64);
+            lua_rawseti(state, outer, (index + 1) as i64);
+        }
+    }
+    1
+}
+
+unsafe extern "C" fn lua_functions(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_createtable(state, bridge.functions.len() as c_int, 0);
+        let outer = lua_gettop(state);
+        for (index, function) in bridge.functions.iter().enumerate() {
+            lua_createtable(state, 0, 3);
+            let table = lua_gettop(state);
+            set_table_string(state, table, b"name\0", &function.name);
+            set_table_integer(state, table, b"script\0", function.script as i64);
+            lua_rawseti(state, outer, (index + 1) as i64);
+        }
+    }
+    1
+}
+
+unsafe extern "C" fn lua_stats(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe {
+        lua_createtable(state, 0, 5);
+        let table = lua_gettop(state);
+        if let Some(engine) = &bridge.engine {
+            let vm = engine.vm();
+            set_table_integer(state, table, b"assignments\0", vm.assignments as i64);
+            set_table_integer(state, table, b"calls\0", vm.statement_calls as i64);
+            set_table_integer(state, table, b"operations\0", vm.operations as i64);
+            set_table_integer(state, table, b"array_size\0", vm.array_size() as i64);
+        }
+    }
+    1
+}
+
+unsafe extern "C" fn lua_warnings(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let warnings = bridge.shared.warnings.borrow().clone();
+    unsafe {
+        lua_createtable(state, warnings.len() as c_int, 0);
+        let table = lua_gettop(state);
+        for (index, warning) in warnings.iter().enumerate() {
+            push_str(state, warning);
+            lua_rawseti(state, table, (index + 1) as i64);
+        }
+    }
+    1
+}
+
+unsafe extern "C" fn lua_function_index(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "function name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let index = bridge
+        .engine
+        .as_ref()
+        .and_then(|engine| engine.vm().program().function_index(&name));
+    match index {
+        Some(index) => {
+            unsafe { lua_pushinteger(state, index as i64) };
+            1
+        }
+        None => {
+            unsafe { lua_pushnil(state) };
+            1
+        }
+    }
+}
+
+unsafe fn set_module_function(
+    state: *mut c_void,
+    module: c_int,
+    name: &str,
+    function: unsafe extern "C" fn(*mut c_void) -> c_int,
+) {
+    unsafe {
+        lua_pushcclosure(state, Some(function), 0);
+        let key = format!("{name}\0");
+        lua_setfield(state, module, key.as_ptr().cast::<c_char>());
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
+    unsafe {
+        let base = lua_gettop(state);
+        lua_createtable(state, 0, 16);
+        let module = lua_gettop(state);
+
+        lua_pushvalue(state, module);
+        lua_pushcclosure(state, Some(lua_new), 1);
+        lua_setfield(state, module, b"new\0".as_ptr().cast::<c_char>());
+
+        set_module_function(state, module, "set_native_hook", lua_set_native_hook);
+        set_module_function(state, module, "load", lua_load);
+        set_module_function(state, module, "call_name", lua_call_name);
+        set_module_function(state, module, "call_index", lua_call_index);
+        set_module_function(state, module, "get_global", lua_get_global);
+        set_module_function(state, module, "set_global", lua_set_global);
+        set_module_function(state, module, "get_array", lua_get_array);
+        set_module_function(state, module, "set_array", lua_set_array);
+        set_module_function(state, module, "globals", lua_globals);
+        set_module_function(state, module, "functions", lua_functions);
+        set_module_function(state, module, "stats", lua_stats);
+        set_module_function(state, module, "warnings", lua_warnings);
+        set_module_function(state, module, "function_index", lua_function_index);
+
+        lua_settop(state, module);
+        let _ = base;
+        1
+    }
+}

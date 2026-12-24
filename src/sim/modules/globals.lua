@@ -1,18 +1,18 @@
--- sim/modules/globals.lua — jass.globals：从 war3map.j 的 globals 块读取 JASS 全局变量
+-- sim/modules/globals.lua — jass.globals：由 Rust JASS 虚拟机读取/执行 war3map.j
 --
--- YDWE 的 jass.globals 直接访问 JASS 虚拟机的全局变量；离线 SIM 没有 JASS VM，因此改为
--- 解析地图脚本 war3map.j：
---   * 读取所有 `globals ... endglobals` 声明（常量、标量、数组、注释、字符串转义、初始化表达式）；
---   * 解析 `InitGlobals` 中顶层 `set 变量/数组元素 = 表达式`，在声明默认值之上应用；
---   * 标量支持读/写；数组为 0..8191 的代理表，未赋值元素返回 JASS 类型默认值
---     （integer/real=0、boolean=false、string=""、句柄=null）；
---   * `constant` 全局只读；`null` 句柄在 Lua 侧读作 nil；
---   * 简单初始化表达式（四则运算、取反、函数调用）可求值；可调用 jass.common/jass.japi 的
---     原生函数（例如常见的 `InitHashtable()`），自定义 JASS 函数/无法解析的表达式保留默认值。
+-- 与上一版 Lua 解释器不同，本模块不再在 Lua 里定义 JASS 的词法、语法、类型
+-- 检查或求值器。真正解析、检查并运行 JASS 的是 Rust 虚拟机：
+--   * bin/jass_vm.dll 提供 Lua 5.3 C 接口（jass_vm 模块）；
+--   * 运行时用 data/api_db.lua 生成声明 prelude（sim/jass_prelude.lua）；
+--   * JASS native 调用通过 hook 转回 SIM 的 jass.common/code/japi/ai 实现，
+--     JASS code 值则转换为可在 SIM 事件系统中调用的 Lua 回调；
+--   * 本文件只保留 globals_info、Lua 侧全局变量/数组代理、常量只读与警告
+--     收集，以及 config → main（无 main 时 InitGlobals）的入口调度。
 --
 -- 源文件查找顺序：显式 war3map_j/globals_file → --map 指向的工程（含 map/ 子目录）
 -- → 脚本/--path 所在目录 → --data/--fixtures/--data-path → 当前目录。
 local U = require 'sim.util'
+local Prelude = require 'sim.jass_prelude'
 
 local M = {}
 
@@ -27,662 +27,7 @@ local DEFAULT_VALUES = {
 
 M.NULL = NULL
 
-local function line_at(text, pos)
-    local _, count = text:sub(1, pos - 1):gsub('\n', '\n')
-    return count + 1
-end
-
-local function is_ident_byte(b)
-    return b == 95 or (b >= 48 and b <= 57) or (b >= 65 and b <= 90)
-        or (b >= 97 and b <= 122) or b >= 128
-end
-
-local function is_ident_start(b)
-    return b == 95 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b >= 128
-end
-
-local function blank(segment)
-    return (segment:gsub('[^\r\n]', ' '))
-end
-
---- 把注释、字符串和 rawcode 替换成空格（保持偏移与换行），方便定位关键字。
-local function mask_source(src)
-    local out, i, n = {}, 1, #src
-    while i <= n do
-        local b = src:byte(i)
-        if b == 47 and i < n then
-            local b2 = src:byte(i + 1)
-            if b2 == 47 then
-                local nl = src:find('\n', i + 2, true)
-                local stop = nl and nl - 1 or n
-                out[#out + 1] = blank(src:sub(i, stop))
-                i = stop + 1
-            elseif b2 == 42 then
-                local close = src:find('*/', i + 2, true)
-                local stop = close and (close + 1) or n
-                out[#out + 1] = blank(src:sub(i, stop))
-                i = stop + 1
-            else
-                out[#out + 1] = src:sub(i, i)
-                i = i + 1
-            end
-        elseif b == 34 or b == 39 then
-            local quote = b
-            local start = i
-            i = i + 1
-            while i <= n do
-                local c = src:byte(i)
-                if c == 92 then
-                    i = i + 2
-                elseif c == quote then
-                    i = i + 1
-                    break
-                else
-                    i = i + 1
-                end
-            end
-            out[#out + 1] = blank(src:sub(start, math.min(i - 1, n)))
-        else
-            out[#out + 1] = src:sub(i, i)
-            i = i + 1
-        end
-    end
-    return table.concat(out)
-end
-
-local STRING_ESCAPES = {
-    a = '\a', b = '\b', f = '\f', n = '\n', r = '\r', t = '\t', v = '\v',
-    ['\\'] = '\\', ['"'] = '"', ["'"] = "'", ['?'] = '?',
-}
-
-local function fourcc_value(s)
-    local value = 0
-    for i = 1, #s do value = value * 256 + s:byte(i) end
-    if value > 0x7FFFFFFF then value = value - 0x100000000 end
-    return value
-end
-
---- 把 JASS 片段切成 token；line_offset 用于报错时给出 war3map.j 的实际行号。
-function M.tokenize(src, line_offset)
-    local tokens = {}
-    local i, n = 1, #src
-    local line = line_offset or 1
-    local function push(kind, value, start_line, text)
-        tokens[#tokens + 1] = { kind = kind, value = value, line = start_line, text = text }
-    end
-    local function fail(message)
-        error(string.format('第 %d 行: %s', line, message), 0)
-    end
-    while i <= n do
-        local b = src:byte(i)
-        if b == 10 then
-            line = line + 1
-            i = i + 1
-        elseif b == 13 or b == 32 or b == 9 or b == 11 or b == 12 then
-            i = i + 1
-        elseif b == 47 and i < n then
-            local b2 = src:byte(i + 1)
-            if b2 == 47 then
-                local nl = src:find('\n', i + 2, true)
-                i = nl or (n + 1)
-            elseif b2 == 42 then
-                local close = src:find('*/', i + 2, true)
-                if not close then fail('块注释没有闭合 */') end
-                local segment = src:sub(i, close + 1)
-                local _, newlines = segment:gsub('\n', '\n')
-                line = line + newlines
-                i = close + 2
-            else
-                push('op', '/', line, '/')
-                i = i + 1
-            end
-        elseif b == 34 then
-            local start_line = line
-            i = i + 1
-            local buf = {}
-            local closed = false
-            while i <= n do
-                local c = src:byte(i)
-                if c == 34 then
-                    i = i + 1
-                    closed = true
-                    break
-                elseif c == 92 then
-                    i = i + 1
-                    if i > n then fail('字符串转义没有结束') end
-                    local e = src:sub(i, i)
-                    if e == '\n' then
-                        line = line + 1
-                        i = i + 1
-                    elseif e == '\r' then
-                        if src:byte(i + 1) == 10 then i = i + 1; line = line + 1 end
-                        i = i + 1
-                    elseif e == 'x' then
-                        local hex = src:sub(i + 1, i + 2)
-                        if hex:match '^%x%x$' then
-                            buf[#buf + 1] = string.char(tonumber(hex, 16))
-                            i = i + 3
-                        else
-                            buf[#buf + 1] = 'x'
-                            i = i + 1
-                        end
-                    elseif STRING_ESCAPES[e] then
-                        buf[#buf + 1] = STRING_ESCAPES[e]
-                        i = i + 1
-                    elseif e:match '%d' then
-                        local digits = src:sub(i):match '^%d%d?%d?'
-                        buf[#buf + 1] = string.char(tonumber(digits, 10) % 256)
-                        i = i + #digits
-                    else
-                        buf[#buf + 1] = e
-                        i = i + 1
-                    end
-                elseif c == 10 then
-                    buf[#buf + 1] = '\n'
-                    line = line + 1
-                    i = i + 1
-                elseif c == 13 then
-                    if src:byte(i + 1) == 10 then i = i + 1 end
-                    buf[#buf + 1] = '\n'
-                    line = line + 1
-                    i = i + 1
-                else
-                    buf[#buf + 1] = src:sub(i, i)
-                    i = i + 1
-                end
-            end
-            if not closed then fail('字符串没有闭合 "') end
-            push('string', table.concat(buf), start_line)
-        elseif b == 39 then
-            local start_line = line
-            i = i + 1
-            local buf = {}
-            local closed = false
-            while i <= n do
-                local c = src:byte(i)
-                if c == 39 then
-                    i = i + 1
-                    closed = true
-                    break
-                elseif c == 92 then
-                    local e = src:sub(i + 1, i + 1)
-                    if e == '\n' then line = line + 1 end
-                    buf[#buf + 1] = STRING_ESCAPES[e] or e
-                    i = i + 2
-                elseif c == 10 then
-                    line = line + 1
-                    buf[#buf + 1] = '\n'
-                    i = i + 1
-                else
-                    buf[#buf + 1] = src:sub(i, i)
-                    i = i + 1
-                end
-            end
-            if not closed then fail("rawcode 没有闭合 '") end
-            local code = table.concat(buf)
-            if #code ~= 4 and #code ~= 1 then
-                fail('rawcode 必须是 4 个字符或单个字符')
-            end
-            push('number', fourcc_value(code), start_line, code)
-        elseif b == 36 then
-            -- JASSHelper/YDWE 常见的 $4C526161 十六进制常量写法。
-            local text = src:match('^%$%x+', i)
-            if not text then fail('非法 $ 常量') end
-            local value = tonumber(text:sub(2), 16)
-            if value == nil then fail('无法解析十六进制常量 ' .. text) end
-            push('number', value, line, text)
-            i = i + #text
-        elseif (b >= 48 and b <= 57) or (b == 46 and i < n and src:byte(i + 1) >= 48
-            and src:byte(i + 1) <= 57) then
-            local text
-            if b == 48 and (src:byte(i + 1) == 120 or src:byte(i + 1) == 88) then
-                text = src:match('^0[xX]%x+', i)
-            else
-                text = src:match('^%d+%.?%d*[eE][%+%-]?%d+', i)
-                    or src:match('^%d+%.?%d*', i)
-                    or src:match('^%.%d+[eE][%+%-]?%d+', i)
-                    or src:match('^%.%d+', i)
-            end
-            if not text then fail('非法数字') end
-            local value = tonumber(text)
-            if value == nil then fail('无法解析数字 ' .. text) end
-            push('number', value, line, text)
-            i = i + #text
-        elseif is_ident_start(b) then
-            local start = i
-            i = i + 1
-            while i <= n and is_ident_byte(src:byte(i)) do i = i + 1 end
-            local text = src:sub(start, i - 1)
-            push('name', text, line, text)
-        else
-            local two = src:sub(i, i + 1)
-            if two == '==' or two == '!=' or two == '<=' or two == '>='
-                or two == '&&' or two == '||' then
-                push('op', two, line, two)
-                i = i + 2
-            else
-                push('op', src:sub(i, i), line, src:sub(i, i))
-                i = i + 1
-            end
-        end
-    end
-    return tokens
-end
-
-local Parser = {}
-Parser.__index = Parser
-
-function Parser.new(tokens, start)
-    return setmetatable({ tokens = tokens, pos = start or 1 }, Parser)
-end
-
-function Parser:eof()
-    return self.pos > #self.tokens
-end
-
-function Parser:peek(offset)
-    return self.tokens[self.pos + (offset or 0)]
-end
-
-function Parser:fail(message)
-    local tok = self.tokens[self.pos] or self.tokens[self.pos - 1]
-    error(string.format('第 %d 行: %s', tok and tok.line or 0, message), 0)
-end
-
-function Parser:accept_name(value)
-    local tok = self:peek()
-    if tok and tok.kind == 'name' and tok.value == value then
-        self.pos = self.pos + 1
-        return true
-    end
-    return false
-end
-
-function Parser:accept_op(value)
-    local tok = self:peek()
-    if tok and tok.kind == 'op' and tok.value == value then
-        self.pos = self.pos + 1
-        return true
-    end
-    return false
-end
-
-function Parser:expect_name(what)
-    local tok = self:peek()
-    if not tok or tok.kind ~= 'name' then self:fail('期望' .. what) end
-    self.pos = self.pos + 1
-    return tok.value, tok
-end
-
-function Parser:expect_op(value)
-    if not self:accept_op(value) then self:fail('期望 ' .. value) end
-end
-
-function Parser:parse_primary()
-    local tok = self:peek()
-    if not tok then self:fail('表达式不完整') end
-    local node
-    if tok.kind == 'number' or tok.kind == 'string' then
-        self.pos = self.pos + 1
-        node = { kind = 'literal', value = tok.value, line = tok.line }
-    elseif tok.kind == 'name' then
-        self.pos = self.pos + 1
-        if tok.value == 'true' then
-            node = { kind = 'literal', value = true, line = tok.line }
-        elseif tok.value == 'false' then
-            node = { kind = 'literal', value = false, line = tok.line }
-        elseif tok.value == 'null' then
-            node = { kind = 'literal', value = nil, line = tok.line }
-        elseif tok.value == 'function' then
-            -- TriggerAddAction(..., function SomeFunc) 之类的函数引用：离线环境无法解析自定义
-            -- JASS 函数，但不让整份 war3map.j 因此解析失败。
-            local name_tok = self:peek()
-            if name_tok and name_tok.kind == 'name' then
-                self.pos = self.pos + 1
-                node = { kind = 'func', name = name_tok.value, line = tok.line }
-            else
-                node = { kind = 'literal', value = nil, line = tok.line }
-            end
-        elseif self:accept_op('(') then
-            local args = {}
-            if not self:accept_op(')') then
-                repeat
-                    args[#args + 1] = self:parse_expression()
-                until not self:accept_op(',')
-                self:expect_op(')')
-            end
-            node = { kind = 'call', name = tok.value, args = args, line = tok.line }
-        else
-            node = { kind = 'var', name = tok.value, line = tok.line }
-        end
-    elseif self:accept_op('(') then
-        node = self:parse_expression()
-        self:expect_op(')')
-    else
-        self:fail('无法解析表达式')
-    end
-    while self:accept_op('[') do
-        local index = self:parse_expression()
-        self:expect_op(']')
-        node = { kind = 'index', base = node, index = index, line = tok.line }
-    end
-    return node
-end
-
-local BINARY_LEVELS = {
-    { ['or'] = true, ['||'] = true },
-    { ['and'] = true, ['&&'] = true },
-    { ['=='] = true, ['!='] = true, ['<'] = true, ['>'] = true, ['<='] = true, ['>='] = true },
-    { ['+'] = true, ['-'] = true },
-    { ['*'] = true, ['/'] = true, ['%'] = true },
-}
-
-function Parser:parse_unary()
-    local tok = self:peek()
-    if tok and ((tok.kind == 'op' and (tok.value == '-' or tok.value == '+'))
-        or (tok.kind == 'name' and tok.value == 'not')) then
-        self.pos = self.pos + 1
-        return {
-            kind = 'unary', op = tok.value, expr = self:parse_unary(), line = tok.line,
-        }
-    end
-    return self:parse_primary()
-end
-
-function Parser:parse_binary(level)
-    if level > #BINARY_LEVELS then return self:parse_unary() end
-    local left = self:parse_binary(level + 1)
-    local ops = BINARY_LEVELS[level]
-    while true do
-        local tok = self:peek()
-        if not tok or (tok.kind ~= 'op' and tok.kind ~= 'name') or not ops[tok.value] then break end
-        self.pos = self.pos + 1
-        local right = self:parse_binary(level + 1)
-        left = { kind = 'binary', op = tok.value, left = left, right = right, line = tok.line }
-    end
-    return left
-end
-
-function Parser:parse_expression()
-    return self:parse_binary(1)
-end
-
-function Parser:parse_declarations()
-    local defs = {}
-    while not self:eof() do
-        if self:accept_op(';') then
-            -- 容忍分号
-        else
-            local constant = self:accept_name('constant')
-            local type_name, type_tok = self:expect_name('变量类型')
-            local is_array = self:accept_name('array')
-            local name, name_tok = self:expect_name('变量名')
-            local initializer = nil
-            if self:accept_op('=') then initializer = self:parse_expression() end
-            defs[#defs + 1] = {
-                name = name,
-                type = type_name,
-                array = is_array,
-                constant = constant,
-                initializer = initializer,
-                line = name_tok.line or type_tok.line,
-            }
-        end
-    end
-    return defs
-end
-
-function Parser:skip_block(opener, closer)
-    local depth = 1
-    self.pos = self.pos + 1
-    while not self:eof() and depth > 0 do
-        local tok = self:peek()
-        self.pos = self.pos + 1
-        if tok.kind == 'name' then
-            if tok.value == opener then
-                depth = depth + 1
-            elseif tok.value == closer then
-                depth = depth - 1
-            end
-        end
-    end
-end
-
-function Parser:parse_init_body()
-    local statements = {}
-    while not self:eof() do
-        local tok = self:peek()
-        if tok.kind == 'name' and tok.value == 'set' then
-            self.pos = self.pos + 1
-            local target = self:parse_expression()
-            local valid = target.kind == 'var'
-                or (target.kind == 'index' and target.base.kind == 'var')
-            if not valid then self:fail('set 的左值必须是全局变量或数组元素') end
-            self:expect_op('=')
-            statements[#statements + 1] = {
-                kind = 'set',
-                target = target,
-                expr = self:parse_expression(),
-                line = tok.line,
-            }
-        elseif tok.kind == 'name' and tok.value == 'call' then
-            self.pos = self.pos + 1
-            statements[#statements + 1] = {
-                kind = 'call',
-                expr = self:parse_expression(),
-                line = tok.line,
-            }
-        elseif tok.kind == 'name' and tok.value == 'if' then
-            self:skip_block('if', 'endif')
-        elseif tok.kind == 'name' and tok.value == 'loop' then
-            self:skip_block('loop', 'endloop')
-        elseif tok.kind == 'name' and tok.value == 'local' then
-            self.pos = self.pos + 1
-            self:expect_name('local 变量类型')
-            self:accept_name('array')
-            self:expect_name('local 变量名')
-            if self:accept_op('=') then self:parse_expression() end
-        elseif tok.kind == 'name' and tok.value == 'return' then
-            self.pos = self.pos + 1
-            if not self:eof() then self:parse_expression() end
-        elseif tok.kind == 'name' and tok.value == 'debug' then
-            self.pos = self.pos + 1
-        else
-            self.pos = self.pos + 1
-        end
-    end
-    return statements
-end
-
-local STATEMENT_KEYWORDS = {
-    ['set'] = true, ['call'] = true, ['if'] = true, ['loop'] = true, ['local'] = true,
-    ['return'] = true, ['exitwhen'] = true, ['debug'] = true, ['endif'] = true,
-    ['else'] = true, ['elseif'] = true, ['endloop'] = true, ['endfunction'] = true,
-}
-
-function Parser:parse_statement()
-    local tok = self:peek()
-    if not tok then return nil end
-    if tok.kind ~= 'name' then
-        self.pos = self.pos + 1
-        return nil
-    end
-    local keyword = tok.value
-    if keyword == 'debug' then
-        self.pos = self.pos + 1
-        return self:parse_statement()
-    elseif keyword == 'set' then
-        self.pos = self.pos + 1
-        local target = self:parse_expression()
-        local valid = target.kind == 'var'
-            or (target.kind == 'index' and target.base.kind == 'var')
-        if not valid then self:fail('set 的左值必须是全局/局部变量或数组元素') end
-        self:expect_op('=')
-        return {
-            kind = 'set', target = target, expr = self:parse_expression(), line = tok.line,
-        }
-    elseif keyword == 'call' then
-        self.pos = self.pos + 1
-        return { kind = 'call', expr = self:parse_expression(), line = tok.line }
-    elseif keyword == 'local' then
-        self.pos = self.pos + 1
-        local type_name = self:expect_name('local 变量类型')
-        local is_array = self:accept_name('array')
-        local name, name_tok = self:expect_name('local 变量名')
-        local initializer = nil
-        if self:accept_op('=') then initializer = self:parse_expression() end
-        return {
-            kind = 'local', type = type_name, array = is_array, name = name,
-            initializer = initializer, line = name_tok.line or tok.line,
-        }
-    elseif keyword == 'if' then
-        local branches = {}
-        self.pos = self.pos + 1
-        local condition = self:parse_expression()
-        self:expect_name('then')
-        branches[1] = {
-            condition = condition,
-            body = self:parse_statements { ['elseif'] = true, ['else'] = true, ['endif'] = true },
-        }
-        while self:accept_name('elseif') do
-            local cond = self:parse_expression()
-            self:expect_name('then')
-            branches[#branches + 1] = {
-                condition = cond,
-                body = self:parse_statements { ['elseif'] = true, ['else'] = true, ['endif'] = true },
-            }
-        end
-        local else_body
-        if self:accept_name('else') then
-            else_body = self:parse_statements { ['endif'] = true }
-        end
-        self:expect_name('endif')
-        return { kind = 'if', branches = branches, else_body = else_body, line = tok.line }
-    elseif keyword == 'loop' then
-        self.pos = self.pos + 1
-        local body = self:parse_statements { ['endloop'] = true }
-        self:expect_name('endloop')
-        return { kind = 'loop', body = body, line = tok.line }
-    elseif keyword == 'exitwhen' then
-        self.pos = self.pos + 1
-        return { kind = 'exitwhen', expr = self:parse_expression(), line = tok.line }
-    elseif keyword == 'return' then
-        self.pos = self.pos + 1
-        local next_tok = self:peek()
-        local expr = nil
-        if next_tok and not (next_tok.kind == 'name' and STATEMENT_KEYWORDS[next_tok.value]) then
-            expr = self:parse_expression()
-        end
-        return { kind = 'return', expr = expr, line = tok.line }
-    end
-    self.pos = self.pos + 1
-    return nil
-end
-
-function Parser:parse_statements(stops)
-    stops = stops or {}
-    local statements = {}
-    while not self:eof() do
-        local tok = self:peek()
-        if tok.kind == 'name' and stops[tok.value] then break end
-        local statement = self:parse_statement()
-        if statement then statements[#statements + 1] = statement end
-    end
-    return statements
-end
-
-function Parser:parse_function()
-    local start_tok = self:peek()
-    self:expect_name('function')
-    local name = self:expect_name('函数名')
-    self:expect_name('takes')
-    local params = {}
-    if not self:accept_name('nothing') then
-        repeat
-            local type_name = self:expect_name('参数类型')
-            local is_array = self:accept_name('array')
-            local param_name = self:expect_name('参数名')
-            params[#params + 1] = { type = type_name, array = is_array, name = param_name }
-        until not self:accept_op(',')
-    end
-    self:expect_name('returns')
-    local return_type = self:expect_name('返回类型')
-    local body = self:parse_statements { ['endfunction'] = true }
-    self:expect_name('endfunction')
-    return {
-        name = name, params = params, returns = return_type, body = body,
-        line = start_tok and start_tok.line or 0,
-    }
-end
-
---- 结构化解析 war3map.j（只关心 globals 块和 InitGlobals 函数）。
-function M.parse(text)
-    if text:sub(1, 3) == '\239\187\191' then text = text:sub(4) end
-    local masked = mask_source(text)
-    local definitions, init_globals = {}, {}
-
-    local pos = 1
-    while true do
-        local start_pos, keyword_end = masked:find('%f[%w_]globals%f[^%w_]', pos)
-        if not start_pos then break end
-        local end_pos, end_keyword = masked:find('%f[%w_]endglobals%f[^%w_]', keyword_end + 1)
-        if not end_pos then
-            error(string.format('第 %d 行: globals 块缺少 endglobals', line_at(text, start_pos)), 0)
-        end
-        local block = text:sub(keyword_end + 1, end_pos - 1)
-        local tokens = M.tokenize(block, line_at(text, keyword_end + 1))
-        local parser = Parser.new(tokens)
-        local defs = parser:parse_declarations()
-        for _, def in ipairs(defs) do definitions[#definitions + 1] = def end
-        pos = end_keyword + 1
-    end
-
-    local search = 1
-    while true do
-        local function_start, name_end = masked:find(
-            '%f[%w_]function%f[^%w_]%s+InitGlobals%f[^%w_]', search)
-        if not function_start then break end
-        local function_end = masked:find('%f[%w_]endfunction%f[^%w_]', name_end + 1)
-        if not function_end then
-            error(string.format('第 %d 行: InitGlobals 缺少 endfunction',
-                line_at(text, function_start)), 0)
-        end
-        local segment = text:sub(function_start, function_end - 1)
-        local tokens = M.tokenize(segment, line_at(text, function_start))
-        local returns_at
-        for i, tok in ipairs(tokens) do
-            if tok.kind == 'name' and tok.value == 'returns' then returns_at = i; break end
-        end
-        local body_start = returns_at and (returns_at + 2) or 1
-        local parser = Parser.new(tokens, body_start)
-        local assignments = parser:parse_init_body()
-        for _, assignment in ipairs(assignments) do
-            init_globals[#init_globals + 1] = assignment
-        end
-        search = function_end + 1
-    end
-
-    -- 记录所有函数定义的源码区间；运行时从 main 开始按需解析和解释（惰性，避免大脚本全量建 AST）。
-    local functions = {}
-    local function_search = 1
-    while true do
-        local function_start, name_end, function_name = masked:find(
-            '%f[%w_]function%f[^%w_]%s+([%w_]+)%s+takes%f[^%w_]', function_search)
-        if not function_start then break end
-        local function_end, function_end_last = masked:find(
-            '%f[%w_]endfunction%f[^%w_]', name_end + 1)
-        if not function_end then break end
-        functions[function_name] = { start_pos = function_start, end_pos = function_end_last }
-        function_search = function_end_last + 1
-    end
-
-    return {
-        text = text,
-        definitions = definitions,
-        init_globals = init_globals,
-        functions = functions,
-    }
-end
+local MODULE_ORDER = { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' }
 
 local function add_search_dir(dirs, seen, path)
     if type(path) ~= 'string' or path == '' then return end
@@ -764,40 +109,16 @@ local function default_for(type_name)
     return DEFAULT_VALUES[tostring(type_name or ''):lower()]
 end
 
-local function make_array(type_name)
-    local default = default_for(type_name)
-    local values = {}
-    local proxy = {}
-    local index_meta = {
-        __index = function(_, key)
-            if type(key) ~= 'number' or key ~= math.floor(key)
-                or key < 0 or key > MAX_ARRAY_INDEX then
-                return nil
-            end
-            local value = rawget(values, key)
-            if value ~= nil then return value end
-            return default
-        end,
-        __newindex = function(_, key, value)
-            if type(key) ~= 'number' or key ~= math.floor(key) then
-                error('JASS 数组下标必须是整数', 2)
-            end
-            if key < 0 or key > MAX_ARRAY_INDEX then
-                error(('JASS 数组下标越界: %s（允许 0..%d）'):format(tostring(key), MAX_ARRAY_INDEX), 2)
-            end
-            if value == nil then rawset(values, key, nil) else rawset(values, key, value) end
-        end,
-        __pairs = function()
-            return next, values, nil
-        end,
-        __metatable = false,
-    }
-    return setmetatable(proxy, index_meta)
+local function is_handle_type(type_name)
+    type_name = tostring(type_name or '')
+    return type_name ~= 'integer' and type_name ~= 'real' and type_name ~= 'boolean'
+        and type_name ~= 'string' and type_name ~= 'code' and type_name ~= 'nothing'
+        and type_name ~= 'null'
 end
 
 local function main_module_lookup(api, name)
     if not api or type(api.modules) ~= 'table' then return nil end
-    for _, module_name in ipairs { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' } do
+    for _, module_name in ipairs(MODULE_ORDER) do
         local module = api.modules[module_name]
         if type(module) == 'table' then
             local value = module[name]
@@ -807,375 +128,168 @@ local function main_module_lookup(api, name)
     return nil
 end
 
-local function make_environment(ctx, api, state, vm)
-    local env = {}
-    function env.get(name)
-        local def = state.defs[name]
-        if def then
-            local value = state.values[name]
-            if value == NULL then return nil, true end
-            return value, true
-        end
-        if vm and vm.functions[name] then return vm:get_func_ref(name), true end
-        local value = main_module_lookup(api, name)
-        if value ~= nil then return value, true end
-        value = rawget(_G, name)
-        if value ~= nil then return value, true end
-        return nil, false
-    end
-    function env.call(name, args, argc)
-        if vm then return vm:invoke(name, args, argc) end
-        local fn = main_module_lookup(api, name)
-        if type(fn) ~= 'function' then
-            local fallback = rawget(_G, name)
-            if type(fallback) == 'function' then fn = fallback end
-        end
-        if type(fn) ~= 'function' then
-            state.warnings[#state.warnings + 1] = ('未知函数 %s()，初始化表达式按未解析处理'):format(name)
-            return nil, false
-        end
-        local ok, result = pcall(function()
-            if argc == 0 then return fn() end
-            return fn(table.unpack(args, 1, argc))
-        end)
-        if not ok then
-            state.warnings[#state.warnings + 1] =
-                ('函数 %s() 执行失败: %s'):format(name, tostring(result))
-            return nil, false
-        end
-        return result, true
-    end
-    function env.get_func(name)
-        if vm then return vm:get_func_ref(name), true end
-        local value = rawget(_G, name)
-        if type(value) == 'function' then return value, true end
-        return nil, false
-    end
-    return env
+local function capture(ctx, message)
+    ctx.errors:capture('load', message, { origin = '加载 war3map.j 全局变量' })
+    ctx:log('error', message)
 end
 
-local function evaluate(ast, env)
-    if not ast then return nil, true end
-    local kind = ast.kind
-    if kind == 'literal' then
-        return ast.value, true
-    elseif kind == 'var' then
-        return env.get(ast.name)
-    elseif kind == 'func' then
-        if env.get_func then return env.get_func(ast.name) end
-        local value = rawget(_G, ast.name)
-        if type(value) == 'function' then return value, true end
-        return nil, false
-    elseif kind == 'index' then
-        local base, ok = evaluate(ast.base, env)
-        if not ok or type(base) ~= 'table' then return nil, false end
-        local index, index_ok = evaluate(ast.index, env)
-        if not index_ok or type(index) ~= 'number' then return nil, false end
-        local call_ok, value = pcall(function() return base[index] end)
-        if not call_ok then return nil, false end
-        return value, true
-    elseif kind == 'call' then
-        local args, argc = {}, #ast.args
-        for i = 1, argc do
-            local value, ok = evaluate(ast.args[i], env)
-            if not ok then return nil, false end
-            args[i] = value
-        end
-        return env.call(ast.name, args, argc)
-    elseif kind == 'unary' then
-        local value, ok = evaluate(ast.expr, env)
-        if not ok then return nil, false end
-        if ast.op == 'not' then return not value, true end
-        if type(value) ~= 'number' then return nil, false end
-        if ast.op == '-' then return -value, true end
-        if ast.op == '+' then return value, true end
-        return nil, false
-    elseif kind == 'binary' then
-        local op = ast.op
-        local left, ok_left = evaluate(ast.left, env)
-        if not ok_left then return nil, false end
-        if op == 'and' or op == '&&' then
-            if not (left and left ~= false) then return left, true end
-            return evaluate(ast.right, env)
-        elseif op == 'or' or op == '||' then
-            if left and left ~= false then return left, true end
-            return evaluate(ast.right, env)
-        end
-        local right, ok_right = evaluate(ast.right, env)
-        if not ok_right then return nil, false end
-        if op == '==' then return left == right, true end
-        if op == '!=' then return left ~= right, true end
-        if op == 'and' then return left and right, true end
-        if op == 'or' then return left or right, true end
-        if op == '+' and type(left) == 'string' and type(right) == 'string' then
-            return left .. right, true
-        end
-        if type(left) ~= 'number' or type(right) ~= 'number' then return nil, false end
-        if op == '+' then return left + right, true end
-        if op == '-' then return left - right, true end
-        if op == '*' then return left * right, true end
-        if op == '/' then
-            if right == 0 then return nil, false end
-            return left / right, true
-        end
-        if op == '%' then
-            if right == 0 then return nil, false end
-            return left % right, true
-        end
-        if op == '<' then return left < right, true end
-        if op == '>' then return left > right, true end
-        if op == '<=' then return left <= right, true end
-        if op == '>=' then return left >= right, true end
+-----------------------------------------------------------------------------
+-- Rust JASS VM DLL
+-----------------------------------------------------------------------------
+local vm_module
+
+local function load_vm_module(root, configured)
+    if vm_module then return vm_module end
+    local candidates = {}
+    local explicit = configured
+    if type(explicit) ~= 'string' or explicit == '' then
+        explicit = rawget(_G, 'JASS_VM_DLL')
     end
-    return nil, false
+    if type(explicit) == 'string' and explicit ~= '' then candidates[#candidates + 1] = explicit end
+    candidates[#candidates + 1] = U.joinpath(root or rawget(_G, 'SIM_ROOT') or '.', 'bin', 'jass_vm.dll')
+    local errors = {}
+    for _, path in ipairs(candidates) do
+        local loader, err = package.loadlib(path, 'luaopen_jass_vm')
+        if loader then
+            local ok, mod = pcall(loader)
+            if ok and type(mod) == 'table' then
+                vm_module = mod
+                return mod
+            end
+            errors[#errors + 1] = tostring(mod)
+        else
+            errors[#errors + 1] = tostring(err)
+        end
+    end
+    return nil, ('无法加载 Rust JASS VM DLL（jass_vm.dll）: %s'):format(table.concat(errors, '; '))
 end
 
-local VM = {}
-VM.__index = VM
+local prelude_cache = setmetatable({}, { __mode = 'k' })
 
-local MAX_VM_STEPS = 500000
-local MAX_VM_DEPTH = 64
-local MAX_VM_WARNINGS = 300
-
-function VM.new(ctx, api, state, text, parsed)
-    local self = setmetatable({
-        ctx = ctx,
-        api = api,
-        state = state,
-        text = text,
-        function_index = parsed.functions or {},
-        functions = parsed.functions or {},
-        ast_cache = {},
-        func_refs = {},
-        steps = 0,
-        depth = 0,
-        stats = { assignments = 0, calls = 0 },
-    }, VM)
-    self.global_env = make_environment(ctx, api, state, self)
-    return self
+local function build_prelude(api)
+    local db = api and api.db
+    if not db or not db.modules then return '' end
+    local cached = prelude_cache[db]
+    if cached == nil then
+        local ok, text = pcall(Prelude.build, db)
+        if not ok then return nil, tostring(text) end
+        prelude_cache[db] = text
+        cached = text
+    end
+    return cached
 end
 
-function VM:warn(message)
-    local warnings = self.state.warnings
-    if #warnings < MAX_VM_WARNINGS then warnings[#warnings + 1] = message end
-end
-
-function VM:step()
-    self.steps = self.steps + 1
-    if self.steps > MAX_VM_STEPS then
-        error(('JASS 初始化执行步数超过上限 %d，已停止继续执行'):format(MAX_VM_STEPS), 0)
+-----------------------------------------------------------------------------
+-- JASS 全局值 <-> Lua 值
+-----------------------------------------------------------------------------
+local function make_code_callback(state, index)
+    local vm = state.vm
+    return function()
+        local result, err = vm:call_index(index)
+        if err then error(err, 0) end
+        return result
     end
 end
 
-function VM:get_function(name)
-    local cached = self.ast_cache[name]
-    if cached ~= nil then
-        if cached == false then return nil end
-        return cached
-    end
-    local location = self.function_index[name]
-    if not location then
-        self.ast_cache[name] = false
+local function raw_to_lua(state, type_name, raw)
+    if raw == nil then
+        if type_name == 'string' then return '' end
+        if type_name == 'boolean' then return false end
+        if type_name == 'integer' then return 0 end
+        if type_name == 'real' then return 0.0 end
         return nil
     end
-    local ok, result = pcall(function()
-        local segment = self.text:sub(location.start_pos, location.end_pos)
-        local tokens = M.tokenize(segment, line_at(self.text, location.start_pos))
-        return Parser.new(tokens):parse_function()
-    end)
-    if not ok then
-        self.ast_cache[name] = false
-        self:warn(('解析函数 %s 失败: %s'):format(name, tostring(result)))
+    if is_handle_type(type_name) then
+        if type(raw) == 'number' then
+            local rec = state.ctx.handle.recs[raw]
+            if rec then return state.ctx.handle:wrap(rec) end
+        end
+        return raw
+    end
+    if type_name == 'code' then
+        if type(raw) == 'number' then
+            return make_code_callback(state, raw)
+        end
         return nil
     end
-    self.ast_cache[name] = result
-    return result
+    return raw
 end
 
-function VM:get_func_ref(name)
-    local refs = self.func_refs
-    if refs[name] then return refs[name] end
-    local vm = self
-    local reference = function(...)
-        local argc = select('#', ...)
-        local args = { ... }
-        local value = vm:invoke(name, args, argc)
+local function lua_to_vm_value(state, type_name, value)
+    if value == nil then return nil end
+    if is_handle_type(type_name) then
+        if type(value) == 'table' or type(value) == 'userdata' then
+            local id = state.ctx.handle:id_of(value)
+            if id and id ~= 0 then return id end
+            return nil
+        end
         return value
     end
-    refs[name] = reference
-    return reference
+    if type_name == 'code' then
+        -- Lua 函数无法直接变成 JASS 的 code 索引；由全局表覆盖层保留。
+        if type(value) == 'number' then return value end
+        return nil, 'code globals only accept JASS function indexes from Lua'
+    end
+    return value
 end
 
-function VM:invoke_native(name, args, argc)
-    local fn = main_module_lookup(self.api, name)
-    if type(fn) ~= 'function' then
-        local fallback = rawget(_G, name)
-        if type(fallback) == 'function' then fn = fallback end
+local function read_scalar(state, def)
+    local name = def.name
+    local vm = state.vm
+    if not vm then return default_for(def.type) end
+    if state.overlay_set[name] then return state.overlay[name] end
+    if type(def.type) == 'code' then
+        local raw, err = vm:get_global(name)
+        if err then return nil end
+        if raw == nil then return nil end
+        return make_code_callback(state, raw)
     end
-    if type(fn) ~= 'function' then
-        self:warn(('未知函数 %s()，初始化表达式按未解析处理'):format(name))
-        return nil, false
-    end
-    local ok, result = pcall(function()
-        if argc == 0 then return fn() end
-        return fn(table.unpack(args, 1, argc))
-    end)
-    if not ok then
-        self:warn(('函数 %s() 执行失败: %s'):format(name, tostring(result)))
-        return nil, false
-    end
-    return result, true
+    local raw, err = vm:get_global(name)
+    if err then return default_for(def.type) end
+    return raw_to_lua(state, def.type, raw)
 end
 
-function VM:invoke(name, args, argc)
-    -- ExecuteFunc("CustomFunction") 是 JASS 地图常见的初始化入口跳转；直接解释目标函数。
-    if name == 'ExecuteFunc' and argc >= 1 and type(args[1]) == 'string' then
-        local target = self:get_function(args[1])
-        if target then return self:execute_function(target, {}, 0), true end
-    end
-    local custom = self:get_function(name)
-    if custom then return self:execute_function(custom, args, argc), true end
-    return self:invoke_native(name, args, argc)
-end
-
-function VM:new_frame(ast, args, argc)
-    local vm = self
-    local frame = { declared = {}, locals = {}, vm = self }
-    for index, param in ipairs(ast.params) do
-        local value = index <= argc and args[index] or nil
-        frame.declared[param.name] = true
-        frame.locals[param.name] = (value == nil) and NULL or value
-    end
-    function frame.get(name)
-        if frame.declared[name] then
-            local value = frame.locals[name]
-            if value == NULL then return nil, true end
-            return value, true
-        end
-        return vm.global_env.get(name)
-    end
-    function frame.get_func(name)
-        return vm:get_func_ref(name), true
-    end
-    function frame.call(name, call_args, call_argc)
-        return vm:invoke(name, call_args, call_argc)
-    end
-    return frame
-end
-
-function VM:execute_function(ast, args, argc)
-    if self.depth == 0 then self.steps = 0 end
-    if self.depth >= MAX_VM_DEPTH then
-        error(('JASS 函数调用层数超过上限 %d（%s）'):format(MAX_VM_DEPTH, tostring(ast.name)), 0)
-    end
-    self.depth = self.depth + 1
-    local frame = self:new_frame(ast, args or {}, argc or 0)
-    local ok, signal = pcall(function() return self:exec_block(ast.body, frame) end)
-    self.depth = self.depth - 1
-    if not ok then error(signal, 0) end
-    if signal and signal.kind == 'return' then return signal.value end
-    return nil
-end
-
-function VM:assign(target, expr, frame)
-    local value, resolved = evaluate(expr, frame)
-    if target.kind == 'var' then
-        local name = target.name
-        if frame.declared and frame.declared[name] then
-            if resolved then frame.locals[name] = (value == nil) and NULL or value end
-        elseif self.state.defs[name] then
-            if not self.state.defs[name].constant and resolved then
-                self.state.values[name] = (value == nil) and NULL or value
+local function make_array_proxy(state, def)
+    local name = def.name
+    local proxy = {}
+    local values = {}
+    local meta = {
+        __index = function(_, key)
+            if type(key) ~= 'number' or key ~= math.floor(key)
+                or key < 0 or key > MAX_ARRAY_INDEX then
+                return nil
             end
-        elseif resolved then
-            self.state.values[name] = (value == nil) and NULL or value
-            if not self.state.extra_set[name] then
-                self.state.extra_set[name] = true
-                self.state.extra_order[#self.state.extra_order + 1] = name
+            if state.overlay_set[name] then
+                local whole = state.overlay[name]
+                if type(whole) == 'table' then
+                    local v = whole[key]
+                    if v ~= nil then return v end
+                end
             end
-        end
-    else
-        local array, base_ok = evaluate(target.base, frame)
-        local index, index_ok = evaluate(target.index, frame)
-        if base_ok and index_ok and type(array) == 'table' and type(index) == 'number' then
-            local ok = pcall(function() array[index] = value end)
-            if not ok then
-                self:warn(('数组赋值失败 %s[%s]: %s'):format(
-                    tostring(target.base.name), tostring(index), '下标或类型不合法'))
+            local raw, err = state.vm:get_array(name, key)
+            if err then return nil end
+            return raw_to_lua(state, def.type, raw)
+        end,
+        __newindex = function(_, key, value)
+            if type(key) ~= 'number' or key ~= math.floor(key) then
+                error('JASS 数组下标必须是整数', 2)
             end
-        end
-    end
-end
-
-function VM:exec_statement(statement, frame)
-    local kind = statement.kind
-    if kind == 'set' then
-        self.stats.assignments = self.stats.assignments + 1
-        self:assign(statement.target, statement.expr, frame)
-    elseif kind == 'call' then
-        self.stats.calls = self.stats.calls + 1
-        local warning_count = #self.state.warnings
-        local _, resolved = evaluate(statement.expr, frame)
-        if not resolved and #self.state.warnings == warning_count then
-            self:warn(('第 %d 行: 初始化调用无法求值'):format(statement.line or 0))
-        end
-    elseif kind == 'local' then
-        local value
-        if statement.array then
-            value = make_array(statement.type)
-        elseif statement.initializer then
-            local resolved
-            value, resolved = evaluate(statement.initializer, frame)
-            if not resolved then value = nil end
-        else
-            value = nil
-        end
-        frame.declared[statement.name] = true
-        frame.locals[statement.name] = (value == nil) and NULL or value
-    elseif kind == 'if' then
-        local chosen = false
-        for _, branch in ipairs(statement.branches) do
-            local condition, resolved = evaluate(branch.condition, frame)
-            local truthy = resolved and condition ~= nil and condition ~= false and condition ~= 0
-            if truthy then
-                chosen = true
-                local signal = self:exec_block(branch.body, frame)
-                if signal then return signal end
-                break
+            if key < 0 or key > MAX_ARRAY_INDEX then
+                error(('JASS 数组下标越界: %s（允许 0..%d）'):format(tostring(key), MAX_ARRAY_INDEX), 2)
             end
-        end
-        if not chosen and statement.else_body then
-            local signal = self:exec_block(statement.else_body, frame)
-            if signal then return signal end
-        end
-    elseif kind == 'loop' then
-        while true do
-            local signal = self:exec_block(statement.body, frame)
-            if signal then
-                if signal.kind == 'exitwhen' then break end
-                return signal
-            end
-        end
-    elseif kind == 'exitwhen' then
-        local condition, resolved = evaluate(statement.expr, frame)
-        if resolved and condition ~= nil and condition ~= false and condition ~= 0 then
-            return { kind = 'exitwhen' }
-        end
-    elseif kind == 'return' then
-        local value = nil
-        if statement.expr then value = evaluate(statement.expr, frame) end
-        return { kind = 'return', value = value }
-    end
-    return nil
-end
-
-function VM:exec_block(statements, frame)
-    for _, statement in ipairs(statements) do
-        self:step()
-        local signal = self:exec_statement(statement, frame)
-        if signal then return signal end
-    end
-    return nil
+            local converted, convert_error = lua_to_vm_value(state, def.type, value)
+            if convert_error then error(convert_error, 2) end
+            local ok, err = state.vm:set_array(name, key, converted)
+            if not ok then error(tostring(err), 2) end
+            -- 读取始终来自 Rust VM；这里只保留 pairs() 所需的镜像。
+            values[key] = value
+        end,
+        __pairs = function()
+            return next, values, nil
+        end,
+        __metatable = false,
+    }
+    return setmetatable(proxy, meta)
 end
 
 local function make_global_table(state)
@@ -1183,23 +297,76 @@ local function make_global_table(state)
     local meta = {
         __index = function(_, key)
             if type(key) ~= 'string' then return nil end
-            local value = state.values[key]
-            if value == nil or value == NULL then return nil end
-            return value
+            local def = state.defs[key]
+            if def then
+                if state.overlay_set[key] then
+                    local value = state.overlay[key]
+                    if def.array and value == nil then return state.proxies[key] end
+                    return value
+                end
+                if def.array then
+                    local proxy = state.proxies[key]
+                    if not proxy then
+                        proxy = make_array_proxy(state, def)
+                        state.proxies[key] = proxy
+                    end
+                    return proxy
+                end
+                return read_scalar(state, def)
+            end
+            if state.overlay_set[key] then return state.overlay[key] end
+            return nil
         end,
         __newindex = function(_, key, value)
             if type(key) ~= 'string' then rawset(globals, key, value); return end
             local def = state.defs[key]
             if def and def.constant then return end -- JASS constant 只读
             if def and def.array and value == nil then return end
-            if value == nil then
-                state.values[key] = NULL
-            else
-                state.values[key] = value
+            if not def then
+                if not state.extra_set[key] then
+                    state.extra_set[key] = true
+                    state.extra_order[#state.extra_order + 1] = key
+                end
+                state.overlay_set[key] = true
+                state.overlay[key] = value
+                state.values[key] = value == nil and NULL or value
+                return
             end
-            if not def and not state.extra_set[key] then
-                state.extra_set[key] = true
-                state.extra_order[#state.extra_order + 1] = key
+            -- 对 nil 值保留 Lua 侧语义（旧哑 VM 读回 nil），不写回 Rust 类型默认值。
+            if value == nil then
+                state.overlay_set[key] = true
+                state.overlay[key] = nil
+                state.values[key] = NULL
+                return
+            end
+            if def.array then
+                -- 整个数组赋值比较罕见；保留为覆盖层，不破坏 VM 数组。
+                state.overlay_set[key] = true
+                state.overlay[key] = value
+                return
+            end
+            if type(def.type) == 'code' and type(value) == 'function' then
+                state.overlay_set[key] = true
+                state.overlay[key] = value
+                state.values[key] = value
+                return
+            end
+            local converted, convert_error = lua_to_vm_value(state, def.type, value)
+            if convert_error then
+                state.overlay_set[key] = true
+                state.overlay[key] = value
+                state.values[key] = value
+                return
+            end
+            local ok = state.vm and state.vm:set_global(key, converted)
+            if ok then
+                state.overlay_set[key] = nil
+                state.overlay[key] = nil
+                state.values[key] = value
+            else
+                state.overlay_set[key] = true
+                state.overlay[key] = value
+                state.values[key] = value
             end
         end,
         __pairs = function()
@@ -1214,9 +381,7 @@ local function make_global_table(state)
                     if extra_index > #state.extra_order then return nil end
                     name = state.extra_order[extra_index]
                 end
-                local value = state.values[name]
-                if value == NULL then value = nil end
-                return name, value
+                return name, globals[name]
             end
         end,
         __metatable = false,
@@ -1224,11 +389,92 @@ local function make_global_table(state)
     return setmetatable(globals, meta)
 end
 
-local function capture(ctx, message)
-    ctx.errors:capture('load', message, { origin = '加载 war3map.j 全局变量' })
-    ctx:log('error', message)
+-----------------------------------------------------------------------------
+-- 将 JASS native 调用桥接回 SIM
+-----------------------------------------------------------------------------
+local function default_return(type_name)
+    type_name = tostring(type_name or '')
+    if type_name == 'integer' then return 0 end
+    if type_name == 'real' then return 0.0 end
+    if type_name == 'boolean' then return false end
+    if type_name == 'string' then return '' end
+    if type_name == 'code' then return nil end
+    if is_handle_type(type_name) then return nil end
+    return nil
 end
 
+local function encode_return(ctx, type_name, value)
+    type_name = tostring(type_name or '')
+    if type_name == 'nothing' or type_name == '' then return nil end
+    if type_name == 'code' then
+        return nil
+    end
+    if is_handle_type(type_name) then
+        if value == nil then return nil end
+        if type(value) == 'number' then return value end
+        local id = ctx.handle:id_of(value)
+        if id and id ~= 0 then return id end
+        return nil
+    end
+    if type_name == 'boolean' then
+        if value == nil then return false end
+        return value and true or false
+    end
+    return value
+end
+
+local function make_hook(ctx, api, state)
+    local function decode_argument(type_name, value)
+        if value == nil then return nil end
+        if type_name == 'code' then
+            if type(value) == 'number' then
+                return make_code_callback(state, value)
+            end
+            return nil
+        end
+        if is_handle_type(type_name) then
+            if type(value) == 'number' then
+                local rec = ctx.handle.recs[value]
+                if rec then return ctx.handle:wrap(rec) end
+                return value
+            end
+            return value
+        end
+        return value
+    end
+
+    return function(name, args, info)
+        local fn = main_module_lookup(api, name)
+        if type(fn) ~= 'function' then
+            local fallback = rawget(_G, name)
+            if type(fallback) == 'function' then fn = fallback end
+        end
+        if type(fn) ~= 'function' then
+            return default_return(info.returns),
+                ('未知函数 %s()，初始化表达式按未解析处理'):format(tostring(name))
+        end
+        local params = info.params or {}
+        local sim_args = {}
+        for index = 1, #params do
+            sim_args[index] = decode_argument(params[index], args[index])
+        end
+        local ok, result
+        if #params == 0 then
+            ok, result = pcall(fn)
+        else
+            ok, result = pcall(fn, table.unpack(sim_args, 1, #params))
+        end
+        if not ok then
+            return default_return(info.returns),
+                ('函数 %s() 执行失败: %s'):format(tostring(name), tostring(result))
+        end
+        return encode_return(ctx, info.returns, result)
+    end
+end
+
+-----------------------------------------------------------------------------
+-- 模块实例
+-----------------------------------------------------------------------------
 --- 创建 jass.globals 实例。
 function M.new(ctx, api)
     local state = {
@@ -1237,7 +483,13 @@ function M.new(ctx, api)
         order = {},
         extra_set = {},
         extra_order = {},
+        overlay = {},
+        overlay_set = {},
+        proxies = {},
         warnings = {},
+        vm = nil,
+        ctx = ctx,
+        api = api,
     }
     local info = {
         loaded = false,
@@ -1245,10 +497,17 @@ function M.new(ctx, api)
         source = nil,
         path = nil,
         definitions = {},
+        definition_map = {},
+        values = state.values,
         assignments = 0,
         calls = 0,
+        vm_steps = 0,
         errors = {},
         warnings = state.warnings,
+        functions = {},
+        entries = {},
+        config_found = false,
+        main_found = false,
     }
     ctx.globals_info = info
     local globals = make_global_table(state)
@@ -1266,96 +525,129 @@ function M.new(ctx, api)
         return globals
     end
     info.source, info.path = path, path
-    local text, read_error = U.readfile(path)
-    if not text then
-        local msg = ('[globals] 无法读取 %s: %s'):format(path, tostring(read_error))
-        info.errors[#info.errors + 1] = msg
-        capture(ctx, msg)
-        return globals
-    end
-    local ok, parsed = pcall(M.parse, text)
-    if not ok then
-        local msg = ('[globals] 解析 %s 失败: %s'):format(path, tostring(parsed))
-        info.errors[#info.errors + 1] = msg
-        capture(ctx, msg)
-        return globals
-    end
-    info.loaded = true
-    local source_text = parsed.text or text
-    local vm = VM.new(ctx, api, state, source_text, parsed)
-    info.config_found = parsed.functions.config ~= nil
-    info.main_found = parsed.functions.main ~= nil
-    info.functions = {}
-    for name in pairs(parsed.functions) do info.functions[#info.functions + 1] = name end
-    table.sort(info.functions)
-    info.entries = {}
 
     local finalized = false
     local function initialize()
         if finalized then return end
         finalized = true
-        local env = vm.global_env
+        local text, read_error = U.readfile(path)
+        if not text then
+            local msg = ('[globals] 无法读取 %s: %s'):format(path, tostring(read_error))
+            info.errors[#info.errors + 1] = msg
+            capture(ctx, msg)
+            ctx.globals_finalize = nil
+            return
+        end
 
-        -- 声明初值可能调用 CreateUnit/InitHashtable 等函数；必须等玩家槽位初始化完成后再执行，
-        -- 否则 Player(0) 会生成与 ctx.players 不同的临时句柄。
-        for _, def in ipairs(parsed.definitions) do
-            local value, resolved
-            if def.array then
-                value, resolved = make_array(def.type), true
-            elseif def.initializer then
-                value, resolved = evaluate(def.initializer, env)
-                if not resolved then
-                    value, resolved = default_for(def.type), true
-                    vm:warn(
-                        ('第 %d 行: 无法解析 %s 的初始化表达式，使用类型默认值'):format(def.line, def.name)
-                    )
-                end
-            else
-                value, resolved = default_for(def.type), true
+        local cfg = ctx.cfg or {}
+        local dll, dll_error = load_vm_module(ctx.simRoot, cfg.jass_vm_dll)
+        if not dll then
+            local msg = ('[globals] %s'):format(tostring(dll_error))
+            info.errors[#info.errors + 1] = msg
+            capture(ctx, msg)
+            ctx.globals_finalize = nil
+            return
+        end
+
+        local prelude, prelude_error = build_prelude(api)
+        if not prelude then
+            local msg = ('[globals] 无法生成 JASS API 声明: %s'):format(tostring(prelude_error))
+            info.errors[#info.errors + 1] = msg
+            capture(ctx, msg)
+            ctx.globals_finalize = nil
+            return
+        end
+
+        local vm = dll.new()
+        state.vm = vm
+        vm:set_native_hook(make_hook(ctx, api, state))
+        local ok, err = vm:load(prelude, text)
+        if not ok then
+            local message = tostring(err)
+            if not message:find('endglobals', 1, true) then
+                message = message .. '（请检查 globals/endglobals 块是否完整）'
             end
-            if not state.defs[def.name] then state.order[#state.order + 1] = def.name end
-            state.defs[def.name] = def
-            state.values[def.name] = (value == nil) and NULL or value
+            local msg = ('[globals] 解析 %s 失败: %s'):format(path, message)
+            info.errors[#info.errors + 1] = msg
+            capture(ctx, msg)
+            ctx.globals_finalize = nil
+            return
+        end
+        info.loaded = true
+
+        local script_index = prelude ~= '' and 1 or 0
+        local metadata = vm:globals()
+        for _, def in ipairs(metadata) do
+            if def.script == script_index then
+                local entry = {
+                    name = def.name,
+                    type = def.type,
+                    array = def.array,
+                    constant = def.constant,
+                    line = def.line,
+                }
+                if not state.defs[def.name] then
+                    state.order[#state.order + 1] = def.name
+                end
+                state.defs[def.name] = entry
+            end
+        end
+        local function_set = {}
+        for _, fn in ipairs(vm:functions()) do
+            if fn.script == script_index then
+                function_set[fn.name] = true
+                info.functions[#info.functions + 1] = fn.name
+            end
+        end
+        table.sort(info.functions)
+        info.config_found = function_set['config'] == true
+        info.main_found = function_set['main'] == true
+
+        local warnings = vm:warnings()
+        for _, warning in ipairs(warnings) do
+            state.warnings[#state.warnings + 1] = warning
         end
 
         local function run_entry(name)
-            local ast = vm:get_function(name)
-            if not ast then
-                vm:warn(('找不到入口函数 %s()'):format(name))
-                return
-            end
             info.entries[#info.entries + 1] = name
-            local depth_before = vm.depth
-            local ok, err = xpcall(function()
-                return vm:execute_function(ast, {}, 0)
-            end, function(e)
-                return debug.traceback(tostring(e), 2)
-            end)
-            vm.depth = depth_before
-            if not ok then
-                vm:warn(('执行 %s() 初始化失败: %s'):format(name, tostring(err)))
-                ctx:log('warn', ('[globals] 执行 %s() 初始化失败: %s'):format(name, tostring(err)))
+            local result, run_error = vm:call_name(name)
+            if run_error then
+                local warning = ('执行 %s() 初始化失败: %s'):format(name, tostring(run_error))
+                state.warnings[#state.warnings + 1] = warning
+                ctx:log('warn', ('[globals] %s'):format(warning))
             end
+            return result
         end
 
         -- 真实引擎先调用 config 配置玩家/队伍/出生点，再调用 main。
         -- 无 main 的简化脚本退回直接执行 InitGlobals（兼容上一版静态初始化行为）。
-        if parsed.functions.config then run_entry('config') end
-        if parsed.functions.main then
+        if info.config_found then run_entry('config') end
+        if info.main_found then
             run_entry('main')
-        elseif parsed.functions.InitGlobals then
+        elseif function_set['InitGlobals'] then
             run_entry('InitGlobals')
         end
 
-        info.assignments = vm.stats.assignments
-        info.calls = vm.stats.calls
-        info.vm_steps = vm.steps
+        local stats = vm:stats()
+        info.assignments = stats.assignments or 0
+        info.calls = stats.calls or 0
+        info.vm_steps = stats.operations or 0
 
         info.definitions = {}
         for _, name in ipairs(state.order) do
             local def = state.defs[name]
-            local current = state.values[name]
-            if current == NULL then current = nil end
+            local current
+            if def.array then
+                local proxy = state.proxies[name]
+                if not proxy then
+                    proxy = make_array_proxy(state, def)
+                    state.proxies[name] = proxy
+                end
+                current = proxy
+            else
+                current = read_scalar(state, def)
+            end
+            state.values[name] = current == nil and NULL or current
             info.definitions[#info.definitions + 1] = {
                 name = name,
                 type = def.type,

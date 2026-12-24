@@ -9,8 +9,8 @@ SIM 是离线、确定性的 Lua 状态模拟器，不是 Warcraft III 引擎的
 | 计时器/触发器/调度 | 虚拟时钟、协程等待、常见事件派发 | 不保证真实帧时间、输入时序、引擎内部调度 |
 | native 函数 | 3490/3490 注解函数有独立实现 | 许多是状态建模或安全默认，不等于真实引擎/平台行为 |
 | 物编数据 | LNI `data/lni` 基础 + 地图 `table/*.ini` 覆盖 | 不读 MPQ/W3X，不解析二进制 xlsx；`libxl.excel` 需快照 |
-| JASS 初始化 | `war3map.j` 的 `globals` + `config`/`main` 子集解释 | 不是完整 JASS VM；复杂语法/同步/引擎副作用不保证 |
-| JASS 原生 | 提供 JASS/Lua 桥接、JASS 回调的常见路径 | C 内存、真实平台、未注解扩展仍是兼容/占位 |
+| JASS 初始化 | Rust JASS VM（`bin/jass_vm.dll`）执行 `war3map.j` 的 `globals` + `config`/`main` | 完整经典 JASS 语言，但游戏 native、事件/同步/引擎副作用仍由 SIM 近似；不是 vJASS 编译器 |
+| JASS 原生 | 提供 JASS/Lua 桥接、JASS 回调的常见路径 | JASS 回调内的 `TriggerSleepAction` 暂未合并 SIM 调度；C 内存、真实平台、未注解扩展仍是兼容/占位 |
 | 句柄/泄漏 | 可追踪创建、销毁、引用、自动占位 | 报告不等于真实引擎泄漏；初始化常驻句柄需基线/warmup 处理 |
 | 战斗 | 基于 LNI 的简化护甲/攻防/骰子/攻速/射程 | 演示级模型，无寻路/弹道/闪避/暴击/技能成长 |
 | UI/表现 | 状态建模、可查询状态、部分 frame API | 无渲染、无真实 UI 布局/音频/模型/贴图 |

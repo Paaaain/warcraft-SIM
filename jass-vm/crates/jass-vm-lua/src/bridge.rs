@@ -1,0 +1,943 @@
+#![allow(unsafe_code)]
+
+//! State and host bridge behind the `jass_vm` Lua module.
+//!
+//! Lua owns a userdata containing one [`Bridge`]. Calls from JASS natives
+//! go back into Lua through a hook function stored in the Lua registry;
+//! the adapter can therefore forward SIM natives and turn JASS `code`
+//! values into Lua callbacks.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::{c_int, c_void};
+use std::rc::Rc;
+
+use jass_vm::{Engine, SourceFile, Value};
+use ow3_jass::ast::{
+    BinaryOperator, Call, Declaration, Expression, ExpressionKind, Function, Native, Script,
+    Statement, StatementKind, UnaryOperator,
+};
+use ow3_jass::check::Program;
+use ow3_jass::vm::RuntimeError;
+
+use crate::ffi::*;
+
+const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
+
+pub struct Shared {
+    pub lua: *mut c_void,
+    pub hook_ref: Cell<i32>,
+    pub warnings: RefCell<Vec<String>>,
+}
+
+impl Shared {
+    pub fn new(lua: *mut c_void) -> Rc<Self> {
+        Rc::new(Self {
+            lua,
+            hook_ref: Cell::new(-1),
+            warnings: RefCell::new(Vec::new()),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GlobalMeta {
+    pub name: String,
+    pub type_name: String,
+    pub array: bool,
+    pub constant: bool,
+    pub line: u32,
+    pub script: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionMeta {
+    pub name: String,
+    pub script: usize,
+}
+
+#[derive(Clone)]
+struct NativeSpec {
+    name: String,
+    params: Vec<String>,
+    returns: String,
+    declaration: String,
+}
+
+#[derive(Clone)]
+struct FuncSig {
+    params: Vec<String>,
+    returns: String,
+}
+
+#[derive(Clone)]
+struct SyntheticSpec {
+    params: Vec<String>,
+    returns: String,
+}
+
+pub struct Bridge {
+    pub shared: Rc<Shared>,
+    pub engine: Option<Engine>,
+    pub globals: Vec<GlobalMeta>,
+    pub functions: Vec<FunctionMeta>,
+    pub map_script_index: usize,
+    pub array_size: usize,
+}
+
+fn parse_or_error(text: &str) -> Result<Script, String> {
+    ow3_jass::parse(text).map_err(|error| {
+        format!(
+            "第 {} 行第 {} 列: {}",
+            error.position.line, error.position.column, error.message
+        )
+    })
+}
+
+fn collect_metadata(
+    script: &Script,
+    script_index: usize,
+    globals: &mut Vec<GlobalMeta>,
+    functions: &mut Vec<FunctionMeta>,
+) {
+    for declaration in &script.declarations {
+        if let Declaration::Globals(entries) = declaration {
+            for entry in entries {
+                let variable = &entry.variable;
+                globals.push(GlobalMeta {
+                    name: variable.name.clone(),
+                    type_name: variable.type_name.clone(),
+                    array: variable.array,
+                    constant: entry.constant,
+                    line: variable.position.line,
+                    script: script_index,
+                });
+            }
+        }
+    }
+    for function in &script.functions {
+        functions.push(FunctionMeta {
+            name: function.signature.name.clone(),
+            script: script_index,
+        });
+    }
+}
+
+fn signature_parts(signature: &ow3_jass::ast::Signature) -> (Vec<String>, String) {
+    let params = signature
+        .parameters
+        .iter()
+        .map(|parameter| parameter.type_name.clone())
+        .collect();
+    let returns = signature
+        .returns
+        .clone()
+        .unwrap_or_else(|| "nothing".to_string());
+    (params, returns)
+}
+
+fn declaration_text(native: &Native) -> String {
+    let (params, returns) = signature_parts(&native.signature);
+    let parameters = params
+        .iter()
+        .enumerate()
+        .map(|(index, ty)| format!("{ty} p{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let parameters = if parameters.is_empty() {
+        "nothing".to_string()
+    } else {
+        parameters
+    };
+    format!(
+        "native {} takes {} returns {}",
+        native.signature.name, parameters, returns
+    )
+}
+
+fn add_signatures(
+    script: &Script,
+    signatures: &mut HashMap<String, FuncSig>,
+    globals: &mut HashMap<String, String>,
+) {
+    for declaration in &script.declarations {
+        match declaration {
+            Declaration::Globals(entries) => {
+                for entry in entries {
+                    globals.insert(
+                        entry.variable.name.clone(),
+                        entry.variable.type_name.clone(),
+                    );
+                }
+            }
+            Declaration::Native(native) => {
+                let (params, returns) = signature_parts(&native.signature);
+                signatures
+                    .entry(native.signature.name.clone())
+                    .or_insert(FuncSig { params, returns });
+            }
+            Declaration::Type(_) => {}
+        }
+    }
+    for function in &script.functions {
+        let (params, returns) = signature_parts(&function.signature);
+        signatures
+            .entry(function.signature.name.clone())
+            .or_insert(FuncSig { params, returns });
+    }
+}
+
+struct UnknownCollector<'a> {
+    signatures: &'a HashMap<String, FuncSig>,
+    globals: &'a HashMap<String, String>,
+    synthetic: BTreeMap<String, SyntheticSpec>,
+}
+
+impl<'a> UnknownCollector<'a> {
+    fn new(signatures: &'a HashMap<String, FuncSig>, globals: &'a HashMap<String, String>) -> Self {
+        Self {
+            signatures,
+            globals,
+            synthetic: BTreeMap::new(),
+        }
+    }
+
+    fn collect(mut self, script: &Script) -> BTreeMap<String, SyntheticSpec> {
+        for declaration in &script.declarations {
+            if let Declaration::Globals(entries) = declaration {
+                for entry in entries {
+                    if let Some(initial) = &entry.variable.initial {
+                        let mut scope = HashMap::new();
+                        self.visit_expression(initial, Some(&entry.variable.type_name), &mut scope);
+                    }
+                }
+            }
+        }
+        for function in &script.functions {
+            self.visit_function(function);
+        }
+        self.synthetic
+    }
+
+    fn visit_function(&mut self, function: &Function) {
+        let mut scope = HashMap::new();
+        for parameter in &function.signature.parameters {
+            scope.insert(parameter.name.clone(), parameter.type_name.clone());
+        }
+        for local in &function.locals {
+            scope.insert(local.name.clone(), local.type_name.clone());
+        }
+        for local in &function.locals {
+            if let Some(initial) = &local.initial {
+                self.visit_expression(initial, Some(&local.type_name), &mut scope);
+            }
+        }
+        let returns = function.signature.returns.clone();
+        self.visit_statements(&function.body, &mut scope, returns.as_deref());
+    }
+
+    fn visit_statements(
+        &mut self,
+        statements: &[Statement],
+        scope: &mut HashMap<String, String>,
+        return_type: Option<&str>,
+    ) {
+        for statement in statements {
+            match &statement.kind {
+                StatementKind::Set { name, index, value } => {
+                    if let Some(index) = index {
+                        self.visit_expression(index, Some("integer"), scope);
+                    }
+                    let target_type = scope.get(name).or_else(|| self.globals.get(name)).cloned();
+                    self.visit_expression(value, target_type.as_deref(), scope);
+                }
+                StatementKind::Call(call) => {
+                    self.visit_call(call, Some("nothing"), scope);
+                }
+                StatementKind::If {
+                    branches,
+                    otherwise,
+                } => {
+                    for (condition, body) in branches {
+                        self.visit_expression(condition, Some("boolean"), scope);
+                        self.visit_statements(body, scope, return_type);
+                    }
+                    if let Some(body) = otherwise {
+                        self.visit_statements(body, scope, return_type);
+                    }
+                }
+                StatementKind::Loop(body) => {
+                    self.visit_statements(body, scope, return_type);
+                }
+                StatementKind::ExitWhen(condition) => {
+                    self.visit_expression(condition, Some("boolean"), scope);
+                }
+                StatementKind::Return(value) => {
+                    if let Some(value) = value {
+                        self.visit_expression(value, return_type, scope);
+                    }
+                }
+            }
+        }
+    }
+
+    fn visit_call(
+        &mut self,
+        call: &Call,
+        expected: Option<&str>,
+        scope: &mut HashMap<String, String>,
+    ) {
+        if let Some(signature) = self.signatures.get(&call.name) {
+            for (index, argument) in call.arguments.iter().enumerate() {
+                let expected_arg = signature.params.get(index).map(String::as_str);
+                self.visit_expression(argument, expected_arg, scope);
+            }
+            return;
+        }
+        let mut param_types = Vec::with_capacity(call.arguments.len());
+        for argument in &call.arguments {
+            self.visit_expression(argument, None, scope);
+            let inferred = self
+                .infer_type(argument, scope)
+                .filter(|name| name != "null" && name != "nothing" && !name.is_empty())
+                .unwrap_or_else(|| "integer".to_string());
+            param_types.push(inferred);
+        }
+        let returns = expected
+            .filter(|name| !name.is_empty())
+            .unwrap_or("integer")
+            .to_string();
+        self.synthetic
+            .entry(call.name.clone())
+            .or_insert(SyntheticSpec {
+                params: param_types,
+                returns,
+            });
+    }
+
+    fn visit_expression(
+        &mut self,
+        expression: &Expression,
+        expected: Option<&str>,
+        scope: &mut HashMap<String, String>,
+    ) {
+        match &expression.kind {
+            ExpressionKind::Call(call) => self.visit_call(call, expected, scope),
+            ExpressionKind::Unary { operator, operand } => {
+                let operand_expected = match operator {
+                    UnaryOperator::Not => Some("boolean"),
+                    UnaryOperator::Plus | UnaryOperator::Minus => expected,
+                };
+                self.visit_expression(operand, operand_expected, scope);
+            }
+            ExpressionKind::Binary {
+                operator,
+                left,
+                right,
+            } => match operator {
+                BinaryOperator::And | BinaryOperator::Or => {
+                    self.visit_expression(left, Some("boolean"), scope);
+                    self.visit_expression(right, Some("boolean"), scope);
+                }
+                BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual => {
+                    self.visit_expression(left, None, scope);
+                    self.visit_expression(right, None, scope);
+                }
+                BinaryOperator::Add => {
+                    let passthrough = expected.filter(|name| {
+                        name.starts_with("string") || *name == "real" || *name == "integer"
+                    });
+                    self.visit_expression(left, passthrough, scope);
+                    self.visit_expression(right, passthrough, scope);
+                }
+                _ => {
+                    let passthrough = expected.filter(|name| *name == "real" || *name == "integer");
+                    self.visit_expression(left, passthrough, scope);
+                    self.visit_expression(right, passthrough, scope);
+                }
+            },
+            ExpressionKind::Index { index, .. } => {
+                self.visit_expression(index, Some("integer"), scope);
+            }
+            ExpressionKind::Parenthesized(inner) => {
+                self.visit_expression(inner, expected, scope);
+            }
+            ExpressionKind::Integer(_)
+            | ExpressionKind::RawCode(_)
+            | ExpressionKind::Real(_)
+            | ExpressionKind::String(_)
+            | ExpressionKind::Boolean(_)
+            | ExpressionKind::Null
+            | ExpressionKind::FunctionReference(_)
+            | ExpressionKind::Variable(_) => {}
+        }
+    }
+
+    fn infer_type(
+        &self,
+        expression: &Expression,
+        scope: &HashMap<String, String>,
+    ) -> Option<String> {
+        match &expression.kind {
+            ExpressionKind::Integer(_) | ExpressionKind::RawCode(_) => Some("integer".to_string()),
+            ExpressionKind::Real(_) => Some("real".to_string()),
+            ExpressionKind::String(_) => Some("string".to_string()),
+            ExpressionKind::Boolean(_) => Some("boolean".to_string()),
+            ExpressionKind::Null => Some("null".to_string()),
+            ExpressionKind::FunctionReference(_) => Some("code".to_string()),
+            ExpressionKind::Variable(name) => {
+                scope.get(name).or_else(|| self.globals.get(name)).cloned()
+            }
+            ExpressionKind::Index { name, .. } => {
+                scope.get(name).or_else(|| self.globals.get(name)).cloned()
+            }
+            ExpressionKind::Parenthesized(inner) => self.infer_type(inner, scope),
+            ExpressionKind::Unary { operator, operand } => match operator {
+                UnaryOperator::Not => Some("boolean".to_string()),
+                UnaryOperator::Plus | UnaryOperator::Minus => self.infer_type(operand, scope),
+            },
+            ExpressionKind::Call(call) => self
+                .signatures
+                .get(&call.name)
+                .map(|signature| signature.returns.clone())
+                .filter(|name| name != "nothing"),
+            ExpressionKind::Binary {
+                operator,
+                left,
+                right,
+            } => match operator {
+                BinaryOperator::And
+                | BinaryOperator::Or
+                | BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual => Some("boolean".to_string()),
+                BinaryOperator::Add => {
+                    let left = self.infer_type(left, scope);
+                    let right = self.infer_type(right, scope);
+                    if left.as_deref() == Some("string") || right.as_deref() == Some("string") {
+                        Some("string".to_string())
+                    } else if left.as_deref() == Some("real") || right.as_deref() == Some("real") {
+                        Some("real".to_string())
+                    } else {
+                        Some("integer".to_string())
+                    }
+                }
+                _ => {
+                    let left = self.infer_type(left, scope);
+                    let right = self.infer_type(right, scope);
+                    if left.as_deref() == Some("real") || right.as_deref() == Some("real") {
+                        Some("real".to_string())
+                    } else {
+                        Some("integer".to_string())
+                    }
+                }
+            },
+        }
+    }
+}
+
+fn synthetic_prelude(synthetic: &BTreeMap<String, SyntheticSpec>) -> String {
+    let mut text = String::new();
+    for (name, spec) in synthetic {
+        let parameters = spec
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, ty)| format!("{ty} p{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let parameters = if parameters.is_empty() {
+            "nothing".to_string()
+        } else {
+            parameters
+        };
+        text.push_str(&format!(
+            "native {} takes {} returns {}\n",
+            name, parameters, spec.returns
+        ));
+    }
+    text
+}
+
+pub fn push_value(state: *mut c_void, value: &Value) {
+    unsafe {
+        match value {
+            Value::Integer(value) => lua_pushinteger(state, i64::from(*value)),
+            Value::Real(bits) => lua_pushnumber(state, f32::from_bits(*bits) as f64),
+            Value::Boolean(value) => lua_pushboolean(state, i32::from(*value)),
+            Value::String(Some(value)) => push_str(state, value),
+            Value::String(None) | Value::Null => lua_pushnil(state),
+            Value::Handle(Some(id)) => lua_pushinteger(state, i64::from(*id)),
+            Value::Handle(None) => lua_pushnil(state),
+            Value::Code(Some(index)) => lua_pushinteger(state, *index as i64),
+            Value::Code(None) => lua_pushnil(state),
+        }
+    }
+}
+
+fn value_from_lua(
+    state: *mut c_void,
+    index: c_int,
+    type_name: &str,
+) -> Result<Option<Value>, String> {
+    let kind = unsafe { lua_type(state, index) };
+    let result = match type_name {
+        "nothing" | "" => return Ok(None),
+        "integer" => {
+            if kind == LUA_TNIL {
+                Some(Value::Integer(0))
+            } else {
+                let value = unsafe { get_integer(state, index) }
+                    .or_else(|| unsafe { get_number(state, index) }.map(|v| v as i64))
+                    .ok_or_else(|| format!("expected integer, got Lua type {kind}"))?;
+                Some(Value::Integer(value as i32))
+            }
+        }
+        "real" => {
+            if kind == LUA_TNIL {
+                Some(Value::Real(0))
+            } else {
+                let value = unsafe { get_number(state, index) }
+                    .ok_or_else(|| format!("expected real, got Lua type {kind}"))?;
+                Some(Value::Real((value as f32).to_bits()))
+            }
+        }
+        "boolean" => {
+            if kind == LUA_TNIL {
+                Some(Value::Boolean(false))
+            } else {
+                Some(Value::Boolean(unsafe { lua_toboolean(state, index) } != 0))
+            }
+        }
+        "string" => {
+            if kind == LUA_TNIL {
+                Some(Value::String(None))
+            } else if kind == LUA_TSTRING || kind == LUA_TNUMBER {
+                Some(Value::String(
+                    unsafe { get_string(state, index) }.map(Rc::from),
+                ))
+            } else {
+                return Err(format!("expected string, got Lua type {kind}"));
+            }
+        }
+        "code" => {
+            if kind == LUA_TNIL {
+                Some(Value::Code(None))
+            } else {
+                let value = unsafe { get_integer(state, index) }
+                    .ok_or_else(|| format!("expected code index, got Lua type {kind}"))?;
+                Some(Value::Code(Some(value.max(0) as usize)))
+            }
+        }
+        _ => {
+            if kind == LUA_TNIL {
+                Some(Value::Handle(None))
+            } else {
+                let value = unsafe { get_integer(state, index) }
+                    .or_else(|| unsafe { get_number(state, index) }.map(|v| v as i64))
+                    .ok_or_else(|| format!("expected handle id, got Lua type {kind}"))?;
+                Some(Value::Handle(Some(value.max(0) as u32)))
+            }
+        }
+    };
+    Ok(result)
+}
+
+fn invoke_hook(
+    shared: &Shared,
+    spec: &NativeSpec,
+    arguments: &[Value],
+) -> Result<Option<Value>, String> {
+    let state = shared.lua;
+    let hook_ref = shared.hook_ref.get();
+    if hook_ref < 0 {
+        return Err(format!("native '{}' has no Lua hook", spec.name));
+    }
+    let base = unsafe { lua_gettop(state) };
+    if unsafe { lua_checkstack(state, 24) } == 0 {
+        return Err("Lua stack overflow in native hook".to_string());
+    }
+    unsafe {
+        lua_rawgeti(state, LUA_REGISTRYINDEX, i64::from(hook_ref));
+        push_str(state, &spec.name);
+        lua_createtable(state, arguments.len() as c_int, 0);
+        let args_table = lua_gettop(state);
+        for (index, argument) in arguments.iter().enumerate() {
+            push_value(state, argument);
+            lua_rawseti(state, args_table, (index + 1) as i64);
+        }
+        lua_createtable(state, 0, 2);
+        let info_table = lua_gettop(state);
+        lua_createtable(state, spec.params.len() as c_int, 0);
+        let params_table = lua_gettop(state);
+        for (index, name) in spec.params.iter().enumerate() {
+            push_str(state, name);
+            lua_rawseti(state, params_table, (index + 1) as i64);
+        }
+        lua_setfield(state, info_table, b"params\0".as_ptr().cast());
+        push_str(state, &spec.returns);
+        lua_setfield(state, info_table, b"returns\0".as_ptr().cast());
+    }
+    let status = unsafe { lua_pcallk(state, 3, 2, 0, 0, std::ptr::null_mut()) };
+    if status != 0 {
+        let message =
+            unsafe { get_string(state, -1) }.unwrap_or_else(|| "native hook error".into());
+        unsafe { lua_settop(state, base) };
+        return Err(message);
+    }
+    let warning_index = unsafe { lua_gettop(state) };
+    if let Some(warning) = unsafe { get_string(state, warning_index) } {
+        shared.warnings.borrow_mut().push(warning);
+    }
+    let result = value_from_lua(state, warning_index - 1, &spec.returns);
+    unsafe { lua_settop(state, base) };
+    result
+}
+
+fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {
+    value_from_lua(state, index, type_name).map(|value| value.unwrap_or(Value::Null))
+}
+
+fn push_jass_value(state: *mut c_void, value: &Value) {
+    push_value(state, value);
+}
+
+fn function_types(program: &Program, name: &str) -> Option<(Vec<String>, Option<String>)> {
+    let function = program.function(name)?;
+    let params = function
+        .parameters
+        .iter()
+        .map(|ty| program.type_name(*ty).to_string())
+        .collect();
+    let returns = function.returns.map(|ty| program.type_name(ty).to_string());
+    Some((params, returns))
+}
+
+impl Bridge {
+    pub fn new(lua: *mut c_void) -> Self {
+        Self {
+            shared: Shared::new(lua),
+            engine: None,
+            globals: Vec::new(),
+            functions: Vec::new(),
+            map_script_index: 0,
+            array_size: 8192,
+        }
+    }
+
+    pub fn set_hook(&mut self, state: *mut c_void) -> Result<(), String> {
+        let top = unsafe { lua_gettop(state) };
+        if top < 2 {
+            return Err("set_native_hook expects a function".to_string());
+        }
+        let kind = unsafe { lua_type(state, 2) };
+        if kind != LUA_TFUNCTION && kind != LUA_TNIL {
+            return Err("native hook must be a function".to_string());
+        }
+        let old = self.shared.hook_ref.get();
+        if old >= 0 {
+            unsafe { luaL_unref(state, LUA_REGISTRYINDEX, old) };
+        }
+        if kind == LUA_TNIL {
+            self.shared.hook_ref.set(-1);
+        } else {
+            unsafe { lua_pushvalue(state, 2) };
+            let reference = unsafe { luaL_ref(state, LUA_REGISTRYINDEX) };
+            self.shared.hook_ref.set(reference);
+        }
+        Ok(())
+    }
+
+    pub fn load(&mut self, prelude: &str, script: &str) -> Result<(), String> {
+        self.shared.warnings.borrow_mut().clear();
+        self.engine = None;
+        self.globals.clear();
+        self.functions.clear();
+
+        let script_ast = parse_or_error(script)?;
+        let prelude_ast = if prelude.trim().is_empty() {
+            None
+        } else {
+            Some(parse_or_error(prelude)?)
+        };
+
+        let mut signatures = HashMap::new();
+        let mut global_types = HashMap::new();
+        if let Some(ast) = &prelude_ast {
+            add_signatures(ast, &mut signatures, &mut global_types);
+        }
+        add_signatures(&script_ast, &mut signatures, &mut global_types);
+
+        let synthetic = UnknownCollector::new(&signatures, &global_types).collect(&script_ast);
+        let synthetic_text = synthetic_prelude(&synthetic);
+
+        let mut prelude_combined = prelude.to_string();
+        if !synthetic_text.is_empty() {
+            if !prelude_combined.is_empty() && !prelude_combined.ends_with('\n') {
+                prelude_combined.push('\n');
+            }
+            prelude_combined.push_str(&synthetic_text);
+        }
+
+        let has_prelude = !prelude_combined.trim().is_empty();
+        let map_script_index = usize::from(has_prelude);
+        let mut sources = Vec::new();
+        if has_prelude {
+            sources.push(SourceFile::new("<prelude>", prelude_combined));
+        }
+        sources.push(SourceFile::new("<script>", script));
+
+        let mut globals = Vec::new();
+        let mut functions = Vec::new();
+        if let Some(ast) = &prelude_ast {
+            collect_metadata(ast, 0, &mut globals, &mut functions);
+        }
+        collect_metadata(&script_ast, map_script_index, &mut globals, &mut functions);
+
+        let mut natives: BTreeMap<String, NativeSpec> = BTreeMap::new();
+        if let Some(ast) = &prelude_ast {
+            for declaration in &ast.declarations {
+                if let Declaration::Native(native) = declaration {
+                    let (params, returns) = signature_parts(&native.signature);
+                    natives.insert(
+                        native.signature.name.clone(),
+                        NativeSpec {
+                            name: native.signature.name.clone(),
+                            params,
+                            returns,
+                            declaration: declaration_text(native),
+                        },
+                    );
+                }
+            }
+        }
+        for declaration in &script_ast.declarations {
+            if let Declaration::Native(native) = declaration {
+                let (params, returns) = signature_parts(&native.signature);
+                natives.insert(
+                    native.signature.name.clone(),
+                    NativeSpec {
+                        name: native.signature.name.clone(),
+                        params,
+                        returns,
+                        declaration: declaration_text(native),
+                    },
+                );
+            }
+        }
+        for (name, spec) in &synthetic {
+            let parameters = spec
+                .params
+                .iter()
+                .enumerate()
+                .map(|(index, ty)| format!("{ty} p{index}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let parameters = if parameters.is_empty() {
+                "nothing".to_string()
+            } else {
+                parameters
+            };
+            natives.insert(
+                name.clone(),
+                NativeSpec {
+                    name: name.clone(),
+                    params: spec.params.clone(),
+                    returns: spec.returns.clone(),
+                    declaration: format!(
+                        "native {} takes {} returns {}",
+                        name, parameters, spec.returns
+                    ),
+                },
+            );
+        }
+        let native_specs: Vec<NativeSpec> = natives.into_values().collect();
+
+        let shared = self.shared.clone();
+        let hook_enabled = shared.hook_ref.get() >= 0;
+        let engine = Engine::load_with_natives(&sources, false, |_host, table| {
+            if !hook_enabled {
+                return;
+            }
+            for spec in &native_specs {
+                if RESERVED_NATIVES.contains(&spec.name.as_str()) {
+                    continue;
+                }
+                let shared = shared.clone();
+                let spec = spec.clone();
+                let declaration = spec.declaration.clone();
+                table.register(
+                    &declaration,
+                    Rc::new(move |vm: &mut ow3_jass::vm::Vm, args: &[Value]| {
+                        match invoke_hook(&shared, &spec, args) {
+                            Ok(value) => Ok(value),
+                            Err(message) => Err(vm.fail(format!(
+                                "JASS native '{}' bridge failed: {message}",
+                                spec.name
+                            )) as RuntimeError),
+                        }
+                    }) as jass_vm::NativeFn,
+                );
+            }
+        })
+        .map_err(|error| error.to_string())?;
+
+        if hook_enabled {
+            let stubs: Vec<String> = engine
+                .vm()
+                .stub_calls()
+                .map(|(name, _)| name.to_string())
+                .collect();
+            for name in stubs {
+                shared
+                    .warnings
+                    .borrow_mut()
+                    .push(format!("未知函数 {name}()，按默认值处理"));
+            }
+        }
+
+        self.array_size = engine.array_size();
+        self.globals = globals;
+        self.functions = functions;
+        self.map_script_index = map_script_index;
+        self.engine = Some(engine);
+        Ok(())
+    }
+
+    fn require_engine(&self) -> Result<&Engine, String> {
+        self.engine
+            .as_ref()
+            .ok_or_else(|| "JASS VM is not loaded".to_string())
+    }
+
+    fn require_engine_mut(&mut self) -> Result<&mut Engine, String> {
+        self.engine
+            .as_mut()
+            .ok_or_else(|| "JASS VM is not loaded".to_string())
+    }
+
+    pub fn call_name(&mut self, state: *mut c_void, name: &str) -> Result<Option<Value>, String> {
+        let types = {
+            let engine = self.require_engine()?;
+            function_types(engine.vm().program(), name)
+                .ok_or_else(|| format!("unknown JASS function '{name}'"))?
+        };
+        let (param_types, _returns) = types;
+        let top = unsafe { lua_gettop(state) };
+        let provided = (top - 2).max(0) as usize;
+        let mut args = Vec::with_capacity(param_types.len());
+        for (index, type_name) in param_types.iter().enumerate() {
+            if index < provided {
+                args.push(lua_value_to_jass(state, (index + 3) as c_int, type_name)?);
+            } else {
+                args.push(Value::default_of(if type_name == "integer" {
+                    ow3_jass::check::Type::Integer
+                } else {
+                    // Missing arguments are rejected below by the VM;
+                    // just let it report the arity mismatch.
+                    ow3_jass::check::Type::Null
+                }));
+            }
+        }
+        self.require_engine_mut()?.call_name(name, args)
+    }
+
+    pub fn call_index(
+        &mut self,
+        state: *mut c_void,
+        index: usize,
+    ) -> Result<Option<Value>, String> {
+        let types = {
+            let engine = self.require_engine()?;
+            let program = engine.vm().program();
+            let function = program
+                .functions
+                .get(index)
+                .ok_or_else(|| format!("unknown JASS function index {index}"))?;
+            let params = function
+                .parameters
+                .iter()
+                .map(|ty| program.type_name(*ty).to_string())
+                .collect::<Vec<_>>();
+            params
+        };
+        let top = unsafe { lua_gettop(state) };
+        let provided = (top - 2).max(0) as usize;
+        let mut args = Vec::with_capacity(types.len());
+        for (index, type_name) in types.iter().enumerate() {
+            if index < provided {
+                args.push(lua_value_to_jass(state, (index + 3) as c_int, type_name)?);
+            } else {
+                return Err(format!(
+                    "JASS function index {index} expects {} arguments, got {provided}",
+                    types.len()
+                ));
+            }
+        }
+        self.require_engine_mut()?.call_index(index, args)
+    }
+
+    pub fn push_global(&self, state: *mut c_void, name: &str) -> Result<(), String> {
+        let engine = self.require_engine()?;
+        let program = engine.vm().program();
+        let global = program
+            .global(name)
+            .ok_or_else(|| format!("unknown JASS global '{name}'"))?;
+        if global.array {
+            unsafe { lua_pushnil(state) };
+            return Ok(());
+        }
+        match engine.vm().global(name) {
+            Some(value) => push_jass_value(state, value),
+            None => unsafe { lua_pushnil(state) },
+        }
+        Ok(())
+    }
+
+    pub fn set_global(&mut self, state: *mut c_void, name: &str) -> Result<(), String> {
+        let type_name = {
+            let engine = self.require_engine()?;
+            let program = engine.vm().program();
+            let global = program
+                .global(name)
+                .ok_or_else(|| format!("unknown JASS global '{name}'"))?;
+            if global.array {
+                return Err(format!("global '{name}' is an array"));
+            }
+            program.type_name(global.value_type).to_string()
+        };
+        let value = lua_value_to_jass(state, 3, &type_name)?;
+        self.require_engine_mut()?.set_global(name, value)
+    }
+
+    pub fn get_array(&self, state: *mut c_void, name: &str, index: i32) -> Result<(), String> {
+        let engine = self.require_engine()?;
+        let value = engine.get_array(name, index)?;
+        push_jass_value(state, &value);
+        Ok(())
+    }
+
+    pub fn set_array(&mut self, state: *mut c_void, name: &str, index: i32) -> Result<(), String> {
+        let type_name = {
+            let engine = self.require_engine()?;
+            let program = engine.vm().program();
+            let global = program
+                .global(name)
+                .ok_or_else(|| format!("unknown JASS global '{name}'"))?;
+            if !global.array {
+                return Err(format!("global '{name}' is not an array"));
+            }
+            program.type_name(global.value_type).to_string()
+        };
+        let value = lua_value_to_jass(state, 4, &type_name)?;
+        self.require_engine_mut()?.set_array(name, index, value)
+    }
+}

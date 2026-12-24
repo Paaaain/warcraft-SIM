@@ -14,15 +14,33 @@ Warcraft map repository and let an AI follow a consistent SIM workflow.
 - **Handles and leaks**: tracks creation/destruction/references of locations, groups, timers, triggers, frames, etc., and reports leak locations and use-after-free.
 - **JASS natives**: local implementations for all 3490 annotated `jass.common` / `code` / `japi` / `ai` natives; most are state models, not engine-equivalent behavior.
 - **Object data**: `jass.slk` loads base data from `data/lni/Custom/*.ini`; `--map` overlays map `table/*.ini`.
-- **JASS initialization**: `jass.globals` reads `war3map.j` and interprets a common `config`→`main` init subset.
+- **JASS initialization**: a Rust source-level JASS virtual machine (`bin/jass_vm.dll`) parses and runs `war3map.j` globals and its `config` → `main` chain, calling SIM natives through a host hook; Lua no longer carries a JASS interpreter.
 - **Host libraries**: `jass.log/console/runtime/debug/hook/bignum/message/selector/storm` and compatibility extensions in `jass.japi`.
 - **Combat helpers**: simplified damage/armor/attack-speed/range simulation and the `sim.combat` API.
 - **AI Skill**: disposable `sim` assertion scripts, reports, explicit boundaries and an installer.
 
+## JASS virtual machine (Rust DLL)
+
+JASS lexing, parsing, type checking, bytecode execution and global storage live in the Rust
+`jass-vm`; there is no Lua-side JASS parser/interpreter any more:
+
+- `bin/jass_vm.dll`: a 32-bit Windows Lua 5.3 C module (`luaopen_jass_vm`), built from
+  `jass-vm/crates/jass-vm-lua`;
+- `src/sim/jass_prelude.lua`: generates JASS type/native/constant declarations from
+  `data/api_db.lua` at load time;
+- `src/sim/modules/globals.lua`: the `jass.globals` Lua adapter for global/array proxies and
+  entry scheduling; it asks the DLL to run `war3map.j`. JASS native calls are hooked back to
+  SIM's `jass.common` / `code` / `japi` / `ai` implementations, and JASS `code` values become
+  Lua callbacks driven by SIM's trigger/scheduler.
+- Full Rust source, tests and rebuild instructions are in [jass-vm/README.md](jass-vm/README.md).
+  To rebuild the DLL: `cd jass-vm`, `rustup target add i686-pc-windows-msvc`,
+  `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy the produced
+  `jass_vm.dll` to `bin/`.
+
 ## Quick start
 
-Requires Windows with PowerShell or cmd. `bin\lua53.exe` and `bin\lua53.dll` are included; run
-`setup.cmd` if the runtime is missing or broken.
+Requires Windows with PowerShell or cmd. `bin\lua53.exe`, `bin\lua53.dll` and `bin\jass_vm.dll`
+are included; run `setup.cmd` if the Lua runtime is missing or broken.
 
 ```powershell
 # Show CLI help
@@ -88,9 +106,10 @@ license notices; it does not modify map scripts or commit/push anything.
 ├─ tools/install_skill.ps1     # Install into a map repository
 ├─ run.cmd / run.lua           # Runner
 ├─ setup.cmd / setup.ps1       # Runtime repair/download
-├─ bin/                        # Lua 5.3.5 and LNI parser library
-├─ src/                        # SIM source
+├─ bin/                        # Lua 5.3.5, jass_vm.dll and LNI parser library
+├─ src/                        # SIM source (jass_prelude.lua + DLL adapter)
 ├─ data/                       # api_db, meta and base LNI object data
+├─ jass-vm/                    # Rust JASS VM source, tests and licenses
 ├─ LICENSE / THIRD_PARTY_NOTICES.md
 └─ README*.md                  # Multilingual documentation
 ```
@@ -113,7 +132,7 @@ directories (`tests/`, `examples/`, `docs/`, `third_party/`) and `test.cmd` are 
 - Does not read MPQ/W3X/W3M archives, build/package maps or inject into the game process.
 - Natives are mostly state models or simplified formulas, not engine/platform-equivalent behavior; `ffi` and `lpeglabel` are subsets.
 - No real sockets, HTTP or debugger protocol; `libxl.excel` needs an exported `excel_data.lua` and does not parse binary xlsx.
-- `jass.globals` interprets a common JASS initialization subset, not a complete JASS VM.
+- `jass.globals` now runs on the Rust JASS VM, which covers the JASS language and initialization flow; game natives are still SIM's simplified models/stubs. Unknown JASS functions keep the old warning-plus-default fallback, JASS `TriggerSleepAction` is not merged with the SIM scheduler inside callbacks, and this is not a vJASS/Zinc compiler.
 - A passing SIM run is offline regression evidence only; **it cannot replace real in-game testing** or prove production safety.
 
 See [references/boundaries.md](references/boundaries.md) for details.

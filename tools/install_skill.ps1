@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     将 warcraft-SIM 安装为指定魔兽地图仓库的通用 AI Skill。
@@ -100,7 +100,7 @@ foreach ($item in $topItems) {
 }
 
 # 检查关键文件
-foreach ($required in @('SKILL.md', 'run.cmd', 'run.lua', 'bin\lua53.exe', 'bin\lua53.dll', 'data\lni\Custom\unit.ini', 'src\sim\runtime.lua')) {
+foreach ($required in @('SKILL.md', 'run.cmd', 'run.lua', 'bin\lua53.exe', 'bin\lua53.dll', 'bin\jass_vm.dll', 'data\lni\Custom\unit.ini', 'src\sim\jass_prelude.lua', 'src\sim\runtime.lua')) {
     $p = Join-Path $skillDirFull $required
     if (-not (Test-Path -LiteralPath $p)) {
         throw "安装不完整，缺少: $p"

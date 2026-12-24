@@ -13,15 +13,32 @@
 - **句柄與洩漏**：追蹤 location、group、timer、trigger、frame 等句柄的建立／銷毀／參考，回報洩漏位置與銷毀後使用。
 - **JASS native**：`jass.common`／`code`／`japi`／`ai` 註解 native 3490/3490 皆有本機實作；多數為狀態模型，不等同真實引擎。
 - **物編資料**：`jass.slk` 從 `data/lni/Custom/*.ini` 讀取基礎物件；`--map` 疊加地圖 `table/*.ini`。
-- **JASS 初始化**：`jass.globals` 解析 `war3map.j`，解讀常見 `config`→`main` 初始化呼叫鏈（JASS 子集）。
+- **JASS 初始化**：由 Rust 原始碼級 JASS 虛擬機器（`bin/jass_vm.dll`）解析並執行 `war3map.j` 的 `globals`／`config`→`main`，經 host hook 呼叫 SIM native；Lua 端不再內建 JASS 解譯器。
 - **宿主函式庫**：`jass.log/console/runtime/debug/hook/bignum/message/selector/storm` 等，以及 `jass.japi` 常見平台擴充。
 - **戰鬥輔助**：基於物編的簡化傷害／護甲／攻防／攻速／射程模擬與 `sim.combat` 介面。
 - **AI Skill**：一次性 `sim` 斷言腳本、報告輸出、明確能力邊界與安裝器。
 
+## JASS 虛擬機器（Rust DLL）
+
+JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Rust `jass-vm` 負責，Lua 端不再
+維護另一套 JASS 解析／解譯器：
+
+- `bin/jass_vm.dll`：32 位元 Windows Lua 5.3 C 模組（入口 `luaopen_jass_vm`），由
+  `jass-vm/crates/jass-vm-lua` 建置；
+- `src/sim/jass_prelude.lua`：執行時由 `data/api_db.lua` 產生 JASS 型別、native 與常數宣告；
+- `src/sim/modules/globals.lua`：`jass.globals` 的 Lua 端全域變數表／陣列代理與入口排程，
+  呼叫 DLL 執行 `war3map.j`。JASS native 呼叫經 hook 回到 SIM 的
+  `jass.common`／`code`／`japi`／`ai` 實作；JASS `code` 值會轉成 Lua 回呼，交由 SIM 的
+  觸發器／排程器呼叫，因此 JASS 條件與動作仍依虛擬時間驅動。
+- 完整 Rust 原始碼、測試與重建方式見 [jass-vm/README.md](jass-vm/README.md)。重建 DLL：
+  `cd jass-vm` → `rustup target add i686-pc-windows-msvc` →
+  `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`，把產生的
+  `jass_vm.dll` 放到 `bin/`。
+
 ## 快速開始
 
-需要 Windows 與 PowerShell／cmd；`bin\lua53.exe`、`bin\lua53.dll` 已隨倉庫提供。
-若執行環境不完整，請執行 `setup.cmd` 修復或下載官方 Lua 5.3 執行環境。
+需要 Windows 與 PowerShell／cmd；`bin\lua53.exe`、`bin\lua53.dll` 與 `bin\jass_vm.dll`
+已隨倉庫提供。若 Lua 執行環境不完整，請執行 `setup.cmd` 修復或下載官方 Lua 5.3 執行環境。
 
 ```powershell
 # 查看命令列說明
@@ -85,9 +102,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 ├─ tools/install_skill.ps1     # 安裝到地圖倉庫
 ├─ run.cmd / run.lua           # 執行器
 ├─ setup.cmd / setup.ps1       # Lua 執行環境修復／下載
-├─ bin/                        # Lua 5.3.5 與 LNI 解析函式庫
-├─ src/                        # SIM 原始碼
+├─ bin/                        # Lua 5.3.5、jass_vm.dll 與 LNI 解析函式庫
+├─ src/                        # SIM 原始碼（jass_prelude.lua + DLL 介接）
 ├─ data/                       # api_db、meta 與 LNI 物編基礎資料
+├─ jass-vm/                    # Rust JASS 虛擬機器原始碼、測試與授權
 ├─ LICENSE / THIRD_PARTY_NOTICES.md
 └─ README*.md                  # 多語言說明
 ```
@@ -110,7 +128,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 - 不讀取 MPQ/W3X/W3M 壓縮包，不產生／打包地圖，不注入遊戲程序。
 - native 多為狀態模型或簡化公式，不等同引擎記憶體／平台行為；`ffi`、`lpeglabel` 為子集。
 - 無真實 socket／HTTP／除錯器協定；`libxl.excel` 需要匯出的 `excel_data.lua`，不解析二進位 xlsx。
-- `jass.globals` 只解讀常見 JASS 初始化子集，不是完整 JASS 虛擬機。
+- `jass.globals` 已由 Rust JASS 虛擬機器執行；涵蓋 JASS 語言與初始化流程，但遊戲 native 仍由
+  SIM 的簡化實作／stub 提供。未知 JASS 函式仍依舊行為記錄警告並回退型別預設值；JASS 回呼中的
+  `TriggerSleepAction` 暫未與 SIM 排程器合併；它不是 vJASS／Zinc 編譯器。
 - SIM 通過只代表離線回歸證據，**不能取代真實遊戲內驗證**，也不能宣稱線上無問題。
 
 詳細邊界見 [references/boundaries.md](references/boundaries.md)。

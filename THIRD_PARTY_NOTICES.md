@@ -25,6 +25,20 @@
   这些名称与 API 的版权归 Blizzard Entertainment / 对应平台方所有。
 - `data/api_db.lua` 由 `tools/gen_api.lua` 从上述注解生成。
 
+## Rust JASS 虚拟机（jass-vm/、bin/jass_vm.dll）
+
+- 来源：[NCrashed/openwar3](https://github.com/NCrashed/openwar3) 的 `ow3-jass` 与 `ow3-math`，
+  上游提交 `95a6f26cb8ba56a80d85fbfd4ab0f96e0c8fd140`。
+- 许可：MIT OR Apache-2.0；许可证副本位于 `jass-vm/licenses/openwar3-LICENSE-MIT` 与
+  `jass-vm/licenses/openwar3-LICENSE-APACHE`，上游语言/数学规范副本位于 `jass-vm/specs/`。
+- 本项目的 Rust 宿主、CLI、Lua 检查器、Lua C 模块桥接（`crates/jass-vm-lua`）及测试采用本仓库
+  MIT 许可。`bin/jass_vm.dll` 是该桥接为 32 位 Windows Lua 5.3 构建的产物，动态链接
+  `bin/lua53.dll`；`src/sim/jass_prelude.lua` 生成声明，`src/sim/modules/globals.lua`
+  负责 SIM 侧接入。
+- 本项目修改包括：1.29 风格整数 `%`、`debug`/块注释等 SIM 兼容子集、赋值/调用统计、全局变量与
+  数组访问、`call_name`/`call_index` 与 native hook。完整记录见 `jass-vm/README.md` 与
+  `jass-vm/THIRD_PARTY_NOTICES.md`。
+
 ## 参考实现
 
 - 项目内的 native 语义参考了魔兽 JASS/Lua 社区文档与公开资料，以及作者此前的

@@ -17,7 +17,7 @@ license: MIT
 - 按虚拟时钟推进计时器、触发器、调度器回调，检查错误、泄漏、native 调用与 stub；
 - 提供 `jass.common/code/japi/ai` 的本地状态模型（注解 native 3490/3490 均有实现，但不等于真实引擎行为）；
 - 读取 LNI 物编（基础 `data/lni/Custom` + 地图 `table/*.ini` 覆盖），提供 `jass.slk`、基础战斗公式；
-- 从 `war3map.j` 读取全局变量并解释常见 `config`→`main` 初始化链（子集，不是完整 JASS 虚拟机）；
+- 用 Rust JASS 虚拟机（`bin/jass_vm.dll`）执行 `war3map.j` 的 `globals` + `config`→`main` 初始化链，并从 `jass.globals` 读取全局变量；
 - 用 `sim` 助手写一次性断言脚本，做局段泄漏检查与定向回归。
 
 **不能做什么（AI 必须如实说明）**
@@ -26,7 +26,7 @@ license: MIT
 - 不直接读取 MPQ/W3X/W3M 压缩包、不生成地图、不打包地图、不注入 war3.exe；
 - 不保证真实引擎等价：native 多为状态建模/简化公式，AI/对战/UI/内存/多人同步是简化或安全默认；
 - 不代表真实联机/异步/同步语义，不替代真实游戏或 World Editor 测试；
-- 不执行完整 JASS：`jass.globals` 只解释常见初始化语法/调用链，复杂 JASSHelper/混淆/引擎内存语义不保证；
+- JASS 语法/类型/执行由 Rust 虚拟机负责，但 JASS native 仍是 SIM 的简化实现；不编译 vJASS/Zinc，JASS 回调内的 `TriggerSleepAction` 暂未与 SIM 调度器合并，复杂 JASSHelper/混淆/引擎内存语义不保证；
 - `ffi`/`lpeglabel` 是模拟子集；`yasio` 无真实 socket；`libxl.excel` 需 `excel_data.lua` 快照，不解析二进制 xlsx；
 - 模拟报告只能作为**离线回归证据**，不要宣称“已在游戏内验证/保证线上无问题”。
 
