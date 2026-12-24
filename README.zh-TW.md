@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 378 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 386 個外仍暫由 VM native API
   綁定 SIM；另有 9 個 core 非狀態存檔／放置／常數樁已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **狀態型 common 遷移：RNG 切片**：`SetRandomSeed`／`GetRandomInt`／`GetRandomReal`
@@ -151,6 +151,10 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   tiles／cliffs、pathing（圖塊×pathingtype）與 camera_noise source／target 遷入 world
   固定狀態；10 個 GetTerrain*／SetTerrain*／IsTerrainPathable／CameraSet*Noise* 函式由
   bridge 執行；`world.terrain/pathing/camera_noise` 保留巢狀 live 代理。
+- **狀態型 common 遷移：blight／fog state 切片**：枯化 cells+ops 與戰爭迷霧
+  player×圖塊 cells+ops 遷入 world 固定狀態；5 個 SetBlight*／IsPointBlighted 與 3 個
+  SetFogState* 函式由 bridge 執行；`world.blight/fog_states/fog_state_ops` 保留列表／
+  行代理並相容測試直讀。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

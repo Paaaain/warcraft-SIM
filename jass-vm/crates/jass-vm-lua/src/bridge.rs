@@ -295,6 +295,14 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "CameraSetSourceNoiseEx",
     "CameraSetTargetNoise",
     "CameraSetTargetNoiseEx",
+    "IsPointBlighted",
+    "SetBlight",
+    "SetBlightPoint",
+    "SetBlightLoc",
+    "SetBlightRect",
+    "SetFogStateRadius",
+    "SetFogStateRadiusLoc",
+    "SetFogStateRect",
 ];
 
 #[derive(Clone, Debug)]
@@ -2481,6 +2489,72 @@ fn multiboard_item_coords(shared: &Shared, item: u32) -> Option<(u32, i64, i64)>
         _ => return None,
     };
     Some((board, row, col))
+}
+
+fn tile_coords(x: f64, y: f64) -> (i64, i64) {
+    ((x / 128.0).floor() as i64, (y / 128.0).floor() as i64)
+}
+
+fn each_circle_tile(cx: f64, cy: f64, radius: f64, mut visit: impl FnMut(i64, i64)) {
+    if radius.is_nan() {
+        return;
+    }
+    let radius = radius.clamp(0.0, 128.0 * 1023.0);
+    let tx1 = (((cx - radius) / 128.0).floor() as i64).clamp(-512, 511);
+    let tx2 = (((cx + radius) / 128.0).floor() as i64).clamp(-512, 511);
+    let ty1 = (((cy - radius) / 128.0).floor() as i64).clamp(-512, 511);
+    let ty2 = (((cy + radius) / 128.0).floor() as i64).clamp(-512, 511);
+    let r2 = radius * radius + 1e-6;
+    for ty in ty1..=ty2 {
+        let y0 = ty as f64 * 128.0;
+        let y1 = y0 + 128.0;
+        let ny = cy.clamp(y0, y1);
+        for tx in tx1..=tx2 {
+            let x0 = tx as f64 * 128.0;
+            let x1 = x0 + 128.0;
+            let nx = cx.clamp(x0, x1);
+            let dx = cx - nx;
+            let dy = cy - ny;
+            if dx * dx + dy * dy <= r2 {
+                visit(tx, ty);
+            }
+        }
+    }
+}
+
+fn each_rect_tile(minx: f64, miny: f64, maxx: f64, maxy: f64, mut visit: impl FnMut(i64, i64)) {
+    let (minx, maxx) = if minx > maxx {
+        (maxx, minx)
+    } else {
+        (minx, maxx)
+    };
+    let (miny, maxy) = if miny > maxy {
+        (maxy, miny)
+    } else {
+        (miny, maxy)
+    };
+    let rtx1 = (minx / 128.0).floor() as i64;
+    let rtx2 = (maxx / 128.0).floor() as i64;
+    let rty1 = (miny / 128.0).floor() as i64;
+    let rty2 = (maxy / 128.0).floor() as i64;
+    if rtx2 < -512 || rtx1 > 511 || rty2 < -512 || rty1 > 511 {
+        return;
+    }
+    for ty in rty1.clamp(-512, 511)..=rty2.clamp(-512, 511) {
+        for tx in rtx1.clamp(-512, 511)..=rtx2.clamp(-512, 511) {
+            visit(tx, ty);
+        }
+    }
+}
+
+fn world_op_prefix(shared: &Shared, count_key: &str, prefix: &str) -> String {
+    let count = match shared.object_field(WORLD_STATE_ID, count_key) {
+        Some(FieldValue::Int(value)) => value,
+        Some(FieldValue::Real(value)) => value as i64,
+        _ => 0,
+    } + 1;
+    shared.set_object_int(WORLD_STATE_ID, count_key, count);
+    format!("{prefix}:{count}:")
 }
 
 /// `(operation, kind)` for game-cache natives that the VM serves directly.
@@ -7113,6 +7187,297 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             ),
         );
     }
+    let is_blighted_shared = shared.clone();
+    table.register(
+        "native IsPointBlighted takes real x, real y returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let (tx, ty) = tile_coords(
+                    f64::from(real_value(args.first())),
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(Some(Value::Boolean(
+                    is_blighted_shared
+                        .object_field(WORLD_STATE_ID, &format!("blight:cell:{tx}:{ty}"))
+                        == Some(FieldValue::Bool(true)),
+                )))
+            },
+        ),
+    );
+    let set_blight_shared = shared.clone();
+    table.register(
+        "native SetBlight takes player whichPlayer, real x, real y, real radius, boolean addBlight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&set_blight_shared, args.first()).unwrap_or(-1));
+                let x = f64::from(real_value(args.get(1)));
+                let y = f64::from(real_value(args.get(2)));
+                let radius = f64::from(real_value(args.get(3)));
+                let add = bool_value(args.get(4));
+                each_circle_tile(x, y, radius, |tx, ty| {
+                    let key = format!("blight:cell:{tx}:{ty}");
+                    if add {
+                        set_blight_shared.set_object_bool(WORLD_STATE_ID, &key, true);
+                    } else {
+                        set_blight_shared.clear_object_field(WORLD_STATE_ID, &key);
+                    }
+                });
+                let prefix = world_op_prefix(
+                    &set_blight_shared,
+                    "blight_ops.count",
+                    "blight_op",
+                );
+                set_blight_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "circle");
+                set_blight_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                set_blight_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}x"), x);
+                set_blight_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}y"), y);
+                set_blight_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}radius"), radius);
+                set_blight_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}add"), add);
+                set_blight_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let set_blight_point_shared = shared.clone();
+    table.register(
+        "native SetBlightPoint takes player whichPlayer, real x, real y, boolean addBlight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&set_blight_point_shared, args.first()).unwrap_or(-1));
+                let x = f64::from(real_value(args.get(1)));
+                let y = f64::from(real_value(args.get(2)));
+                let add = bool_value(args.get(3));
+                let (tx, ty) = tile_coords(x, y);
+                let key = format!("blight:cell:{tx}:{ty}");
+                if add {
+                    set_blight_point_shared.set_object_bool(WORLD_STATE_ID, &key, true);
+                } else {
+                    set_blight_point_shared.clear_object_field(WORLD_STATE_ID, &key);
+                }
+                let prefix = world_op_prefix(
+                    &set_blight_point_shared,
+                    "blight_ops.count",
+                    "blight_op",
+                );
+                set_blight_point_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "point");
+                set_blight_point_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                set_blight_point_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}x"), x);
+                set_blight_point_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}y"), y);
+                set_blight_point_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}add"), add);
+                set_blight_point_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let set_blight_loc_shared = shared.clone();
+    table.register(
+        "native SetBlightLoc takes player whichPlayer, location whichLocation, real radius, boolean addBlight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&set_blight_loc_shared, args.first()).unwrap_or(-1));
+                let Some(loc) = set_blight_loc_shared
+                    .location_get(handle_id_value(args.get(1)) as u32)
+                else {
+                    return Ok(None);
+                };
+                let radius = f64::from(real_value(args.get(2)));
+                let add = bool_value(args.get(3));
+                each_circle_tile(loc.x, loc.y, radius, |tx, ty| {
+                    let key = format!("blight:cell:{tx}:{ty}");
+                    if add {
+                        set_blight_loc_shared.set_object_bool(WORLD_STATE_ID, &key, true);
+                    } else {
+                        set_blight_loc_shared.clear_object_field(WORLD_STATE_ID, &key);
+                    }
+                });
+                let prefix = world_op_prefix(
+                    &set_blight_loc_shared,
+                    "blight_ops.count",
+                    "blight_op",
+                );
+                set_blight_loc_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "loc");
+                set_blight_loc_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                set_blight_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}x"), loc.x);
+                set_blight_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}y"), loc.y);
+                set_blight_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}radius"), radius);
+                set_blight_loc_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}add"), add);
+                set_blight_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let set_blight_rect_shared = shared.clone();
+    table.register(
+        "native SetBlightRect takes player whichPlayer, rect whichRect, boolean addBlight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&set_blight_rect_shared, args.first()).unwrap_or(-1));
+                let Some(rect) = set_blight_rect_shared
+                    .rect_get(handle_id_value(args.get(1)) as u32)
+                else {
+                    return Ok(None);
+                };
+                let add = bool_value(args.get(2));
+                each_rect_tile(
+                    rect.minx,
+                    rect.miny,
+                    rect.maxx,
+                    rect.maxy,
+                    |tx, ty| {
+                        let key = format!("blight:cell:{tx}:{ty}");
+                        if add {
+                            set_blight_rect_shared.set_object_bool(WORLD_STATE_ID, &key, true);
+                        } else {
+                            set_blight_rect_shared.clear_object_field(WORLD_STATE_ID, &key);
+                        }
+                    },
+                );
+                let prefix = world_op_prefix(
+                    &set_blight_rect_shared,
+                    "blight_ops.count",
+                    "blight_op",
+                );
+                set_blight_rect_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "rect");
+                set_blight_rect_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                set_blight_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}minx"), rect.minx);
+                set_blight_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}miny"), rect.miny);
+                set_blight_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxx"), rect.maxx);
+                set_blight_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxy"), rect.maxy);
+                set_blight_rect_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}add"), add);
+                set_blight_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let fog_radius_shared = shared.clone();
+    table.register(
+        "native SetFogStateRadius takes player forWhichPlayer, fogstate whichState, real centerx, real centerY, real radius, boolean useSharedVision returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&fog_radius_shared, args.first()).unwrap_or(-1));
+                let state = int_value(args.get(1));
+                let x = f64::from(real_value(args.get(2)));
+                let y = f64::from(real_value(args.get(3)));
+                let radius = f64::from(real_value(args.get(4)));
+                let shared = bool_value(args.get(5));
+                fog_radius_shared.set_object_bool(
+                    WORLD_STATE_ID,
+                    &format!("fog_state:{pid}:exists"),
+                    true,
+                );
+                each_circle_tile(x, y, radius, |tx, ty| {
+                    fog_radius_shared.set_object_int(
+                        WORLD_STATE_ID,
+                        &format!("fog_state:{pid}:{tx}:{ty}"),
+                        state,
+                    );
+                });
+                let prefix = world_op_prefix(&fog_radius_shared, "fog_ops.count", "fog_op");
+                fog_radius_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "radius");
+                fog_radius_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                fog_radius_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}state"), state);
+                fog_radius_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}x"), x);
+                fog_radius_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}y"), y);
+                fog_radius_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}radius"), radius);
+                fog_radius_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}shared"), shared);
+                fog_radius_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let fog_radius_loc_shared = shared.clone();
+    table.register(
+        "native SetFogStateRadiusLoc takes player forWhichPlayer, fogstate whichState, location center, real radius, boolean useSharedVision returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&fog_radius_loc_shared, args.first()).unwrap_or(-1));
+                let state = int_value(args.get(1));
+                let Some(loc) = fog_radius_loc_shared
+                    .location_get(handle_id_value(args.get(2)) as u32)
+                else {
+                    return Ok(None);
+                };
+                let radius = f64::from(real_value(args.get(3)));
+                let shared = bool_value(args.get(4));
+                fog_radius_loc_shared.set_object_bool(
+                    WORLD_STATE_ID,
+                    &format!("fog_state:{pid}:exists"),
+                    true,
+                );
+                each_circle_tile(loc.x, loc.y, radius, |tx, ty| {
+                    fog_radius_loc_shared.set_object_int(
+                        WORLD_STATE_ID,
+                        &format!("fog_state:{pid}:{tx}:{ty}"),
+                        state,
+                    );
+                });
+                let prefix = world_op_prefix(&fog_radius_loc_shared, "fog_ops.count", "fog_op");
+                fog_radius_loc_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "radius_loc");
+                fog_radius_loc_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                fog_radius_loc_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}state"), state);
+                fog_radius_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}x"), loc.x);
+                fog_radius_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}y"), loc.y);
+                fog_radius_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}radius"), radius);
+                fog_radius_loc_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}shared"), shared);
+                fog_radius_loc_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
+    let fog_rect_shared = shared.clone();
+    table.register(
+        "native SetFogStateRect takes player forWhichPlayer, fogstate whichState, rect where, boolean useSharedVision returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&fog_rect_shared, args.first()).unwrap_or(-1));
+                let state = int_value(args.get(1));
+                let Some(rect) = fog_rect_shared.rect_get(handle_id_value(args.get(2)) as u32)
+                else {
+                    return Ok(None);
+                };
+                let shared = bool_value(args.get(3));
+                fog_rect_shared.set_object_bool(
+                    WORLD_STATE_ID,
+                    &format!("fog_state:{pid}:exists"),
+                    true,
+                );
+                each_rect_tile(rect.minx, rect.miny, rect.maxx, rect.maxy, |tx, ty| {
+                    fog_rect_shared.set_object_int(
+                        WORLD_STATE_ID,
+                        &format!("fog_state:{pid}:{tx}:{ty}"),
+                        state,
+                    );
+                });
+                let prefix = world_op_prefix(&fog_rect_shared, "fog_ops.count", "fog_op");
+                fog_rect_shared.set_object_str(WORLD_STATE_ID, &format!("{prefix}kind"), "rect");
+                fog_rect_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}player"), pid);
+                fog_rect_shared.set_object_int(WORLD_STATE_ID, &format!("{prefix}state"), state);
+                fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}minx"), rect.minx);
+                fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}miny"), rect.miny);
+                fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxx"), rect.maxx);
+                fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}maxy"), rect.maxy);
+                fog_rect_shared.set_object_bool(WORLD_STATE_ID, &format!("{prefix}shared"), shared);
+                fog_rect_shared.set_object_real(WORLD_STATE_ID, &format!("{prefix}time"), 0.0);
+                Ok(None)
+            },
+        ),
+    );
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {

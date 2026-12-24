@@ -284,6 +284,94 @@ local function make_world_proxy(ctx, raw)
             return nil
         end,
     })
+    local OP_FIELDS = {
+        'kind', 'player', 'state', 'shared', 'radius', 'x', 'y',
+        'add', 'minx', 'miny', 'maxx', 'maxy', 'time',
+    }
+    local function make_op_list(count_key, prefix)
+        return setmetatable({}, {
+            __len = function()
+                local count = vm:obj_get_field(id, count_key)
+                if type(count) == 'number' then return count end
+                return 0
+            end,
+            __index = function(_, index)
+                if type(index) ~= 'number' then return nil end
+                local field_prefix = prefix .. ':' .. index .. ':'
+                local entry = {}
+                local found = false
+                for _, field in ipairs(OP_FIELDS) do
+                    local value = vm:obj_get_field(id, field_prefix .. field)
+                    if value ~= nil then
+                        entry[field] = value
+                        found = true
+                    end
+                end
+                if not found then return nil end
+                return entry
+            end,
+            __newindex = function(_, index, entry)
+                if type(index) ~= 'number' then return end
+                if entry == nil then return end
+                local field_prefix = prefix .. ':' .. index .. ':'
+                for _, field in ipairs(OP_FIELDS) do
+                    if entry[field] ~= nil then
+                        vm:obj_set_field(id, field_prefix .. field, entry[field])
+                    end
+                end
+                local count = vm:obj_get_field(id, count_key)
+                if type(count) ~= 'number' or count < index then
+                    vm:obj_set_field(id, count_key, index)
+                end
+            end,
+        })
+    end
+    local blight_cells = setmetatable({}, {
+        __index = function(_, key)
+            return vm:obj_get_field(id, 'blight:cell:' .. tostring(key))
+        end,
+        __newindex = function(_, key, value)
+            if value then
+                vm:obj_set_field(id, 'blight:cell:' .. tostring(key), true)
+            else
+                vm:obj_set_field(id, 'blight:cell:' .. tostring(key), nil)
+            end
+        end,
+    })
+    local blight_ops = make_op_list('blight_ops.count', 'blight_op')
+    local blight = setmetatable({}, {
+        __index = function(_, key)
+            if key == 'cells' then return blight_cells end
+            if key == 'ops' then return blight_ops end
+            return nil
+        end,
+        __newindex = function() end,
+    })
+    local fog_state_rows = {}
+    local fog_states = setmetatable({}, {
+        __index = function(_, pid)
+            if vm:obj_get_field(id, 'fog_state:' .. tostring(pid) .. ':exists') ~= true then
+                return nil
+            end
+            local existing = fog_state_rows[pid]
+            if existing then return existing end
+            local row = setmetatable({}, {
+                __index = function(_, key)
+                    return vm:obj_get_field(id, 'fog_state:' .. tostring(pid)
+                        .. ':' .. tostring(key))
+                end,
+                __newindex = function(_, key, value)
+                    vm:obj_set_field(id, 'fog_state:' .. tostring(pid)
+                        .. ':exists', true)
+                    vm:obj_set_field(id, 'fog_state:' .. tostring(pid)
+                        .. ':' .. tostring(key), value)
+                end,
+            })
+            fog_state_rows[pid] = row
+            return row
+        end,
+    })
+    local fog_state_ops = make_op_list('fog_ops.count', 'fog_op')
     local proxy = setmetatable({}, {
         __index = function(_, key)
             if key == 'filters' then return filters end
@@ -294,6 +382,9 @@ local function make_world_proxy(ctx, raw)
             if key == 'terrain' then return terrain end
             if key == 'pathing' then return pathing end
             if key == 'camera_noise' then return camera_noise end
+            if key == 'blight' then return blight end
+            if key == 'fog_states' then return fog_states end
+            if key == 'fog_state_ops' then return fog_state_ops end
             return raw[key]
         end,
         __newindex = function(_, key, value)
@@ -452,15 +543,26 @@ local function fog_states_of(ctx)
     return f
 end
 
-local function fog_ops_of(ctx)
-    local world = world_of(ctx)
-    local ops = world.fog_state_ops
+    local function fog_ops_of(ctx)
+        local world = world_of(ctx)
+        local ops = world.fog_state_ops
     if not ops then
         ops = {}
         world.fog_state_ops = ops
+        end
+        return ops
     end
-    return ops
-end
+
+    local function fog_cells(ctx, pid)
+        local fs = world_of(ctx).fog_states
+        local cells = fs[pid]
+        if not cells then
+            ctx.handle.vm:obj_set_field(WORLD_STATE_ID,
+                'fog_state:' .. tostring(pid) .. ':exists', true)
+            cells = fs[pid]
+        end
+        return cells
+    end
 
 local TERRAIN_FOG_DEFAULTS = {
     style = 0, zstart = 0.0, zend = 0.0, density = 0.0,
@@ -1209,12 +1311,7 @@ function R.install(ctx, api)
         local cy = H.real(centerY, 'SetFogStateRadius')
         local rad = H.real(radius, 'SetFogStateRadius')
         local shared = H.boolean(useSharedVision, 'SetFogStateRadius')
-        local fs = fog_states_of(ctx)
-        local cells = fs[pid]
-        if not cells then
-            cells = {}
-            fs[pid] = cells
-        end
+        local cells = fog_cells(ctx, pid)
         each_circle_tile(cx, cy, rad, function(tx, ty)
             cells[key_of_tile(tx, ty)] = state
         end)
@@ -1231,12 +1328,7 @@ function R.install(ctx, api)
         local ls = H.state(ctx, center, 'location', 'SetFogStateRadiusLoc')
         local rad = H.real(radius, 'SetFogStateRadiusLoc')
         local shared = H.boolean(useSharedVision, 'SetFogStateRadiusLoc')
-        local fs = fog_states_of(ctx)
-        local cells = fs[pid]
-        if not cells then
-            cells = {}
-            fs[pid] = cells
-        end
+        local cells = fog_cells(ctx, pid)
         each_circle_tile(ls.x, ls.y, rad, function(tx, ty)
             cells[key_of_tile(tx, ty)] = state
         end)
@@ -1251,12 +1343,7 @@ function R.install(ctx, api)
         local state = H.integer(whichState, 'SetFogStateRect')
         local rs = H.state(ctx, where, 'rect', 'SetFogStateRect')
         local shared = H.boolean(useSharedVision, 'SetFogStateRect')
-        local fs = fog_states_of(ctx)
-        local cells = fs[pid]
-        if not cells then
-            cells = {}
-            fs[pid] = cells
-        end
+        local cells = fog_cells(ctx, pid)
         each_rect_tile(rs.minx, rs.miny, rs.maxx, rs.maxy, function(tx, ty)
             cells[key_of_tile(tx, ty)] = state
         end)
