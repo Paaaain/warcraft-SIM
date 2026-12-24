@@ -165,6 +165,7 @@ function Ctx:init_players(count)
         self.handle.vm:player_set_index(self.handle:id_of(self.players[i]), i)
     end
     self.players_initialized = true
+    if self.after_init_players then self.after_init_players() end
 end
 
 function Ctx:now()

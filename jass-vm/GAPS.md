@@ -265,6 +265,20 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
   SetOp/EdCinematicAvailable）与 `GetCameraMargin` 共 21 个非状态查询/空操作迁入 bridge
   （不回退 Lua，保持原 no-op / 0.0 语义，声明按 common.j 精确类型）；非状态桩合计
   9 core + 21 = 30。
+- **状态型 common 第三十四切片（player 标量状态）已迁移**：16 个玩家的标量字段
+  name/color/controller/slot_state/race/team/start_location/handicap/handicap_xp/
+  selectable/on_score_screen/online/has_left 迁入固定状态 id `0xFFFF000B` 的
+  object-field 存储；`GetPlayerId` / `GetPlayerName` / `SetPlayerName` /
+  `GetPlayerColor` / `SetPlayerColor` / `GetPlayerController` / `SetPlayerController` /
+  `GetPlayerSlotState` / `GetPlayerRace` / `SetPlayerRacePreference` /
+  `GetPlayerSelectable` / `GetPlayerTeam` / `SetPlayerTeam` / `GetPlayerStartLocation` /
+  `SetPlayerStartLocation` / `ForcePlayerStartLocation` / `GetPlayerHandicap` /
+  `SetPlayerHandicap` / `GetPlayerHandicapXP` / `SetPlayerHandicapXP` /
+  `SetPlayerOnScoreScreen` 共 21 个 native 由 bridge 执行。`ctx.player_by_id[i]` 与
+  player handle 的 rec.state 改为 **raw 后备表 + VM 标量 live 代理**（alliance/resources/
+  player_state/techs/object_limits/index 等仍在 raw）；因 native 安装早于
+  `init_players`，新增 `Ctx.after_init_players` 钩子（common_game 安装时注册）延后包裹并
+  同步 rec.state；Lua 包装与 direct 写 `player_by_id[i].slot_state` 都经代理落 VM。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -290,7 +304,7 @@ Lua SIM 的 leaderboard 包装改为调用 VM 操作（`vm:lb_op`），状态以
 如果目标是检查 Reforged/1.32 地图，**需要按版本补齐 common.j 与 Blizzard.j 目录**；
 若只检查 1.27 地图，这一项不缺声明。
 
-## 缺口 2：643 个 common.j native 仍由 Lua 实现
+## 缺口 2：622 个 common.j native 仍由 Lua 实现
 
 在 SIM 集成中，以下 common.j native 仍由 Lua hook 提供状态/执行；
 VM 目前只拥有它们的声明，不拥有实现与状态：
@@ -300,7 +314,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_unit.lua`（单位/物品/可破坏物/英雄/技能/命令） | 295 |
 | `common_ui.lua`（UI/effect…；timerdialog 7 + quest 16 + dialog 2 + fog 2 + image 8 + ubersplat/lightning 13 + leaderboard 23 + texttag/weather 7 + music/cinefilter 22 + sound 17 + multiboard 22 + cinematic subtitles 1 已迁移） | 68 |
 | `common_data.lua`（pool/stock…；gamecache 26 + hashtable 97 + pool 4 个已迁移） | 8 |
-| `common_game.lua`（selection/player…；force 4 + fog enable 4 + camera 21 + 空操作/查询桩 20 已迁移） | 78 |
+| `common_game.lua`（selection/资源/科技…；force 4 + fog enable 4 + camera 21 + 空操作/查询桩 21 + player 标量 21 已迁移） | 56 |
 | `common_event.lua`（timer/trigger/boolexpr/events…） | 81 |
 | `common_world_ext.lua`（world 设置 19 + terrain/pathing/camera noise 10 + blight/fog 8 + doodad 2 迁移） | 33 |
 | `common_meta_ext.lua`（defeatcondition 1 + start location 8 + map meta 9 + campaign/UI/diff/tax 14 + UI 输入显示 3 迁移） | 31 |
@@ -308,7 +322,7 @@ VM 目前只拥有它们的声明，不拥有实现与状态：
 | `common_core.lua`（仅 SaveGame/RestartGame/GetLocalizedHotkey；RNG 3 + 游戏状态 10 + 游戏类型 2 + time 3 + 9 个桩已迁移） | 3 |
 | `common_event_ext.lua` | 11 |
 | `common_data_ext.lua` | 1 |
-| **合计** | **643** |
+| **合计** | **622** |
 
 另外，`common_unit.lua` 等还有 13 个名字在两处重复登记（上面按主要归属计入）。
 这些实现里没有“未实现 common native”；缺口是**实现/状态还在 Lua**，
@@ -336,6 +350,7 @@ sound 17 个、multiboard 22 个、start location 8 个、map meta 9 个，状�
 随后新增 camera 21 个，状态型合计 413 个。
 随后新增 ForceCinematicSubtitles 1 个（状态型合计 414 个）与 21 个非状态空操作/查询桩
 （非状态桩合计 30 个，含 9 个 core 桩）。
+随后新增 player 标量状态 21 个，状态型合计 435 个。
 建议后续迁移顺序（从自包含到强耦合）：
 
 1. `common_data`（hashtable/game cache/pool）——状态较独立；

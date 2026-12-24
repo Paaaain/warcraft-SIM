@@ -33,6 +33,7 @@ const META_UI_STATE_ID: u32 = 0xFFFF_0007;
 const WORLD_STATE_ID: u32 = 0xFFFF_0008;
 const GAME_SETTINGS_ID: u32 = 0xFFFF_0009;
 const CAMERA_STATE_ID: u32 = 0xFFFF_000A;
+const PLAYER_STATE_ID: u32 = 0xFFFF_000B;
 const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetRandomSeed",
     "GetRandomInt",
@@ -354,6 +355,27 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetOpCinematicAvailable",
     "SetEdCinematicAvailable",
     "ForceCinematicSubtitles",
+    "GetPlayerId",
+    "GetPlayerName",
+    "SetPlayerName",
+    "GetPlayerColor",
+    "SetPlayerColor",
+    "GetPlayerController",
+    "SetPlayerController",
+    "GetPlayerSlotState",
+    "GetPlayerRace",
+    "SetPlayerRacePreference",
+    "GetPlayerSelectable",
+    "GetPlayerTeam",
+    "SetPlayerTeam",
+    "GetPlayerStartLocation",
+    "SetPlayerStartLocation",
+    "ForcePlayerStartLocation",
+    "GetPlayerHandicap",
+    "SetPlayerHandicap",
+    "GetPlayerHandicapXP",
+    "SetPlayerHandicapXP",
+    "SetPlayerOnScoreScreen",
 ];
 
 #[derive(Clone, Debug)]
@@ -2613,6 +2635,40 @@ fn camera_number(shared: &Shared, key: &str, default: f64) -> f64 {
         Some(FieldValue::Real(value)) => value,
         Some(FieldValue::Int(value)) => value as f64,
         _ => default,
+    }
+}
+
+fn player_key(pid: i64, field: &str) -> String {
+    format!("player:{pid}:{field}")
+}
+
+fn player_int(shared: &Shared, pid: i64, field: &str, default: i64) -> i64 {
+    match shared.object_field(PLAYER_STATE_ID, &player_key(pid, field)) {
+        Some(FieldValue::Int(value)) => value,
+        Some(FieldValue::Real(value)) => value as i64,
+        _ => default,
+    }
+}
+
+fn player_real(shared: &Shared, pid: i64, field: &str, default: f64) -> f64 {
+    match shared.object_field(PLAYER_STATE_ID, &player_key(pid, field)) {
+        Some(FieldValue::Real(value)) => value,
+        Some(FieldValue::Int(value)) => value as f64,
+        _ => default,
+    }
+}
+
+fn player_bool(shared: &Shared, pid: i64, field: &str, default: bool) -> bool {
+    match shared.object_field(PLAYER_STATE_ID, &player_key(pid, field)) {
+        Some(FieldValue::Bool(value)) => value,
+        _ => default,
+    }
+}
+
+fn player_string(shared: &Shared, pid: i64, field: &str, default: &str) -> String {
+    match shared.object_field(PLAYER_STATE_ID, &player_key(pid, field)) {
+        Some(FieldValue::Str(value)) => value,
+        _ => default.to_string(),
     }
 }
 
@@ -7876,6 +7932,215 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
                     GAME_SETTINGS_ID,
                     "cinematic_subtitles",
                     bool_value(args.first()),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for (name, field, default) in [
+        ("GetPlayerTeam", "team", 0),
+        ("GetPlayerStartLocation", "start_location", 0),
+    ] {
+        let player_get_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes player p0 returns integer"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let pid =
+                        i64::from(player_id_arg(&player_get_shared, args.first()).unwrap_or(-1));
+                    Ok(Some(Value::Integer(
+                        player_int(&player_get_shared, pid, field, default) as i32,
+                    )))
+                },
+            ),
+        );
+    }
+    let player_id_shared = shared.clone();
+    table.register(
+        "native GetPlayerId takes player p0 returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = player_id_arg(&player_id_shared, args.first()).unwrap_or(-1);
+                Ok(Some(Value::Integer(pid)))
+            },
+        ),
+    );
+    let player_name_shared = shared.clone();
+    table.register(
+        "native GetPlayerName takes player p0 returns string",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(player_id_arg(&player_name_shared, args.first()).unwrap_or(-1));
+                Ok(Some(Value::String(Some(Rc::from(player_string(
+                    &player_name_shared,
+                    pid,
+                    "name",
+                    "",
+                ))))))
+            },
+        ),
+    );
+    for (name, field, default, return_type) in [
+        ("GetPlayerController", "controller", 1, "mapcontrol"),
+        ("GetPlayerSlotState", "slot_state", 1, "playerslotstate"),
+        ("GetPlayerRace", "race", 1, "race"),
+    ] {
+        let player_enum_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes player p0 returns {return_type}"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let pid =
+                        i64::from(player_id_arg(&player_enum_shared, args.first()).unwrap_or(-1));
+                    let value = player_int(&player_enum_shared, pid, field, default);
+                    Ok(Some(Value::Handle(Some(value.max(0) as u32))))
+                },
+            ),
+        );
+    }
+    let player_color_shared = shared.clone();
+    table.register(
+        "native GetPlayerColor takes player p0 returns playercolor",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_color_shared, args.first()).unwrap_or(-1));
+                let value = player_int(&player_color_shared, pid, "color", pid);
+                Ok(Some(Value::Handle(Some(value.max(0) as u32))))
+            },
+        ),
+    );
+    let player_selectable_shared = shared.clone();
+    table.register(
+        "native GetPlayerSelectable takes player p0 returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_selectable_shared, args.first()).unwrap_or(-1));
+                Ok(Some(Value::Boolean(player_bool(
+                    &player_selectable_shared,
+                    pid,
+                    "selectable",
+                    true,
+                ))))
+            },
+        ),
+    );
+    for (name, field, default) in [
+        ("GetPlayerHandicap", "handicap", 100.0),
+        ("GetPlayerHandicapXP", "handicap_xp", 1.0),
+    ] {
+        let player_real_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes player p0 returns real"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let pid =
+                        i64::from(player_id_arg(&player_real_shared, args.first()).unwrap_or(-1));
+                    let value = player_real(&player_real_shared, pid, field, default);
+                    Ok(Some(Value::Real((value as f32).to_bits())))
+                },
+            ),
+        );
+    }
+    let player_set_name_shared = shared.clone();
+    table.register(
+        "native SetPlayerName takes player p0, string p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid =
+                    i64::from(player_id_arg(&player_set_name_shared, args.first()).unwrap_or(-1));
+                player_set_name_shared.set_object_str(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, "name"),
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    for (name, field, arg_type) in [
+        ("SetPlayerColor", "color", "playercolor"),
+        ("SetPlayerController", "controller", "mapcontrol"),
+        ("SetPlayerRacePreference", "race", "racepreference"),
+        ("SetPlayerTeam", "team", "integer"),
+        ("SetPlayerStartLocation", "start_location", "integer"),
+        ("ForcePlayerStartLocation", "start_location", "integer"),
+    ] {
+        let player_set_int_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes player p0, {arg_type} p1 returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let pid = i64::from(
+                        player_id_arg(&player_set_int_shared, args.first()).unwrap_or(-1),
+                    );
+                    player_set_int_shared.set_object_int(
+                        PLAYER_STATE_ID,
+                        &player_key(pid, field),
+                        int_value(args.get(1)),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    for (name, field) in [
+        ("SetPlayerHandicap", "handicap"),
+        ("SetPlayerHandicapXP", "handicap_xp"),
+    ] {
+        let player_set_real_shared = shared.clone();
+        table.register(
+            &format!("native {name} takes player p0, real p1 returns nothing"),
+            Rc::new(
+                move |_vm: &mut ow3_jass::vm::Vm,
+                      args: &[Value]|
+                      -> Result<Option<Value>, RuntimeError> {
+                    let pid = i64::from(
+                        player_id_arg(&player_set_real_shared, args.first()).unwrap_or(-1),
+                    );
+                    player_set_real_shared.set_object_real(
+                        PLAYER_STATE_ID,
+                        &player_key(pid, field),
+                        f64::from(real_value(args.get(1))),
+                    );
+                    Ok(None)
+                },
+            ),
+        );
+    }
+    let player_score_screen_shared = shared.clone();
+    table.register(
+        "native SetPlayerOnScoreScreen takes player p0, boolean p1 returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let pid = i64::from(
+                    player_id_arg(&player_score_screen_shared, args.first()).unwrap_or(-1),
+                );
+                player_score_screen_shared.set_object_bool(
+                    PLAYER_STATE_ID,
+                    &player_key(pid, "on_score_screen"),
+                    bool_value(args.get(1)),
                 );
                 Ok(None)
             },

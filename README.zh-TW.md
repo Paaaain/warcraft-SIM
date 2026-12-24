@@ -46,7 +46,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
-  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 414 個外仍暫由 VM native API
+  呼叫不再經過 Lua hook；狀態型 common 除已遷移的 435 個外仍暫由 VM native API
   綁定 SIM；另有 30 個非狀態樁（9 個 core 存檔／放置／常數樁 + 21 個空操作／查詢樁）
   已遷入 bridge。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
@@ -167,6 +167,11 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 - **cinematic subtitles + 非狀態空操作／查詢樁**：`ForceCinematicSubtitles` 的狀態遷入
   固定狀態；common_game 的 20 個空操作與 `GetCameraMargin` 查詢共 21 個保持原語意
   遷入 bridge，宣告按 common.j 精確型別。
+- **狀態型 common 遷移：player 純量狀態切片**：16 個玩家的 name／color／controller／
+  slot_state／race／team／start_location／handicap／handicap_xp／selectable／online 等
+  純量欄位遷入固定狀態；21 個 GetPlayer*／SetPlayer*／ForcePlayerStartLocation 函式由
+  bridge 執行；`ctx.player_by_id`／handle rec.state 改為 raw 後備表 + VM 純量 live
+  代理，透過 after_init_players 鉤子在玩家初始化後包裹。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
   檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
   目標，並自動尋找 `war3map.j`

@@ -14,6 +14,59 @@ local CAMERA_SCALAR_DEFAULTS = {
     smoothing_factor = 0.0,
 }
 local CAMERA_BOUND_DEFAULTS = { -16384.0, -16384.0, 16384.0, 16384.0 }
+local PLAYER_STATE_ID = 0xFFFF000B
+local PLAYER_PROXIES = setmetatable({}, { __mode = 'k' })
+local PLAYER_MIGRATED = {
+    name = true, color = true, controller = true, slot_state = true,
+    race = true, team = true, start_location = true, handicap = true,
+    handicap_xp = true, selectable = true, on_score_screen = true,
+    online = true, has_left = true,
+}
+local PLAYER_DEFAULTS = { selectable = true, handicap_xp = 1.0 }
+
+-- Player scalar state lives in VM object fields under a fixed state id; the
+-- player-state table exposed through ctx.player_by_id / handle rec.state is a
+-- proxy over a raw backing table for non-migrated fields (alliance, resources,
+-- techs, scores, ...).
+local function make_player_state_proxy(ctx, raw)
+    raw = raw or {}
+    local vm = ctx.handle.vm
+    local pid = raw.index or 0
+    local prefix = 'player:' .. tostring(pid) .. ':'
+    for field, default in pairs(PLAYER_DEFAULTS) do
+        if vm:obj_get_field(PLAYER_STATE_ID, prefix .. field) == nil then
+            local value = raw[field]
+            if value == nil then value = default end
+            vm:obj_set_field(PLAYER_STATE_ID, prefix .. field, value)
+        end
+    end
+    for field in pairs(PLAYER_MIGRATED) do
+        if vm:obj_get_field(PLAYER_STATE_ID, prefix .. field) == nil
+            and raw[field] ~= nil then
+            vm:obj_set_field(PLAYER_STATE_ID, prefix .. field, raw[field])
+        end
+    end
+    local proxy = setmetatable({}, {
+        __index = function(_, key)
+            if PLAYER_MIGRATED[key] then
+                local value = vm:obj_get_field(PLAYER_STATE_ID, prefix .. key)
+                if value ~= nil then return value end
+                if raw[key] ~= nil then return raw[key] end
+                return PLAYER_DEFAULTS[key]
+            end
+            return raw[key]
+        end,
+        __newindex = function(_, key, value)
+            if PLAYER_MIGRATED[key] then
+                vm:obj_set_field(PLAYER_STATE_ID, prefix .. key, value)
+            else
+                raw[key] = value
+            end
+        end,
+    })
+    PLAYER_PROXIES[proxy] = true
+    return proxy
+end
 
 -- Camera scalar fields, camera fields map and bounds array live in VM object
 -- fields under a fixed state id; the camera table is a proxy over a raw backing
@@ -201,6 +254,25 @@ end
 function R.install(ctx, api)
     local common = {}
     local C = api.modules['jass.common'] or {}
+
+    -- 玩家标量状态代理：包裹初始化的 16 个玩家状态表，并同步 handle rec.state。
+    -- init_players 在 native 安装之后才运行，因此通过 after_init_players 钩子延后包裹。
+    local function wrap_player_states()
+        for i = 0, 15 do
+            local raw = ctx.player_by_id[i]
+            if raw and not PLAYER_PROXIES[raw] then
+                local proxy = make_player_state_proxy(ctx, raw)
+                ctx.player_by_id[i] = proxy
+                local p = ctx.players[i]
+                if p then
+                    local rec = ctx.handle:rec_of(p)
+                    if rec then rec.state = proxy end
+                end
+            end
+        end
+    end
+    ctx.after_init_players = wrap_player_states
+    wrap_player_states()
 
     -------------------------------------------------------------------
     -- 玩家基础
