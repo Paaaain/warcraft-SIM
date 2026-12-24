@@ -74,7 +74,7 @@ $proj = '<地图仓库>'
 
 1. **确定范围**：确认用户要验证的入口脚本、`--path`、`--map`、`--data`、临时目录。
    不确定时先读项目 README/技能配置/入口文件的第一行 `require`，不要猜入口。
-2. **先离线检查**：用 `--check` 一次检查主脚本及项目/`--path`/`--map` 下全部 `.lua` 语法，并自动检查 `war3map.j` 的 JASS 语法/类型/名称（不启动 Warcraft、不执行）；失败先修静态问题，不要继续跑长时仿真。
+2. **先离线检查**：用 `--check` 一次检查主脚本及项目/`--path`/`--map` 下全部 `.lua` 语法、字面量 `require` 目标，并自动检查 `war3map.j` 的 JASS 语法/类型/名称（不启动 Warcraft、不执行）；失败先修静态问题，不要继续跑长时仿真。
 3. **0 秒冒烟**：`--time 0 --stubs 20 --no-leak --verbose`，先确认加载阶段没有语法/运行错误。
    初始化常驻句柄（frame/texttag/sound/trigger/timer 等）不是业务泄漏，不能只看退出码。
 4. **按需要推进时间**：用 `--time N`（可选 `--warmup`、`--sample`）并保留报告；
@@ -91,15 +91,17 @@ $proj = '<地图仓库>'
 初始化阶段排除在基线外。详细参数见 `run.cmd --help`。
 
 `--check` 是纯离线的静态检查：Lua 走真实 Lua 5.3 的 `loadfile` 语法检查（递归项目
-`.lua`），JASS 由 VM 内置 `common.j` + API 声明做语法/类型/名称/参数/重复声明检查
-（`vm:check`，不初始化全局、不调用 native）。它不能替代运行期逻辑/泄漏/游戏行为检查：
-Lua 动态加载错误、缺少 `require` 目标与运行时断言仍需 `--time 0` 或定向测试覆盖。
+`.lua`），并用轻量词法扫描校验字面量 `require` 目标（搜索顺序匹配 SIM 的脚本目录/
+`--path`/`package.path`）；JASS 由 VM 内置 `common.j` + API 声明做语法/类型/名称/参数/
+重复声明检查（`vm:check`，不初始化全局、不调用 native）。它不能替代运行期逻辑/泄漏/
+游戏行为检查：动态 `require(...)`、条件加载、未定义全局与运行时断言仍需 `--time 0`
+或定向测试覆盖。
 
 ## 常见任务速查
 
 | 用户需求 | 做法 |
 | --- | --- |
-| 离线检查代码（不启动 Warcraft/不执行） | `run.cmd <file.lua> --check`：递归 Lua 语法 + `war3map.j` JASS 语法/类型/名称 |
+| 离线检查代码（不启动 Warcraft/不执行） | `run.cmd <file.lua> --check`：递归 Lua 语法 + 字面量 require 目标 + `war3map.j` JASS 语法/类型/名称 |
 | 冒烟加载、找启动报错 | `--time 0 --stubs 20 --verbose --no-leak` |
 | 看未实现 native | `--stubs 50`；报告会列出 stub 名称/调用次数/位置 |
 | 检查泄漏 | `--time 30 --sample 2 --json logs\run.json`，或临时脚本用 `sim.leakcheck(fn)` |

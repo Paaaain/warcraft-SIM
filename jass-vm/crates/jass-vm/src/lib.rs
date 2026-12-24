@@ -218,6 +218,21 @@ impl Engine {
         Engine::load_with_natives(sources, strict_natives, |_, _| {})
     }
 
+    /// Load scripts with the VM-built common.j prelude automatically prepended.
+    ///
+    /// Pass only non-common extension declarations (Blizzard.j, JAPI, AI) and
+    /// the map script. Like `load`, this uses the host's pure common.j
+    /// implementations; no SIM or Lua hook is required.
+    pub fn load_with_common(
+        sources: &[SourceFile],
+        strict_natives: bool,
+    ) -> Result<Engine, LoadError> {
+        let mut all = Vec::with_capacity(sources.len() + 1);
+        all.push(SourceFile::new("<common.j>", common::COMMON_PRELUDE));
+        all.extend_from_slice(sources);
+        Engine::load(&all, strict_natives)
+    }
+
     /// Load scripts with custom native registrations.
     ///
     /// The callback runs after the default host natives have been installed

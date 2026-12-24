@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 
 use jass_vm::{Engine, SourceFile, check_lua_files, find_lua_runtime};
 
-const CORE_PRELUDE: &str = include_str!("../../../prelude/core.j");
-
 const HELP: &str = "\
 jass-vm — Warcraft III JASS virtual machine
 
@@ -15,10 +13,14 @@ USAGE:
     jass-vm lua-check [--quiet] [--lua-exe <PATH>] <file-or-directory>...
 
 SOURCE OPTIONS:
+    By default the VM loads its built-in common.j plus host extras (Print,
+    GetGameTime).
+
     --prelude <FILE>       Load FILE before the main script (repeatable).
-                           Use for common.j, Blizzard.j and AI preludes.
-    --no-core              Do not load the bundled minimal prelude when no
-                           --prelude is given.
+                           When any --prelude is given, the built-in common.j
+                           is not loaded; pass full Common.j/Blizzard.j/AI.
+    --no-core              Do not load the built-in common.j + host extras
+                           when no --prelude is given.
     --entry <NAME>         Function to call after global initialisation.
                            Defaults to main when it exists.
     --time <SECONDS>       Run timers / trigger sleeps for up to this many
@@ -142,7 +144,14 @@ fn parse_args() -> Result<Options, String> {
 fn load_sources(options: &Options) -> Result<Vec<SourceFile>, String> {
     let mut sources = Vec::new();
     if options.preludes.is_empty() && !options.no_core && !options.help && !options.version {
-        sources.push(SourceFile::new("<core-prelude>", CORE_PRELUDE));
+        sources.push(SourceFile::new(
+            "<common.j>",
+            jass_vm::common::COMMON_PRELUDE,
+        ));
+        sources.push(SourceFile::new(
+            "<host-extras>",
+            jass_vm::common::HOST_EXTRAS,
+        ));
     }
     for path in &options.preludes {
         let source = SourceFile::from_path(path)

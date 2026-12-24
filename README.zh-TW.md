@@ -41,13 +41,16 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   common.ai 等非 `common.j` 函式註冊進 VM（逐函式優先，未綁定名稱回退通用 hook）。
 - **common.j 聲明／型別／常數已內建 VM**：`jass-vm/src/common.j` 保存 93 個句柄型別、
   1162 個 native 聲明與 426 個常數；`vm:load` 自動先載入它，Lua 擴充 prelude 只含
-  non-common 模組。空 prelude 也能使用 `common.j` 型別與列舉常數。
+  non-common 模組。空 prelude 也能使用 `common.j` 型別與列舉常數；核心 `Host` 已預設
+  註冊 75 個純函式，`Engine::load_with_common` 與 `jass-vm` CLI 預設 prelude 也使用
+  內建 common.j（另加 `Print`／`GetGameTime` 兩個宿主擴充）。
 - **common.j 純函式已內建 VM（階段一／二）**：75 個不依賴 SIM 世界狀態的 common.j
   native（`Convert*`、轉換／字串／數學、`GetHandleId` 等）由 Rust VM 直接執行，JASS
   呼叫不再經過 Lua hook；狀態型 common.j 仍暫由 VM native API 綁定 SIM。目前改動僅在
   `feat/jass-vm-dll`，`main` 維持 `v1.0.0`。
 - **離線程式碼檢查（不啟動 Warcraft、不執行腳本）**：`run.cmd <指令碼> --check` 會遞迴
-  檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，並自動尋找 `war3map.j`
+  檢查主指令碼目錄、`--path` 與 `--map` 下所有 `.lua` 的語法，驗證字面量 `require`
+  目標，並自動尋找 `war3map.j`
   做完整 JASS 語法／型別／名稱檢查（未知函式、參數數量／型別、重複宣告、回傳值等）。
   JASS 檢查使用 VM 內建 `common.j` + API 資料庫擴充宣告，不需要本機安裝 Warcraft，
   也不呼叫 native／不初始化全域；`vm:check(extension_prelude, script)` 提供結構化診斷。
@@ -83,7 +86,7 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
 
 | 選項 | 作用 |
 | --- | --- |
-| `--check` | 不執行腳本的離線檢查：Lua 遞迴語法 + `war3map.j` 的 JASS 語法／型別／名稱檢查 |
+| `--check` | 不執行腳本的離線檢查：Lua 遞迴語法 + 字面量 require 目標 + `war3map.j` 的 JASS 語法／型別／名稱檢查 |
 | `--time N` | 載入後推進 N 秒虛擬時間 |
 | `--warmup N` | 先推進 N 秒再建立洩漏基準 |
 | `--sample N` | 每 N 秒取樣一次句柄數量 |

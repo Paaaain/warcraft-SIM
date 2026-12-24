@@ -606,3 +606,19 @@ fn check_only_validates_against_common_and_reports_code_errors() {
     assert_eq!(syntax[0].file, "war3map.j");
     assert!(syntax[0].line >= 1);
 }
+
+#[test]
+fn core_engine_loads_common_j_and_pure_functions_without_lua() {
+    let script = r#"
+function text takes nothing returns string
+    return I2S(StringLength("héllo")) + "|" + R2S(S2R("0.1")) + "|" + I2S(S2I("  +42abc")) + "|" + SubString("abcdef", 4, 2) + "|" + I2S(StringHash("abc"))
+endfunction
+"#;
+    let sources = [SourceFile::new("test.j", script)];
+    let mut engine =
+        Engine::load_with_common(&sources, false).expect("engine should embed common.j");
+    assert_eq!(
+        engine.call_name("text", vec![]).unwrap(),
+        Some(Value::string("6|0.100|42|ef|96354"))
+    );
+}

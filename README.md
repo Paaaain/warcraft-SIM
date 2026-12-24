@@ -41,13 +41,16 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   common.ai 等非 `common.j` 函数注册进 VM（逐函数优先，未绑定名称回退通用 hook）。
 - **common.j 声明/类型/常量已内置 VM**：`jass-vm/src/common.j` 保存 93 个句柄类型、
   1162 个 native 声明与 426 个常量；`vm:load` 自动先加载它，Lua 扩展 prelude 只含
-  non-common 模块。空 prelude 也能使用 `common.j` 类型与枚举常量。
+  non-common 模块。空 prelude 也能使用 `common.j` 类型与枚举常量；核心 `Host` 已默认
+  注册 75 个纯函数，`Engine::load_with_common` 与 `jass-vm` CLI 默认 prelude 也使用
+  内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
   调用不再经过 Lua hook；状态型 common.j 仍暂由 VM native API 绑定 SIM。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
-  检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，并自动发现 `war3map.j`
+  检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
+  目标，并自动发现 `war3map.j`
   做完整 JASS 语法/类型/名称检查（未知函数、参数数量/类型、重复声明、返回值等）。
   JASS 检查使用 VM 内置 `common.j` + API 数据库扩展声明，不需要本机安装 Warcraft，
   也不调用 native/不初始化全局；`vm:check(extension_prelude, script)` 提供结构化诊断。
@@ -83,7 +86,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
 
 | 选项 | 作用 |
 | --- | --- |
-| `--check` | 不执行脚本的离线检查：Lua 递归语法 + `war3map.j` 的 JASS 语法/类型/名称检查 |
+| `--check` | 不执行脚本的离线检查：Lua 递归语法 + 字面量 require 目标 + `war3map.j` 的 JASS 语法/类型/名称检查 |
 | `--time N` | 加载后推进 N 秒虚拟时间 |
 | `--warmup N` | 先推进 N 秒再建立泄漏基线 |
 | `--sample N` | 每 N 秒采样一次句柄数量 |

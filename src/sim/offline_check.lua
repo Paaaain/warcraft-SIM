@@ -114,19 +114,273 @@ function M.find_lua_files(opts)
     return out
 end
 
+local function count_newlines(text)
+    return select(2, text:gsub('\n', '\n'))
+end
+
+--- 轻量 Lua 词法扫描：只保留 name/string/symbol 与行号，跳过注释。
+--- 不追求完整 AST，只用于可靠地找静态 require 调用，避免把注释/字符串里的
+--- require 当成依赖。
+local function scan_tokens(source)
+    local tokens = {}
+    local i, n = 1, #source
+    local line = 1
+    while i <= n do
+        local c = source:sub(i, i)
+        if c == '\n' then
+            line = line + 1
+            i = i + 1
+        elseif c == ' ' or c == '\t' or c == '\r' then
+            i = i + 1
+        elseif c == '-' and source:sub(i + 1, i + 1) == '-' then
+            local eq = source:match('^%[(=*)%[', i + 2)
+            if eq then
+                local close = ']' .. eq .. ']'
+                local finish = source:find(close, i + 2 + #eq + 2, true)
+                local stop = finish and (finish + #close - 1) or n
+                line = line + count_newlines(source:sub(i, stop))
+                i = stop + 1
+            else
+                local finish = source:find('\n', i, true)
+                i = finish or n + 1
+            end
+        elseif c == '[' then
+            local eq = source:match('^%[(=*)%[', i)
+            if eq then
+                local token_line = line
+                local close = ']' .. eq .. ']'
+                local finish = source:find(close, i + #eq + 2, true)
+                local stop = finish and (finish + #close - 1) or n
+                local content = finish and source:sub(i + #eq + 2, finish - 1) or ''
+                tokens[#tokens + 1] = { kind = 'string', value = content, line = token_line }
+                line = line + count_newlines(source:sub(i, stop))
+                i = stop + 1
+            else
+                tokens[#tokens + 1] = { kind = 'symbol', value = '[', line = line }
+                i = i + 1
+            end
+        elseif c == '"' or c == "'" then
+            local token_line = line
+            local quote = c
+            local j = i + 1
+            local chars = {}
+            local closed = false
+            while j <= n do
+                local d = source:sub(j, j)
+                if d == '\\' then
+                    local nextc = source:sub(j + 1, j + 1)
+                    if nextc == '' then
+                        j = j + 1
+                        break
+                    elseif nextc == 'n' then
+                        chars[#chars + 1] = '\n'
+                    elseif nextc == 'r' then
+                        chars[#chars + 1] = '\r'
+                    elseif nextc == 't' then
+                        chars[#chars + 1] = '\t'
+                    elseif nextc == '\\' then
+                        chars[#chars + 1] = '\\'
+                    elseif nextc == '"' then
+                        chars[#chars + 1] = '"'
+                    elseif nextc == "'" then
+                        chars[#chars + 1] = "'"
+                    else
+                        chars[#chars + 1] = nextc
+                    end
+                    if nextc == '\n' then line = line + 1 end
+                    j = j + 2
+                elseif d == quote then
+                    closed = true
+                    j = j + 1
+                    break
+                else
+                    if d == '\n' then line = line + 1 end
+                    chars[#chars + 1] = d
+                    j = j + 1
+                end
+            end
+            if closed then
+                tokens[#tokens + 1] = {
+                    kind = 'string',
+                    value = table.concat(chars),
+                    line = token_line,
+                }
+            end
+            i = j
+        elseif c:match '[%a_]' then
+            local start = i
+            local j = i + 1
+            while j <= n and source:sub(j, j):match '[%w_]' do j = j + 1 end
+            tokens[#tokens + 1] = {
+                kind = 'name',
+                value = source:sub(start, j - 1),
+                line = line,
+            }
+            i = j
+        elseif c:match '%d' then
+            local j = i + 1
+            while j <= n and source:sub(j, j):match '[%w_%.]' do j = j + 1 end
+            i = j
+        else
+            tokens[#tokens + 1] = { kind = 'symbol', value = c, line = line }
+            i = i + 1
+        end
+    end
+    return tokens
+end
+
+--- 找出字面量 require 调用：require 'x' / require("x") / require [[x]]。
+--- require(variable)、pcall(require, 'x') 等动态/间接形式不报。
+local function scan_require_calls(source)
+    local tokens = scan_tokens(source)
+    local calls = {}
+    local seen = {}
+    for index, token in ipairs(tokens) do
+        if token.kind == 'name' and token.value == 'require' then
+            local previous = tokens[index - 1]
+            local member = previous and previous.kind == 'symbol'
+                and (previous.value == '.' or previous.value == ':')
+            if not member then
+                local pos = index + 1
+                local parenthesized = false
+                if tokens[pos] and tokens[pos].kind == 'symbol' and tokens[pos].value == '(' then
+                    parenthesized = true
+                    pos = pos + 1
+                end
+                local argument = tokens[pos]
+                local closed = not parenthesized
+                    or (tokens[pos + 1] and tokens[pos + 1].kind == 'symbol'
+                        and tokens[pos + 1].value == ')')
+                if argument and argument.kind == 'string' and closed and argument.value ~= '' then
+                    local key = token.line .. '\0' .. argument.value
+                    if not seen[key] then
+                        seen[key] = true
+                        calls[#calls + 1] = { module = argument.value, line = token.line }
+                    end
+                end
+            end
+        end
+    end
+    return calls
+end
+
+local function lua_search_path(opts)
+    local parts = {}
+    local function add(pattern)
+        if type(pattern) == 'string' and pattern ~= '' then parts[#parts + 1] = pattern end
+    end
+    local script_dir = U.dirname(opts.script or '')
+    -- 与 Runtime:add_script_path 保持一致
+    add(U.joinpath(script_dir, '?.lua'))
+    add(U.joinpath(script_dir, '?/init.lua'))
+    add(U.joinpath(script_dir, 'core/?.lua'))
+    add(U.joinpath(script_dir, 'core/?/init.lua'))
+    add(U.joinpath(script_dir, '../?.lua'))
+    for _, extra in ipairs(opts.paths or {}) do
+        add(U.joinpath(extra, '?.lua'))
+        add(U.joinpath(extra, '?/init.lua'))
+    end
+    add(package.path)
+    return table.concat(parts, ';')
+end
+
+-- 这些模块由 SIM 启动流程安装到 package.loaded/package.preload，不依赖
+-- 磁盘上的同名 .lua 文件；静态 require 检查必须把它们视为可解析。
+local RUNTIME_PRELOADED = {
+    ['sim'] = true,
+    ['jass'] = true,
+    ['jass.common'] = true,
+    ['jass.code'] = true,
+    ['jass.ai'] = true,
+    ['jass.japi'] = true,
+    ['jass.log'] = true,
+    ['jass.storm'] = true,
+    ['jass.lni'] = true,
+    ['jass.slk'] = true,
+    ['jass.runtime'] = true,
+    ['jass.debug'] = true,
+    ['jass.console'] = true,
+    ['jass.message'] = true,
+    ['jass.selector'] = true,
+    ['jass.globals'] = true,
+    ['jass.bignum'] = true,
+    ['jass.hook'] = true,
+    ['jass.dzapi'] = true,
+    ['network'] = true,
+    ['debugger'] = true,
+    ['snapshot'] = true,
+    ['libxl'] = true,
+    ['libxl.excel'] = true,
+    ['yasio'] = true,
+    ['lpeglabel'] = true,
+    ['ffi'] = true,
+}
+
+local function module_exists(name, search_path)
+    if RUNTIME_PRELOADED[name] then return true end
+    if package.preload and package.preload[name] then return true end
+    if package.searchpath and package.searchpath(name, search_path) then return true end
+    if package.searchpath and type(package.cpath) == 'string' and package.cpath ~= ''
+        and package.searchpath(name, package.cpath) then
+        return true
+    end
+    return false
+end
+
+local function check_require_targets(opts, files, readable)
+    local errors = {}
+    local search_path = lua_search_path(opts)
+    local cache = {}
+    for _, file in ipairs(files) do
+        if readable[file] then
+            local text = U.readfile(file)
+            if text then
+                for _, call in ipairs(scan_require_calls(text)) do
+                    local exists = cache[call.module]
+                    if exists == nil then
+                        exists = module_exists(call.module, search_path)
+                        cache[call.module] = exists
+                    end
+                    if not exists then
+                        errors[#errors + 1] = {
+                            kind = 'require',
+                            file = file,
+                            line = call.line,
+                            module = call.module,
+                            message = ('cannot resolve require %q'):format(call.module),
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return errors
+end
+
 --- 对找到的所有 Lua 文件做 loadfile 语法检查（不执行）。
 function M.check_lua(opts)
     local files = M.find_lua_files(opts)
     local errors = {}
+    local readable = {}
     for _, file in ipairs(files) do
         local chunk, err = loadfile(file)
         if not chunk then
             errors[#errors + 1] = {
+                kind = 'syntax',
                 file = file,
                 message = tostring(err),
             }
+        else
+            readable[file] = true
         end
     end
+    for _, item in ipairs(check_require_targets(opts, files, readable)) do
+        errors[#errors + 1] = item
+    end
+    table.sort(errors, function(a, b)
+        if a.file ~= b.file then return a.file < b.file end
+        return (a.line or 0) < (b.line or 0)
+    end)
     return files, errors
 end
 
@@ -222,7 +476,12 @@ function M.run(opts, sim_root)
 
     if total > 0 then
         for _, item in ipairs(lua_errors) do
-            io.stderr:write('[Lua 语法错误] ' .. tostring(item.message) .. '\n')
+            if item.kind == 'require' then
+                io.stderr:write(('[Lua require 错误] %s:%s: %s\n'):format(
+                    tostring(item.file), tostring(item.line), tostring(item.message)))
+            else
+                io.stderr:write('[Lua 语法错误] ' .. tostring(item.message) .. '\n')
+            end
         end
         for _, item in ipairs(jass.errors) do
             if item.line then

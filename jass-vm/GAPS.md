@@ -1,6 +1,6 @@
 # VM 缺口清单（离线代码检查视角）
 
-快照：`feat/jass-vm-dll` @ `8e47432`（2026-12-24）。
+快照：`feat/jass-vm-dll`（2026-12-24，离线检查 + 核心 common.j 集成之后）。
 目标：不启动 Warcraft，尽可能完整地检查地图代码。
 
 ## 当前已经内置到 VM 的内容
@@ -12,7 +12,10 @@
 - `vm:check`：对 common.j + 调用方扩展 prelude + `war3map.j` 做不执行的
   语法/类型/名称/参数/重复声明检查。
 - `run.cmd <script.lua> --check`：递归检查项目/`--path`/`--map` 下 Lua 语法，
-  自动发现 `war3map.j` 并做上述 JASS 检查。
+  校验字面量 `require` 目标，自动发现 `war3map.j` 并做上述 JASS 检查。
+- `Host::build_natives` 默认注册 75 个纯 common.j 实现；`Engine::load_with_common`
+  自动带上内置 common.j；`jass-vm` CLI 默认 prelude 已改为内置 common.j +
+  `prelude/host_extras.j`（`Print`、`GetGameTime`）。
 
 ## 缺口 1：1.32.8 API 声明不完整（离线检查的主要缺口）
 
@@ -72,33 +75,32 @@ VM 内，则需要按子系统迁移状态模型。
 5. `common_unit`（295，依赖单位/世界状态，最大）；
 6. `common_ui`（208，部分仅表现层/可安全默认值，但测试会检查 Lua 状态）。
 
-## 缺口 3：VM 核心尚未自动使用内置 common.j
+## 原缺口 3（已补齐）：核心 VM 自动使用内置 common.j
 
-内置 `common.j` 与 75 个纯函数目前只在 **DLL bridge**（`vm:load` 自动加载
-common.j，并为纯函数跳过 Lua hook）和 `check_with_common` 中生效。
+- `Host::build_natives` 现在默认注册 75 个纯 common.j 实现；DLL bridge 不再单独
+  注册纯函数，只负责跳过这些名字的 Lua hook。
+- 新增 `Engine::load_with_common`：自动把内置 common.j 放到 sources 最前面，
+  Rust 嵌入方可直接使用内置 common.j，无需 SIM/Lua hook。
+- `jass-vm` CLI 默认 prelude 已从最小 `prelude/core.j` 改为内置 common.j +
+  `prelude/host_extras.j`（`Print`、`GetGameTime`）；`--prelude` 或 `--no-core`
+  仍可选择自己的 prelude 或禁用默认 prelude。
 
-- Rust 核心 `Engine::load` / `Host::build_natives` 不会自动加载内置 common.j，
-  也不会自动注册 75 个纯函数；`jass-vm` CLI 默认仍加载 `prelude/core.j`
-  （53 个 native），而不是内置 common.j。
-- `Host` 自带 58 个 native 名称：56 个 common 名（其中 23 个与纯函数重叠，
-  33 个是 timer/trigger/player/random/time 等状态型）+ 2 个非 common
-  （`Print`、`GetGameTime`）。
-- 在 SIM 集成里，33 个状态型 Host builtin 中除 `ExecuteFunc` /
-  `TriggerSleepAction` 保留外，其余都被 Lua hook 覆盖；Host 的 timer/trigger/
-  player 状态与 SIM 的 Lua 状态并不共享。
+仍需注意的运行期边界：
+
+- `Host` 自带 33 个状态型 common 名（timer/trigger/player/random/time 等）；
+  SIM 集成时其中除 `ExecuteFunc` / `TriggerSleepAction` 保留外，其余被 Lua hook
+  覆盖，Host 的 timer/trigger/player 状态与 SIM 的 Lua 状态并不共享。
 - `TriggerSleepAction` 仍未与 SIM 调度器合并；`ExecuteFunc` /
   `TriggerSleepAction` 是保留内置，不能通过 `vm:register_native` 覆盖。
 
-如果要让 `jass-vm` 本身（不只是 DLL 桥接）成为“自带 common.j 的 JASS 虚拟机”，
-需要把内置 common.j / 纯函数注册下沉到 `Engine`/`Host`，并决定 CLI 默认是否
-使用内置目录；否则 Rust CLI/嵌入方仍需手动传 prelude 或调用
-`register_pure_natives`。
-
 ## 缺口 4：静态检查边界
 
-- `run --check` 的 Lua 部分只有 `loadfile` 语法检查：不解析/验证 `require`
-  目标是否存在，不检查未定义全局、动态加载、运行时逻辑；这些仍需 `--time 0`
-  或定向测试。
+- `run --check` 的 Lua 部分会做 `loadfile` 语法检查，并用轻量词法扫描校验
+  **字面量 `require` 目标**（`require 'x'`、`require("x")`、`require [[x]]`，
+  搜索顺序与 `Runtime:add_script_path` 的脚本目录/`--path`/`package.path` 一致；
+  SIM 启动时预装的 `sim`、`jass.*`、`network` 等模块视为可解析）。
+  注释/字符串内的 require 不算；动态 `require(variable)`、`pcall(require, 'x')`
+  等间接形式不检查；未定义全局、运行时语义仍需 `--time 0` 或定向测试。
 - JASS 检查不检查“声明的 native 是否有实现”（这对离线检查是合理的），
   也不执行全局初始化；它检查的是语法/类型/名称/参数/重复声明。
 - `vm:check` 的扩展 prelude 由调用方提供；`run --check` 自动从
@@ -108,13 +110,10 @@ common.j，并为纯函数跳过 Lua hook）和 `check_with_common` 中生效。
   已把这些名字声明为 native，会与脚本内实现发生重复声明；这种“整包脚本”场景
   需要单独处理。
 
-## 下一步优先级（按“离线检查”目标）
+## 下一步优先级
 
 1. **P0**：补 1.32.8 的 common.j / Blizzard.j 声明目录，并提供版本选择
    （至少让 `--check` 可按地图版本使用 1.27 或 1.32 目录）。
-2. **P1**：把内置 common.j + 纯函数注册下沉到核心 `Engine`/`Host`，
-   让 `jass-vm` CLI/嵌入方不依赖 SIM 也能默认完整检查。
-3. **P1**：`--check` 的 Lua 检查增强（至少验证静态 `require` 目标）。
-4. **P2**：状态型 common 实现迁移（若最终要求执行也在 VM；
+2. **P2**：状态型 common 实现迁移（若最终要求执行也在 VM；
    按上面的 1→6 顺序）。
-5. **P2**：`TriggerSleepAction` 与 SIM 调度器合并；决定保留 native 的覆盖方式。
+3. **P2**：`TriggerSleepAction` 与 SIM 调度器合并；决定保留 native 的覆盖方式。

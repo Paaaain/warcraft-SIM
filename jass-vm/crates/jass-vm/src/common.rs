@@ -16,6 +16,10 @@ use ow3_jass::vm::{NativeFn, Natives, RuntimeError, Vm};
 /// from `data/api_db.lua` by `Prelude.build_common(db)`.
 pub const COMMON_PRELUDE: &str = include_str!("common.j");
 
+/// Host-level extensions that are not part of common.j (`Print`, `GetGameTime`).
+/// Used by the CLI's default embedded prelude.
+pub const HOST_EXTRAS: &str = include_str!("../../../prelude/host_extras.j");
+
 /// `(name, return type)` of the `Convert*` enum helpers that are part of the
 /// common.j surface. These are pure integer-to-handle wrappers.
 const CONVERTS: &[(&str, &str)] = &[
@@ -122,10 +126,6 @@ fn real_arg(args: &[Value], index: usize) -> u32 {
     }
 }
 
-fn real_f64(args: &[Value], index: usize) -> f64 {
-    f64::from(f32::from_bits(real_arg(args, index)))
-}
-
 fn str_arg(args: &[Value], index: usize) -> Option<&str> {
     match args.get(index) {
         Some(Value::String(Some(text))) => Some(text.as_ref()),
@@ -160,6 +160,21 @@ fn string_to_fourcc(value: &str) -> i32 {
         return 0;
     }
     i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn parse_s2i(text: &str) -> i32 {
+    let text = text.trim_start_matches(' ');
+    let (negative, digits) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let mut value: i64 = 0;
+    for byte in digits.bytes().take_while(u8::is_ascii_digit) {
+        value = (value * 10 + i64::from(byte - b'0')).min(i64::from(i32::MAX) + 1);
+    }
+    let value = if negative { -value } else { value };
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// Register the pure common.j functions on a VM native table. Existing Host
@@ -201,35 +216,22 @@ pub fn register_pure_natives(natives: &mut Natives) {
         Some(Value::Integer(ow3_math::r2i(real_arg(args, 0))))
     });
     reg!("native S2I takes string s returns integer", |args| {
-        let text = str_arg(args, 0).unwrap_or("").trim();
-        let value = text
-            .parse::<f64>()
-            .ok()
-            .map(|value| value.floor() as i32)
-            .unwrap_or(0);
-        Some(Value::Integer(value))
+        Some(Value::Integer(parse_s2i(str_arg(args, 0).unwrap_or(""))))
     });
     reg!("native R2S takes real r returns string", |args| {
-        let value = real_f64(args, 0);
-        if value == value.trunc() && value.abs() < 1e15 {
-            string(format!("{:.0}.000", value))
-        } else {
-            string(format!("{:.3}", value))
-        }
+        string(ow3_math::r2sw(real_arg(args, 0), 0, 3))
     });
     reg!("native S2R takes string s returns real", |args| {
-        let value = str_arg(args, 0)
-            .unwrap_or("")
-            .trim()
-            .parse::<f64>()
-            .unwrap_or(0.0) as f32;
-        real(value.to_bits())
+        real(ow3_math::s2r(str_arg(args, 0).unwrap_or("")))
     });
     reg!(
         "native R2SW takes real r, integer width, integer precision returns string",
         |args| {
-            let precision = int_arg(args, 2).max(0) as usize;
-            string(format!("{:.*}", precision, real_f64(args, 0)))
+            string(ow3_math::r2sw(
+                real_arg(args, 0),
+                int_arg(args, 1),
+                int_arg(args, 2),
+            ))
         }
     );
 
@@ -279,12 +281,17 @@ pub fn register_pure_natives(natives: &mut Natives) {
         |args| {
             let source = str_arg(args, 0).unwrap_or("");
             let bytes = source.as_bytes();
+            let length = bytes.len();
             let start = int_arg(args, 1).max(0) as usize;
-            let stop = int_arg(args, 2).max(0) as usize;
-            let stop = stop.min(bytes.len());
-            if start >= stop || start >= bytes.len() {
+            if start >= length {
                 string("")
             } else {
+                let finish = int_arg(args, 2);
+                let stop = if finish < start as i32 {
+                    length
+                } else {
+                    (finish as usize).min(length)
+                };
                 string(String::from_utf8_lossy(&bytes[start..stop]).into_owned())
             }
         }

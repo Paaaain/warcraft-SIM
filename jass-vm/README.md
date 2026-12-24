@@ -41,7 +41,9 @@
   `TriggerAddAction`、`TriggerAddCondition`、`Condition`、`Filter`、
   `TriggerRegisterTimerEvent`、`TriggerExecute`、`TriggerEvaluate`、`EnableTrigger`、
   `DisableTrigger`、`IsTriggerEnabled`、`GetTriggeringTrigger`、`ExecuteFunc`。
-- 最小 `prelude/core.j` 声明了上述类型/native；有 `--prelude` 时不会自动加载它。
+- 默认加载内置 `common.j` + `prelude/host_extras.j`（仅 `Print`、`GetGameTime`；
+  `prelude/core.j` 保留给测试/最小嵌入示例）；有 `--prelude` 时不会自动加载内置
+  common.j，此时应传入完整 `Common.j` / `Blizzard.j`。
 - 未实现的 native：默认按声明返回类型填默认值（由 VM 计为 stub，CLI 会列出调用次数）；
   加 `--strict-natives` 可将缺失 native 变成加载错误。
 
@@ -148,6 +150,8 @@ Lua hook 时也能运行（`test` 中普通 JASS 脚本调用它们不会再进�
 
 JASS 集成里这些名字由 VM built-in 优先处理，Lua hook 不再覆盖；主分支 `main` 仍停留在
 `v1.0.0`（纯 Lua SIM），本阶段及后续改动只在 `feat/jass-vm-dll` 验证，稳定后再合并。
+从这一层开始，纯函数注册已下沉到 `Host::build_natives`（Rust 核心引擎也直接可用），
+CLI 默认 prelude 也已改为内置 common.j + host extras；DLL bridge 不再自行注册它们。
 依赖 SIM 世界状态的 common.j（单位、玩家、事件、UI、物编等）仍通过 VM 的 native
 API 由 Lua 绑定；后续按子系统迁移这些实现与状态。
 
@@ -173,17 +177,17 @@ cargo build --release
 cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc
 ```
 
-当前测试：**52 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
-集成 8 个、common 内置 2 个、check-only 1 个、HandleAllocator 1 个、CLI 3 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
+当前测试：**54 个** + 1 个 doctest（上游核心/词法/VM 35 个、数学 2 个、宿主/自定义 native
+集成 8 个、common 内置 2 个、check-only 1 个、核心 common 加载 1 个、HandleAllocator 1 个、CLI 4 个，其中 CLI 使用随附的真实 Lua 5.3 运行检查；另外通过集成分支 SIM 的
 292 个 Lua 集成检查验证 DLL 路径）。
 
-尚未补齐的 VM 项（1.32 API 目录、Lua 状态型 common、核心 VM 与 common.j 的
-结合、静态检查边界）见 [GAPS.md](GAPS.md)。
+尚未补齐的 VM 项（1.32 API 目录、状态型 common 实现、静态检查边界）见
+[GAPS.md](GAPS.md)。
 
 ## 命令行用法
 
 ```powershell
-# 使用内置 core prelude：递归、字符串、数学、计时器、TriggerSleepAction
+# 默认使用内置 common.j + host extras：I2S/R2S、计时器、TriggerSleepAction 等
 cargo run --release -- examples/hello.j --time 1
 
 # 触发器条件/动作
@@ -204,8 +208,8 @@ cargo run --release -- --prelude <Common.j> --prelude <Blizzard.j> --time 1 <war
 
 | 选项                   | 作用                                                                         |
 | ---------------------- | ---------------------------------------------------------------------------- |
-| `--prelude FILE`       | 先加载的前置 JASS 文件，可重复（顺序：`Common.j` → `Blizzard.j` → 地图脚本） |
-| `--no-core`            | 没有 `--prelude` 时不加载内置最小 prelude                                    |
+| `--prelude FILE`       | 先加载的前置 JASS 文件，可重复；一旦给出则不再加载内置 common.j              |
+| `--no-core`            | 没有 `--prelude` 时不加载内置 common.j + host extras                         |
 | `--entry NAME`         | 全局初始化后调用的入口（默认存在 `main` 时调用 `main`）                      |
 | `--time SECONDS`       | 入口线程之后继续处理计时器/触发器/休眠的最大虚拟秒数（默认 0）               |
 | `--max-events N`       | 最多处理的调度唤醒数（默认 100000，防止零延迟定时器死循环）                  |
@@ -231,6 +235,24 @@ cargo run --release -- --prelude <Common.j> --prelude <Blizzard.j> --time 1 <war
 ## 作为 Rust 库嵌入
 
 `crates/jass-vm/src/lib.rs` 暴露 `SourceFile`、`Engine`、`RunStats`：
+
+默认嵌入可以直接让核心 VM 自动带上内置 common.j（随后通常再传 non-common 扩展
+声明，例如 Blizzard.j/AI 的声明）：
+
+```rust
+use jass_vm::{Engine, SourceFile};
+
+let sources = [
+    SourceFile::from_path("Blizzard.declarations.j")?, // 可选：non-common 扩展声明
+    SourceFile::new("test.j", "function main takes nothing returns nothing\n call Print(I2S(42))\nendfunction"),
+];
+let mut engine = Engine::load_with_common(&sources, false)?;
+let stats = engine.run_entry(None, 1.0, 100_000)?;
+```
+
+`Engine::load_with_common` 自动把 `common.j` 放到 sources 最前面；`Host::build_natives`
+默认注册 75 个纯 common.j 实现，因此不再需要 SIM/Lua hook。需要自定义 prelude 的旧路径
+仍可使用 `Engine::load`：
 
 ```rust
 use jass_vm::{Engine, SourceFile};

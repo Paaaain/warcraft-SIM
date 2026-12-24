@@ -1371,6 +1371,11 @@ impl Host {
             }
         );
 
+        // Pure common.j helpers belong to the VM itself, not only to the Lua
+        // bridge. They override the older host approximations above so that
+        // Rust embedders and the CLI get the same Warcraft semantics.
+        crate::common::register_pure_natives(&mut natives);
+
         natives
     }
 }

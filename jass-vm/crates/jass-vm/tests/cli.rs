@@ -133,3 +133,41 @@ fn cli_checks_lua_syntax_and_detects_errors() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_default_check_uses_builtin_common_j() {
+    let dir = std::env::temp_dir().join("jass-vm-cli-common-default-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let good = dir.join("common_good.j");
+    std::fs::write(
+        &good,
+        "function main takes nothing returns nothing\n    call Print(I2S(StringLength(\"abc\")))\nendfunction\n",
+    )
+    .expect("write good");
+    let output = Command::new(binary())
+        .args(["--check", good.to_str().unwrap()])
+        .output()
+        .expect("check common script");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("checked 3 file(s) OK"), "{stdout}");
+
+    let bad = dir.join("common_bad.j");
+    std::fs::write(
+        &bad,
+        "function main takes nothing returns nothing\n    call NoSuchCommonFunction()\nendfunction\n",
+    )
+    .expect("write bad");
+    let output = Command::new(binary())
+        .args(["--check", bad.to_str().unwrap()])
+        .output()
+        .expect("check bad common script");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("unknown function 'NoSuchCommonFunction'"),
+        "{stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

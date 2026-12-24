@@ -45,13 +45,17 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   take precedence, and unbound names fall back to the generic hook.
 - **Built-in common.j declarations/types/constants**: `jass-vm/src/common.j` contains 93
   handle types, 1162 native declarations and 426 constants; `vm:load` always loads it first,
-  so an empty Lua prelude can still use common.j types and enum constants.
+  so an empty Lua prelude can still use common.j types and enum constants. The core `Host`
+  now registers the 75 pure functions by default; `Engine::load_with_common` and the
+  `jass-vm` CLI default prelude also use built-in common.j (plus `Print`/`GetGameTime`
+  host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
   instead of the Lua hook. Stateful common.j natives are still bound from Lua through the
   VM native API for now. These changes live on `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
+  validates literal `require` targets,
   then finds `war3map.j` and runs full JASS syntax/type/name validation (unknown functions,
   arity/argument types, duplicate declarations, returns, …). JASS validation uses the
   VM-built `common.j` plus API-database extension declarations, needs no installed
@@ -90,7 +94,7 @@ errors/strict leaks, `2` usage or environment error.
 
 | Option | Purpose |
 | --- | --- |
-| `--check` | Offline check without executing: recursive Lua syntax + JASS syntax/type/name validation of `war3map.j` |
+| `--check` | Offline check without executing: recursive Lua syntax + literal require targets + JASS syntax/type/name validation of `war3map.j` |
 | `--time N` | Advance N virtual seconds after loading |
 | `--warmup N` | Advance N seconds before taking the leak baseline |
 | `--sample N` | Sample handle counts every N seconds |
