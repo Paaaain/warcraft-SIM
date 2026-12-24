@@ -187,6 +187,23 @@ const BRIDGE_STATEFUL_NATIVES: &[&str] = &[
     "SetCineFilterEndColor",
     "SetCineFilterStartUV",
     "SetCineFilterEndUV",
+    "SetSoundVolume",
+    "SetSoundChannel",
+    "SetSoundPitch",
+    "SetSoundPosition",
+    "SetSoundDistances",
+    "SetSoundDistanceCutoff",
+    "SetSoundConeAngles",
+    "SetSoundConeOrientation",
+    "SetSoundVelocity",
+    "SetSoundParamsFromLabel",
+    "SetSoundDuration",
+    "GetSoundDuration",
+    "RegisterStackedSound",
+    "UnregisterStackedSound",
+    "AttachSoundToUnit",
+    "GetSoundIsLoading",
+    "GetSoundFileDuration",
 ];
 
 #[derive(Clone, Debug)]
@@ -4906,6 +4923,312 @@ fn register_bridge_stateful_natives(table: &mut ow3_jass::vm::Natives, shared: &
             ),
         );
     }
+    let sound_volume_shared = shared.clone();
+    table.register(
+        "native SetSoundVolume takes sound soundHandle, integer volume returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_volume_shared.set_object_int(
+                    handle_id_value(args.first()) as u32,
+                    "volume",
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_channel_shared = shared.clone();
+    table.register(
+        "native SetSoundChannel takes sound soundHandle, integer channel returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_channel_shared.set_object_int(
+                    handle_id_value(args.first()) as u32,
+                    "channel",
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_pitch_shared = shared.clone();
+    table.register(
+        "native SetSoundPitch takes sound soundHandle, real pitch returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_pitch_shared.set_object_real(
+                    handle_id_value(args.first()) as u32,
+                    "pitch",
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_position_shared = shared.clone();
+    table.register(
+        "native SetSoundPosition takes sound soundHandle, real x, real y, real z returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                for (key, index) in [("x", 1), ("y", 2), ("z", 3)] {
+                    sound_position_shared.set_object_real(
+                        handle,
+                        key,
+                        f64::from(real_value(args.get(index))),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let sound_distances_shared = shared.clone();
+    table.register(
+        "native SetSoundDistances takes sound soundHandle, real minDist, real maxDist returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                sound_distances_shared.set_object_real(
+                    handle,
+                    "min_dist",
+                    f64::from(real_value(args.get(1))),
+                );
+                sound_distances_shared.set_object_real(
+                    handle,
+                    "max_dist",
+                    f64::from(real_value(args.get(2))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_cutoff_shared = shared.clone();
+    table.register(
+        "native SetSoundDistanceCutoff takes sound soundHandle, real cutoff returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_cutoff_shared.set_object_real(
+                    handle_id_value(args.first()) as u32,
+                    "cutoff",
+                    f64::from(real_value(args.get(1))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_cone_angles_shared = shared.clone();
+    table.register(
+        "native SetSoundConeAngles takes sound soundHandle, real inside, real outside, integer outsideVolume returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                sound_cone_angles_shared.set_object_real(
+                    handle,
+                    "cone_inside",
+                    f64::from(real_value(args.get(1))),
+                );
+                sound_cone_angles_shared.set_object_real(
+                    handle,
+                    "cone_outside",
+                    f64::from(real_value(args.get(2))),
+                );
+                sound_cone_angles_shared.set_object_int(
+                    handle,
+                    "cone_volume",
+                    int_value(args.get(3)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_cone_orientation_shared = shared.clone();
+    table.register(
+        "native SetSoundConeOrientation takes sound soundHandle, real x, real y, real z returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                for (suffix, index) in [("1", 1), ("2", 2), ("3", 3)] {
+                    sound_cone_orientation_shared.set_object_real(
+                        handle,
+                        &format!("cone_orientation:{suffix}"),
+                        f64::from(real_value(args.get(index))),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let sound_velocity_shared = shared.clone();
+    table.register(
+        "native SetSoundVelocity takes sound soundHandle, real x, real y, real z returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                for (suffix, index) in [("1", 1), ("2", 2), ("3", 3)] {
+                    sound_velocity_shared.set_object_real(
+                        handle,
+                        &format!("velocity:{suffix}"),
+                        f64::from(real_value(args.get(index))),
+                    );
+                }
+                Ok(None)
+            },
+        ),
+    );
+    let sound_label_shared = shared.clone();
+    table.register(
+        "native SetSoundParamsFromLabel takes sound soundHandle, string soundLabel returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_label_shared.set_object_str(
+                    handle_id_value(args.first()) as u32,
+                    "label",
+                    &string_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_duration_shared = shared.clone();
+    table.register(
+        "native SetSoundDuration takes sound soundHandle, integer duration returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_duration_shared.set_object_int(
+                    handle_id_value(args.first()) as u32,
+                    "duration_ms",
+                    int_value(args.get(1)),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_get_duration_shared = shared.clone();
+    table.register(
+        "native GetSoundDuration takes sound soundHandle returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let duration = match sound_get_duration_shared
+                    .object_field(handle_id_value(args.first()) as u32, "duration_ms")
+                {
+                    Some(FieldValue::Int(value)) => value,
+                    Some(FieldValue::Real(value)) => value as i64,
+                    _ => 0,
+                };
+                Ok(Some(Value::Integer(duration as i32)))
+            },
+        ),
+    );
+    let sound_register_stacked_shared = shared.clone();
+    table.register(
+        "native RegisterStackedSound takes sound soundHandle, boolean byPosition, real rectWidth, real rectHeight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let handle = handle_id_value(args.first()) as u32;
+                sound_register_stacked_shared.set_object_bool(handle, "stacked", true);
+                sound_register_stacked_shared.set_object_bool(
+                    handle,
+                    "stacked_by_position",
+                    bool_value(args.get(1)),
+                );
+                sound_register_stacked_shared.set_object_real(
+                    handle,
+                    "stacked_rect_width",
+                    f64::from(real_value(args.get(2))),
+                );
+                sound_register_stacked_shared.set_object_real(
+                    handle,
+                    "stacked_rect_height",
+                    f64::from(real_value(args.get(3))),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_unregister_stacked_shared = shared.clone();
+    table.register(
+        "native UnregisterStackedSound takes sound soundHandle, boolean byPosition, real rectWidth, real rectHeight returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_unregister_stacked_shared.set_object_bool(
+                    handle_id_value(args.first()) as u32,
+                    "stacked",
+                    false,
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_attach_shared = shared.clone();
+    table.register(
+        "native AttachSoundToUnit takes sound soundHandle, unit whichUnit returns nothing",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                sound_attach_shared.set_object_int(
+                    handle_id_value(args.first()) as u32,
+                    "unit",
+                    i64::from(handle_id_value(args.get(1)) as u32),
+                );
+                Ok(None)
+            },
+        ),
+    );
+    let sound_loading_shared = shared.clone();
+    table.register(
+        "native GetSoundIsLoading takes sound soundHandle returns boolean",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let _ =
+                    sound_loading_shared.object_field(handle_id_value(args.first()) as u32, "file");
+                Ok(Some(Value::Boolean(false)))
+            },
+        ),
+    );
+    let sound_file_duration_shared = shared.clone();
+    table.register(
+        "native GetSoundFileDuration takes string musicFileName returns integer",
+        Rc::new(
+            move |_vm: &mut ow3_jass::vm::Vm,
+                  args: &[Value]|
+                  -> Result<Option<Value>, RuntimeError> {
+                let _ = sound_file_duration_shared;
+                let _ = string_value(args.first());
+                Ok(Some(Value::Integer(0)))
+            },
+        ),
+    );
 }
 
 fn lua_value_to_jass(state: *mut c_void, index: c_int, type_name: &str) -> Result<Value, String> {

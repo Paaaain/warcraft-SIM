@@ -46,7 +46,7 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   内置 common.j（另加 `Print`/`GetGameTime` 两个宿主扩展）。
 - **common.j 纯函数已内置 VM（阶段一/二）**：75 个不依赖 SIM 世界状态的 common.j
   native（`Convert*`、转换/字符串/数学、`GetHandleId` 等）由 Rust VM 直接执行，JASS
-  调用不再经过 Lua hook；状态型 common 除已迁移的 276 个外仍暂由 VM native API
+  调用不再经过 Lua hook；状态型 common 除已迁移的 293 个外仍暂由 VM native API
   绑定 SIM；另有 9 个 core 非状态存档/放置/常量桩已迁入 bridge。当前改动仅在
   `feat/jass-vm-dll`，`main` 保持 `v1.0.0`。
 - **状态型 common 迁移：RNG 切片**：`SetRandomSeed` / `GetRandomInt` / `GetRandomReal`
@@ -119,6 +119,9 @@ JASS 的词法、语法、类型检查、字节码执行与全局变量由 Rust 
   object-field 存储（固定状态 id），22 个 PlayMusic*/SetMusic*/CineFilter* 函数由 bridge
   执行；`ctx.game.music` 与 `ctx.game.cine_filter` 保留透明字段/颜色/UV/map_music 代理，
   并在安装时初始化以兼容 JASS-first 访问。
+- **状态型 common 迁移：sound 切片**：sound 的全部音频属性、位置/cone/velocity/stacked
+  与调度字段迁入通用 object-field 存储；17 个 SetSound*/GetSound*/RegisterStackedSound/
+  AttachSoundToUnit 函数由 bridge 执行；Lua 调度/销毁逻辑经同一透明代理读写 VM 字段。
 - **离线代码检查（不启动 Warcraft、不执行脚本）**：`run.cmd <脚本> --check` 会递归
   检查主脚本目录、`--path` 与 `--map` 下所有 `.lua` 的语法，校验字面量 `require`
   目标，并自动发现 `war3map.j`

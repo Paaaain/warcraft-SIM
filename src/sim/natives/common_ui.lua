@@ -467,6 +467,49 @@ local function make_cine_filter_state_proxy(ctx)
     return state
 end
 
+-- Sound state lives in the generic object-field store. Scheduling fields
+-- (playing/started_at/position_ms/duration_ms/kill_seq) are read/written by
+-- the Lua scheduler through this proxy; simple property setters are bridged.
+local function make_sound_state(ctx, handle_id)
+    local vm = ctx.handle.vm
+    local function vector_get(prefix)
+        return {
+            vm:obj_get_field(handle_id, prefix .. '1') or 0.0,
+            vm:obj_get_field(handle_id, prefix .. '2') or 0.0,
+            vm:obj_get_field(handle_id, prefix .. '3') or 0.0,
+        }
+    end
+    return setmetatable({}, {
+        __index = function(t, key)
+            if key == 'cone_orientation' then return vector_get('cone_orientation:') end
+            if key == 'velocity' then return vector_get('velocity:') end
+            if key == 'unit' then
+                local id = vm:obj_get_field(handle_id, 'unit')
+                if id == nil or id == 0 then return nil end
+                local rec = ctx.handle:rec_of(id)
+                return rec and ctx.handle:wrap(rec) or nil
+            end
+            return vm:obj_get_field(handle_id, key)
+        end,
+        __newindex = function(t, key, value)
+            if key == 'cone_orientation' or key == 'velocity' then
+                local prefix = key == 'cone_orientation' and 'cone_orientation:'
+                    or 'velocity:'
+                for i = 1, 3 do
+                    vm:obj_set_field(handle_id, prefix .. i, value[i] or 0.0)
+                end
+                return
+            end
+            if key == 'unit' then
+                vm:obj_set_field(handle_id, 'unit',
+                    value and ctx.handle:id_of(value) or nil)
+                return
+            end
+            vm:obj_set_field(handle_id, key, value)
+        end,
+    })
+end
+
 --- 销毁“由父对象拥有”的子句柄；已销毁/为 nil 时安全跳过
 local function destroy_child(ctx, child)
     if child == nil then return end
@@ -1591,24 +1634,32 @@ function R.install(ctx, api)
     --     （时长未知时按 1 秒估算，因此调用后需要推进虚拟时间）。
     -------------------------------------------------------------------
     local function new_sound(fields)
-        fields.volume = 127
-        fields.channel = 0
-        fields.pitch = 1.0
-        fields.x, fields.y, fields.z = 0.0, 0.0, 0.0
-        fields.min_dist, fields.max_dist, fields.cutoff = 0.0, 0.0, 0.0
-        fields.cone_inside, fields.cone_outside, fields.cone_volume = 0.0, 0.0, 0
-        fields.cone_orientation = { 0.0, 0.0, 0.0 }
-        fields.velocity = { 0.0, 0.0, 0.0 }
-        fields.playing = false
-        fields.started_at = nil
-        fields.position_ms = 0
-        fields.play_count = 0
-        fields.kill_when_done = false
-        fields.kill_seq = 0
-        fields.duration_ms = 0
-        fields.unit = nil
-        fields.stacked = false
-        return ctx.handle:create('sound', fields)
+        local sound = ctx.handle:create('sound', {})
+        local rec = ctx.handle:rec_of(sound)
+        local st = make_sound_state(ctx, rec.id)
+        rec.state = st
+        st.volume = 127
+        st.channel = 0
+        st.pitch = 1.0
+        st.x, st.y, st.z = 0.0, 0.0, 0.0
+        st.min_dist, st.max_dist, st.cutoff = 0.0, 0.0, 0.0
+        st.cone_inside, st.cone_outside, st.cone_volume = 0.0, 0.0, 0
+        st.cone_orientation = { 0.0, 0.0, 0.0 }
+        st.velocity = { 0.0, 0.0, 0.0 }
+        st.playing = false
+        st.started_at = nil
+        st.position_ms = 0
+        st.play_count = 0
+        st.kill_when_done = false
+        st.kill_seq = 0
+        st.duration_ms = 0
+        st.unit = nil
+        st.stacked = false
+        st.stacked_by_position = false
+        st.stacked_rect_width = 0.0
+        st.stacked_rect_height = 0.0
+        for key, value in pairs(fields) do st[key] = value end
+        return sound
     end
 
     local function sound_remaining(st)

@@ -51,7 +51,7 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   host extras).
 - **Built-in common.j pure functions (phases 1–2)**: 75 stateless common.j natives
   (`Convert*`, conversions, strings, math, `GetHandleId`, …) execute inside the Rust VM
-  instead of the Lua hook. Apart from the 276 migrated stateful natives, stateful
+  instead of the Lua hook. Apart from the 293 migrated stateful natives, stateful
   common.j natives are still bound from Lua through the VM native API for now. Nine core
   non-stateful save/placement/constant stubs were also moved into the bridge. These changes live on
   `feat/jass-vm-dll`; `main` stays at `v1.0.0`.
@@ -141,6 +141,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   filter state now lives in the generic object-field store under fixed state ids; 22
   PlayMusic*/SetMusic*/CineFilter* natives run in the bridge, with transparent music and
   cine_filter proxies initialized at install time for JASS-first access.
+- **Stateful common migration: sound slice**: all sound audio properties, placement/cone/
+  velocity/stacked fields and scheduling fields now live in the generic object-field
+  store; 17 SetSound*/GetSound*/RegisterStackedSound/AttachSoundToUnit natives run in the
+  bridge while Lua scheduling/destroy logic uses the same transparent proxy.
 - **Offline code check (no Warcraft, no script execution)**: `run.cmd <script> --check`
   recursively syntax-checks every `.lua` under the entry directory, `--path` and `--map`,
   validates literal `require` targets,
