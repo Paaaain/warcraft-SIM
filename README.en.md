@@ -38,6 +38,10 @@ JASS lexing, parsing, type checking, bytecode execution and global storage live 
   `src/sim/handle.lua` keeps only state/proxies/leak metadata and no longer increments
   counters; `sim/jass_vm.lua` shares one VM per runtime with `jass.globals`, so boot-time
   player handles are counted by the VM too.
+- **Lua native binding API for non-common functions**: `vm:register_native(name, callback)` /
+  `vm:unregister_native(name)` / `vm:registered_natives()` bind individual functions from
+  `japi`, Blizzard.j, common.ai and other non-`common.j` modules into the VM; per-name binds
+  take precedence, and unbound names fall back to the generic hook.
 - Full Rust source, tests and rebuild instructions are in [jass-vm/README.md](jass-vm/README.md).
   To rebuild the DLL: `cd jass-vm`, `rustup target add i686-pc-windows-msvc`,
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`, then copy/rename the

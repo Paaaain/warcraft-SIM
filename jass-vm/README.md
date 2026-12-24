@@ -95,11 +95,24 @@ local id, seq = vm:handle_alloc('unit')
 vm:handle_release(id)
 vm:handle_stats()  -- {created, destroyed, alive, max_id, next_id, counts}
 vm:handle_count('unit')
+
+-- 非 common.j 的 native 可通过 VM 的 Lua native API 逐个注册；
+-- 回调签名与 set_native_hook 相同，优先级高于通用 hook。
+vm:register_native('JapiCustom', function(name, args, info)
+    return 1 -- 可返回 (值, 可选警告)
+end)
+vm:registered_natives(); vm:unregister_native('JapiCustom')
 ```
 
 模块自己负责解析、检查、编译、执行、全局变量访问与 `set`/`call` 统计；宿主只经 hook 提供
 native 实现。`ExecuteFunc` 与 `TriggerSleepAction` 仍使用 VM 内置实现（其余同名 API native
 可以由 hook 覆盖）。Lua 层不复制 JASS 词法/语法/求值器。
+
+`vm:register_native(name, callback)` 把某个已声明的 native 绑定到独立 Lua 回调
+（`vm:unregister_native(name)` 移除并回退通用 hook；注册名可用
+`vm:registered_natives()` 查询）。回调的 `name, args, info` 与通用 hook 相同，
+返回 `(值, 可选警告)`。`ExecuteFunc` 与 `TriggerSleepAction` 是 VM 保留内置，
+不走该绑定。japi / Blizzard.j / common.ai 等非 common 模块由 Lua 侧注册到 VM。
 
 句柄的 ID 分配与计数也属于 VM 的 `jass-vm::HandleAllocator`（`crates/jass-vm/src/handles.rs`）：
 从 `0x100000` 起分配、不复用 ID，维护 created/destroyed/alive/max 与按类型 counts。

@@ -430,6 +430,69 @@ unsafe extern "C" fn lua_handle_stats(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_register_native(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "native name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let kind = unsafe { lua_type(state, 3) };
+    if kind != LUA_TFUNCTION && kind != LUA_TNIL {
+        return unsafe { push_error(state, "native callback must be a function or nil") };
+    }
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let old = bridge.shared.native_refs.borrow_mut().remove(&name);
+    if let Some(old_ref) = old {
+        unsafe { luaL_unref(state, LUA_REGISTRYINDEX, old_ref) };
+    }
+    if kind != LUA_TNIL {
+        unsafe { lua_pushvalue(state, 3) };
+        let reference = unsafe { luaL_ref(state, LUA_REGISTRYINDEX) };
+        bridge
+            .shared
+            .native_refs
+            .borrow_mut()
+            .insert(name, reference);
+    }
+    unsafe { lua_pushboolean(state, 1) };
+    1
+}
+
+unsafe extern "C" fn lua_unregister_native(state: *mut c_void) -> c_int {
+    let name = match unsafe { read_string_argument(state, 2, "native name") } {
+        Ok(value) => value,
+        Err(message) => return unsafe { push_error(state, &message) },
+    };
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let old = bridge.shared.native_refs.borrow_mut().remove(&name);
+    let removed = old.is_some();
+    if let Some(old_ref) = old {
+        unsafe { luaL_unref(state, LUA_REGISTRYINDEX, old_ref) };
+    }
+    unsafe { lua_pushboolean(state, i32::from(removed)) };
+    1
+}
+
+unsafe extern "C" fn lua_registered_natives(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    let mut names: Vec<String> = bridge.shared.native_refs.borrow().keys().cloned().collect();
+    names.sort();
+    unsafe {
+        lua_createtable(state, names.len() as c_int, 0);
+        let table = lua_gettop(state);
+        for (index, name) in names.iter().enumerate() {
+            push_str(state, name);
+            lua_rawseti(state, table, (index + 1) as i64);
+        }
+    }
+    1
+}
+
 unsafe fn set_module_function(
     state: *mut c_void,
     module: c_int,
@@ -455,6 +518,9 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         lua_setfield(state, module, b"new\0".as_ptr().cast::<c_char>());
 
         set_module_function(state, module, "set_native_hook", lua_set_native_hook);
+        set_module_function(state, module, "register_native", lua_register_native);
+        set_module_function(state, module, "unregister_native", lua_unregister_native);
+        set_module_function(state, module, "registered_natives", lua_registered_natives);
         set_module_function(state, module, "load", lua_load);
         set_module_function(state, module, "call_name", lua_call_name);
         set_module_function(state, module, "call_index", lua_call_index);

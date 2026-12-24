@@ -27,6 +27,9 @@ const RESERVED_NATIVES: &[&str] = &["ExecuteFunc", "TriggerSleepAction"];
 pub struct Shared {
     pub lua: *mut c_void,
     pub hook_ref: Cell<i32>,
+    /// Per-name Lua callbacks registered through `vm:register_native`.
+    /// They take precedence over the generic native hook.
+    pub native_refs: RefCell<HashMap<String, i32>>,
     pub warnings: RefCell<Vec<String>>,
 }
 
@@ -35,6 +38,7 @@ impl Shared {
         Rc::new(Self {
             lua,
             hook_ref: Cell::new(-1),
+            native_refs: RefCell::new(HashMap::new()),
             warnings: RefCell::new(Vec::new()),
         })
     }
@@ -560,8 +564,9 @@ fn invoke_hook(
     arguments: &[Value],
 ) -> Result<Option<Value>, String> {
     let state = shared.lua;
-    let hook_ref = shared.hook_ref.get();
-    if hook_ref < 0 {
+    let binding = shared.native_refs.borrow().get(&spec.name).copied();
+    let callback_ref = binding.unwrap_or_else(|| shared.hook_ref.get());
+    if callback_ref < 0 {
         return Err(format!("native '{}' has no Lua hook", spec.name));
     }
     let base = unsafe { lua_gettop(state) };
@@ -569,7 +574,7 @@ fn invoke_hook(
         return Err("Lua stack overflow in native hook".to_string());
     }
     unsafe {
-        lua_rawgeti(state, LUA_REGISTRYINDEX, i64::from(hook_ref));
+        lua_rawgeti(state, LUA_REGISTRYINDEX, i64::from(callback_ref));
         push_str(state, &spec.name);
         lua_createtable(state, arguments.len() as c_int, 0);
         let args_table = lua_gettop(state);

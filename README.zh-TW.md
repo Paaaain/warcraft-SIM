@@ -35,6 +35,9 @@ JASS 的詞法、語法、型別檢查、位元組碼執行與全域變數由 Ru
   `handle_alloc`／`handle_release`／`handle_stats`／`handle_count`。`src/sim/handle.lua`
   只保留句柄狀態、代理與洩漏定位，不再於 Lua 內累加計數；`sim/jass_vm.lua` 讓每個
   runtime 與 `jass.globals` 共用同一個 VM，啟動期的 player 句柄也由 VM 計數。
+- **非 common native 的 Lua 綁定 API**：`vm:register_native(name, callback)`／
+  `vm:unregister_native(name)`／`vm:registered_natives()` 可把 `japi`、Blizzard.j、
+  common.ai 等非 `common.j` 函式註冊進 VM（逐函式優先，未綁定名稱回退通用 hook）。
 - 完整 Rust 原始碼、測試與重建方式見 [jass-vm/README.md](jass-vm/README.md)。重建 DLL：
   `cd jass-vm` → `rustup target add i686-pc-windows-msvc` →
   `cargo build --release -p jass-vm-lua --target i686-pc-windows-msvc`，把產生的
