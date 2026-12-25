@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "bignum-ffi"
+version = "0.1.0"
+
+[[package]]
+name = "jass-check-ffi"
+version = "0.1.0"
+dependencies = [
+ "jass-vm",
+]
+
+[[package]]
 name = "jass-vm"
 version = "0.1.0"
 dependencies = [

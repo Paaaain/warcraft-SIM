@@ -204,6 +204,11 @@ x86 DLL，不链接 lua53/lua54，目录内自带 `xlsx.lua`（`ffi.load` + `ffi
 解码）和示例；C ABI 为 `xlsx_read_json(path)` / `xlsx_read_json_len(path, out_len)` /
 `xlsx_free(ptr)` / `xlsx_version()` / `xlsx_lua_compat()` / `xlsx_last_error()`。
 
+同目录还有两个纯 C ABI 的 FFI 包：`crates/bignum-ffi` → `ffi/bignum_lua53_x86/`、
+`ffi/bignum_lua54_x86/`（大整数模幂/SHA-1，兼容 `jass.bignum` API）；以及
+`crates/jass-check-ffi` → `ffi/jass_check_lua53_x86/`、`ffi/jass_check_lua54_x86/`
+（复用 `jass_vm::check_with_common`，返回 JSON 诊断，不执行脚本）。
+
 ### 状态型 common：RNG 切片
 
 `SetRandomSeed`、`GetRandomInt`、`GetRandomReal` 已从 Lua hook 迁到 VM bridge：

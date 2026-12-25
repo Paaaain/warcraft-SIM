@@ -1,0 +1,20 @@
+[package]
+name = "bignum-ffi"
+description = "Pure C ABI DLL for unsigned big-int modular exponentiation and SHA-1 (Lua FFI friendly)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "bignum"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+lua53 = []
+lua54 = []
+
+[lints]
+workspace = true

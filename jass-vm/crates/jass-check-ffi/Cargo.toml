@@ -1,0 +1,23 @@
+[package]
+name = "jass-check-ffi"
+description = "Pure C ABI DLL exposing JASS parse/type-check diagnostics from jass-vm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "jass_check"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+lua53 = []
+lua54 = []
+
+[dependencies]
+jass-vm = { path = "../jass-vm" }
+
+[lints]
+workspace = true

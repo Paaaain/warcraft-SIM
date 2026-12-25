@@ -1,7 +1,7 @@
-# XLSX Reader — Lua FFI 独立分发包（x86）
+# SIM Lua FFI 独立分发包（x86）
 
 给**其他 Lua 项目**通过 `ffi` 模块加载的版本。与自己工程里的 `libxl.excel` /
-`luaopen_libxl_excel` C 模块不同：这两个包是**纯 C ABI DLL**，不链接 `lua53.dll` /
+`luaopen_libxl_excel` C 模块不同：这些包是**纯 C ABI DLL**，不链接 `lua53.dll` /
 `lua54.dll`，只用 `ffi.load` + `ffi.cdef` 调用。DLL 是 32 位 x86（`i686-pc-windows-msvc`）。
 
 ## 目录（单独列出）
@@ -10,9 +10,13 @@
 | --- | --- | --- | --- |
 | Lua 5.3 x86 + ffi | `ffi/xlsx_reader_lua53_x86/` | `xlsx_reader.dll`（`xlsx_lua_compat()` = `lua53 x86`） | `xlsx.lua` |
 | Lua 5.4 x86 + ffi | `ffi/xlsx_reader_lua54_x86/` | `xlsx_reader.dll`（`xlsx_lua_compat()` = `lua54 x86`） | `xlsx.lua` |
+| Lua 5.3 x86 + ffi | `ffi/bignum_lua53_x86/` | `bignum.dll`（`bignum_lua_compat()` = `lua53 x86`） | `bignum.lua` |
+| Lua 5.4 x86 + ffi | `ffi/bignum_lua54_x86/` | `bignum.dll`（`bignum_lua_compat()` = `lua54 x86`） | `bignum.lua` |
+| Lua 5.3 x86 + ffi | `ffi/jass_check_lua53_x86/` | `jass_check.dll`（`jass_check_lua_compat()` = `lua53 x86`） | `jass_check.lua` |
+| Lua 5.4 x86 + ffi | `ffi/jass_check_lua54_x86/` | `jass_check.dll`（`jass_check_lua_compat()` = `lua54 x86`） | `jass_check.lua` |
 
-两个 DLL 是分别用各自 Cargo feature 编译的独立产物，DLL 里带有对应的
-`xlsx_lua_compat` 标记；因为走 FFI 纯 C ABI，它们都适用于 x86 的 LuaJIT 风格
+每个 DLL 是分别用各自 Cargo feature 编译的独立产物，DLL 里带有对应的
+`*_lua_compat` 标记；因为走 FFI 纯 C ABI，它们都适用于 x86 的 LuaJIT 风格
 `ffi`（`ffi.load` / `ffi.cdef` / `ffi.string` / `ffi.new` / `ffi.copy`）环境。
 
 ## 用法
@@ -76,6 +80,51 @@ JSON 数组里的 `null` 会保留为 `xlsx.json_null` 占位（用 `xlsx.is_nul
 
 完整字段与功能边界见 [`../jass-vm/crates/xlsx-reader/README.md`](../jass-vm/crates/xlsx-reader/README.md)。
 
+## bignum（大整数模幂 + SHA-1）
+
+对应 SIM 的 `jass.bignum`，两个版本位于 `ffi/bignum_lua53_x86/`、`ffi/bignum_lua54_x86/`：
+
+```lua
+local bn = require 'bignum'
+local a = bn.new(bn.bin('00000005'))
+local e = bn.new(bn.bin('00000075'))
+local m = bn.new(bn.bin('00000013'))
+print(bn.hex(tostring(a:powmod(e, m))))  --> 01
+print(bn.hex(bn.sha1('abc')))            --> A9993E364706816ABA3E25717850C26C9CD0D89D
+```
+
+提供 `hex(binary)`、`bin(hex)`、`new(binary)`、`sha1(data)`，以及
+`big:powmod(exponent, modulus)`、`tostring`、`#`、`==`；语义与 `jass.bignum` 一致
+（二进制小端，十六进制大端）。C ABI：
+`bignum_version`、`bignum_lua_compat`、`bignum_last_error`、
+`bignum_sha1(data,len,out20)`、`bignum_powmod(base,blen,exp,elen,mod,mlen,out,out_cap)`。
+
+## jass_check（JASS 解析/类型检查）
+
+复用 Rust VM 的 `check_with_common`，把 JASS 诊断能力做成纯 C ABI DLL，位于
+`ffi/jass_check_lua53_x86/`、`ffi/jass_check_lua54_x86/`：
+
+```lua
+local jc = require 'jass_check'
+local r, err = jc.check(script_text, extension_prelude)  -- prelude 可省略/为 nil
+if not r then error(err) end
+if r.ok then
+    print(r.files, r.functions, r.globals)
+else
+    for _, d in ipairs(r.diagnostics) do
+        print(d.file, d.line, d.column, d.message)
+    end
+end
+local r2 = jc.check_file('war3map.j', extension_prelude)
+```
+
+内嵌 1.27b `common.j`，可选扩展 prelude（如 `jass.code`/`jass.japi`/`jass.ai` 声明）；
+**不执行脚本、不需要 native 实现或 Lua hook**。结果表
+`{ok, files, functions, globals, diagnostics[]}`；诊断时返回 `ok=false` 而非 nil。
+C ABI：`jass_check_json` / `jass_check_json_len` / `jass_check_file_json` /
+`jass_check_file_json_len` / `jass_check_free` / `jass_check_version` /
+`jass_check_lua_compat` / `jass_check_last_error`。
+
 ## 验证
 
 - `xlsx_reader.dll` 两个 x86 版本均通过 32 位 `LoadLibraryA` + `GetProcAddress` 冒烟测试
@@ -84,6 +133,10 @@ JSON 数组里的 `null` 会保留为 `xlsx.json_null` 占位（用 `xlsx.is_nul
 - `xlsx.lua` 的 JSON 解码器在仓库自带 Lua 5.3 上对实际 DLL 输出解码通过（本机该
   `lua53.exe` 不带 ffi，故未在本机做真实 `ffi.load`；DLL 的 C ABI 已由 x86 动态加载验证）。
 - 解析器/工作簿模型测试在 `jass-vm/crates/xlsx-reader/tests/parser.rs`（5 个用例）。
+- `bignum.dll` 两个版本通过 x86 `LoadLibraryA`+`GetProcAddress` 冒烟：SHA-1 已知向量与
+  `powmod` 大数向量通过；`bignum.lua` 的 hex/bin/new/== 在 Lua 5.3 上验证。
+- `jass_check.dll` 两个版本通过 x86 动态加载：合法脚本 `ok=true`，非法脚本返回诊断
+  `war3map.j:2:23 unknown variable 'nope'`；`jass_check.lua` 的 JSON 解码验证通过。
 
 ## 边界
 

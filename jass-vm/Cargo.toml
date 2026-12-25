@@ -8,6 +8,8 @@ members = [
     "crates/xlsx-reader",
     "crates/xlsx-reader-lua",
     "crates/xlsx-reader-ffi",
+    "crates/bignum-ffi",
+    "crates/jass-check-ffi",
 ]
 
 [workspace.package]

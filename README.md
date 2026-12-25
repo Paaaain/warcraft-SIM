@@ -317,6 +317,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
   [`ffi/xlsx_reader_lua53_x86`](ffi/xlsx_reader_lua53_x86/) 与
   [`ffi/xlsx_reader_lua54_x86`](ffi/xlsx_reader_lua54_x86/)（均为 x86，自带 `xlsx.lua`
   FFI 包装和 JSON 解码，不依赖 lua53/lua54 DLL）。
+  同一目录下还有 `bignum`（大整数模幂/SHA-1）与 `jass_check`（JASS 解析/类型检查）的
+  Lua 5.3/5.4 x86 FFI 包，清单与用法见 [`ffi/README.md`](ffi/README.md)。
 - `jass.globals` 已由 Rust JASS 虚拟机执行；它覆盖 JASS 语言与初始化流程，但游戏 native 仍由
   SIM 的简化实现/stub 提供。未知 JASS 函数仍按旧行为记录警告并回退类型默认值；JASS 回调内的
   `TriggerSleepAction` 暂未与 SIM 调度器合并；它不是 vJASS/Zinc 编译器。
