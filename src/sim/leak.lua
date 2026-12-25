@@ -6,7 +6,6 @@
 --   owned 类型（事件/触发器条件/触发动作）由所属对象管理，不计泄漏；
 --   另外报告：Lua 侧已 GC 回收但从未 Destroy 的句柄、重复销毁、销毁后使用、Lua 堆变化。
 --   “自动占位对象”（未实现 native 按返回类型自动生成的句柄）单独归类，默认不计入泄漏。
-local U = require 'sim.util'
 local ObjectTypes = require 'sim.object_types'
 
 local Leak = {}

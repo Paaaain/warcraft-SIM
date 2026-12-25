@@ -27,8 +27,6 @@ local DEFAULT_VALUES = {
     string = '',
 }
 
-M.NULL = NULL
-
 local MODULE_ORDER = { 'jass.common', 'jass.code', 'jass.japi', 'jass.ai' }
 
 local function add_search_dir(dirs, seen, path)

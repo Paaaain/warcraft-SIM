@@ -1,6 +1,5 @@
 -- sim/natives/common_group.lua — 单位组 / 点 / 矩形 / 区域 / 可点击物 / 枚举
 local H = require 'sim.check'
-local U = require 'sim.util'
 
 local R = {}
 
@@ -41,18 +40,6 @@ local function group_add(state, unit, unit_id)
     if state.set[unit_id] then return end
     state.set[unit_id] = true
     state.list[#state.list + 1] = unit
-end
-
-local function group_remove(state, unit_id)
-    if not state.set[unit_id] then return end
-    state.set[unit_id] = nil
-    for i, u in ipairs(state.list) do
-        if ctx and false then end
-        if u == nil then
-            table.remove(state.list, i)
-            return
-        end
-    end
 end
 
 -- Group membership lives in the VM. `state.list` / `state.set` remain

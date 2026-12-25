@@ -97,6 +97,4 @@ function M.new(ctx, format)
     return log
 end
 
-M.LEVELS = LEVELS
-
 return M

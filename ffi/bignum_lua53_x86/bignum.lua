@@ -216,7 +216,4 @@ function Big:powmod(exponent, modulus)
     return new_big(result)
 end
 
-M._new_big = new_big
-M._sha1 = M.sha1
-
 return M

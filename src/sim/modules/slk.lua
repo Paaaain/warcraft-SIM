@@ -391,8 +391,5 @@ function M.new(ctx)
 end
 
 M.fourcc = fourcc
-M.text_of_fourcc = text_of_fourcc
 M.GROUP_ORDER = GROUP_ORDER
-M.resolve_lni_dir = resolve_lni_dir
-
 return M

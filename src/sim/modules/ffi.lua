@@ -11,8 +11,6 @@
 
 local M = {}
 
-local function u32(n) return n & 0xFFFFFFFF end
-
 -- 简易 UTF-8 编码/解码 -------------------------------------------------------
 local function utf8_decode(s)
     local out = {}

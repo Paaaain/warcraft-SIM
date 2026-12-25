@@ -15,13 +15,6 @@ local function db_functions_for(api, mod_name)
     return mod and mod.functions or {}
 end
 
-local MANUAL_MODULES = {
-    'jass.log', 'jass.storm', 'jass.lni', 'jass.slk', 'jass.runtime',
-    'jass.debug', 'jass.console', 'jass.message', 'jass.selector',
-    'jass.globals', 'jass.bignum', 'jass.hook', 'jass.dzapi',
-    'ffi', 'libxl', 'yasio', 'network', 'lpeglabel', 'debugger', 'snapshot',
-}
-
 local function make_loader(ctx)
     local loaded = ctx.imports
 

@@ -536,16 +536,6 @@ local function blight_of(ctx)
     return b
 end
 
-local function fog_states_of(ctx)
-    local world = world_of(ctx)
-    local f = world.fog_states
-    if not f then
-        f = {}
-        world.fog_states = f
-    end
-    return f
-end
-
     local function fog_ops_of(ctx)
         local world = world_of(ctx)
         local ops = world.fog_state_ops

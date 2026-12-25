@@ -134,7 +134,8 @@ C ABI：`jass_check_json` / `jass_check_json_len` / `jass_check_file_json` /
   `lua53.exe` 不带 ffi，故未在本机做真实 `ffi.load`；DLL 的 C ABI 已由 x86 动态加载验证）。
 - 解析器/工作簿模型测试在 `jass-vm/crates/xlsx-reader/tests/parser.rs`（5 个用例）。
 - `bignum.dll` 两个版本通过 x86 `LoadLibraryA`+`GetProcAddress` 冒烟：SHA-1 已知向量与
-  `powmod` 大数向量通过；`bignum.lua` 的 hex/bin/new/== 在 Lua 5.3 上验证。
+  `powmod` 大数向量通过；`bignum.lua` 的 hex/bin/new 及严格偶数长度/非法字符按 0/无 `__eq`
+  语义在 Lua 5.3 与 YDWE Lua 5.4 + luaffi 上验证。
 - `jass_check.dll` 两个版本通过 x86 动态加载：合法脚本 `ok=true`，非法脚本返回诊断
   `war3map.j:2:23 unknown variable 'nope'`；`jass_check.lua` 的 JSON 解码验证通过。
 - **已在 YDWE 自带 Lua 5.4 + luaffi x86 运行时实测**：从 actboy168/YDWE 的

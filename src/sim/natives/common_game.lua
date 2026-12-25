@@ -1,6 +1,5 @@
 -- sim/natives/common_game.lua — 玩家 / 玩家组 / 联盟 / 镜头 / 视野 / 小地图 / 选择
 local H = require 'sim.check'
-local U = require 'sim.util'
 
 local R = {}
 
@@ -470,10 +469,6 @@ local function player_state(ctx, player, where)
     local st = ctx:player_state(H.handle(ctx, player, 'player', where))
     if not st then error(where .. ': 无效玩家', 3) end
     return st
-end
-
-local function new_force()
-    return { list = {}, set = {} }
 end
 
 -- Force membership lives in the VM as player handle ids. Lua keeps the legacy

@@ -11,7 +11,6 @@ local Handle = require 'sim.handle'
 local Sched = require 'sim.sched'
 local Errors = require 'sim.errors'
 local Leak = require 'sim.leak'
-local API = require 'sim.api'
 
 local Ctx = {}
 Ctx.__index = Ctx

@@ -5,25 +5,11 @@ local Leak   = require 'sim.leak'
 
 local Report = {}
 
-local function table_pad(s, width)
-    s = tostring(s)
-    local w = 0
-    for _, c in utf8.codes(s) do w = w + 1 end
-    local pad = width - w
-    if pad < 0 then pad = 0 end
-    return s .. string.rep(' ', pad)
-end
-
 local function sorted_types(t)
     local out = {}
     for k in pairs(t) do out[#out + 1] = k end
     table.sort(out)
     return out
-end
-
-local function file_and_line(site)
-    if not site then return '?' end
-    return site
 end
 
 --- 句柄明细列表

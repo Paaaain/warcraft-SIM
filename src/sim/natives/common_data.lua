@@ -1,6 +1,5 @@
 -- sim/natives/common_data.lua — 哈希表 / 游戏缓存 / 单位池 / 物品池
 local H = require 'sim.check'
-local U = require 'sim.util'
 
 local R = {}
 

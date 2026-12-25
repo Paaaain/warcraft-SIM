@@ -27,10 +27,6 @@ local function tostring_args(...)
     return table.concat(parts, ' ')
 end
 
-local function get_env(ctx)
-    return rawget(_G, '_G')
-end
-
 -----------------------------------------------------------------------------
 -- jass.log
 -----------------------------------------------------------------------------
@@ -715,8 +711,5 @@ function M.install(ctx, api)
     end
     return out
 end
-
-M.parse_lni = parse_lni
-M.tostring_args = tostring_args
 
 return M

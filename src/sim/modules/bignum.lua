@@ -73,29 +73,6 @@ local function compare(a, b)
     return 0
 end
 
-local function add(a, b)
-    local out, carry = {}, 0
-    local n = #a > #b and #a or #b
-    for i = 1, n do
-        local value = (a[i] or 0) + (b[i] or 0) + carry
-        if value >= BASE then value = value - BASE; carry = 1 else carry = 0 end
-        out[i] = value
-    end
-    if carry ~= 0 then out[n + 1] = carry end
-    return trim(out)
-end
-
-local function sub(a, b)
-    local out, borrow = {}, 0
-    for i = 1, #a do
-        local value = a[i] - (b[i] or 0) - borrow
-        if value < 0 then value = value + BASE; borrow = 1 else borrow = 0 end
-        out[i] = value
-    end
-    assert(borrow == 0, 'bignum internal subtraction underflow')
-    return trim(out)
-end
-
 local function mul_small(a, factor)
     if factor == 0 or #a == 0 then return {} end
     local out, carry = {}, 0
@@ -353,19 +330,6 @@ function bignum.sha1(data)
     return sha1(data == nil and '' or tostring(data))
 end
 
--- 供内部测试验证基础算法，不放进公开 jass.bignum 表。
-M._ops = {
-    from_bytes = from_bytes,
-    to_bytes = to_bytes,
-    add = add,
-    sub = sub,
-    mul = mul,
-    divmod = divmod,
-    compare = compare,
-    bit_length = bit_length,
-}
 M.new = function() return bignum end
-M._new_big = new_big
-M._sha1 = sha1
 
 return M

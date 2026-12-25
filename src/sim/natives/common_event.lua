@@ -1,6 +1,5 @@
 -- sim/natives/common_event.lua — 触发器 / 计时器 / 事件 / boolexpr
 local H = require 'sim.check'
-local U = require 'sim.util'
 
 local R = {}
 

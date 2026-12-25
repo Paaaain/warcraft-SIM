@@ -737,6 +737,4 @@ function Message:list_enum_range(list, x, y, radius)
     return out
 end
 
-M.load_keyboard_constants = load_keyboard_constants
-
 return M
