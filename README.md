@@ -62,21 +62,21 @@
 
 ### 常用选项
 
-| 选项 | 作用 |
-| --- | --- |
-| `--check` | 不执行脚本的离线检查：Lua 递归语法 + 字面量 require 目标 + `war3map.j` 的 JASS 语法/类型/名称检查 |
-| `--time N` | 加载后推进 N 秒虚拟时间 |
-| `--warmup N` | 先推进 N 秒再建立泄漏基线 |
-| `--sample N` | 每 N 秒采样一次句柄数量 |
-| `--no-leak` / `--strict` / `--no-strict` | 控制泄漏检查与退出码 |
-| `--stubs [N]` | 列出未实现的 native |
-| `--verbose` | 显示 print、日志和游戏消息 |
-| `--json FILE` / `--md FILE` | 导出 JSON / Markdown 报告 |
-| `--path DIR` | 追加 Lua 模块搜索目录，可重复 |
-| `--map DIR` | 地图工程 / `table` 目录，读取 LNI 物编并自动发现 `war3map.j` |
-| `--data DIR` | `jass.storm`、生成文件、`excel_data.lua` 的数据目录 |
-| `--war3map-j FILE` | 显式指定 JASS 初始化脚本 |
-| `--compat [5.1]` | 兼容旧地图的 Lua 5.1 接口 |
+| 选项                                     | 作用                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `--check`                                | 不执行脚本的离线检查：Lua 递归语法 + 字面量 require 目标 + `war3map.j` 的 JASS 语法/类型/名称检查 |
+| `--time N`                               | 加载后推进 N 秒虚拟时间                                                                           |
+| `--warmup N`                             | 先推进 N 秒再建立泄漏基线                                                                         |
+| `--sample N`                             | 每 N 秒采样一次句柄数量                                                                           |
+| `--no-leak` / `--strict` / `--no-strict` | 控制泄漏检查与退出码                                                                              |
+| `--stubs [N]`                            | 列出未实现的 native                                                                               |
+| `--verbose`                              | 显示 print、日志和游戏消息                                                                        |
+| `--json FILE` / `--md FILE`              | 导出 JSON / Markdown 报告                                                                         |
+| `--path DIR`                             | 追加 Lua 模块搜索目录，可重复                                                                     |
+| `--map DIR`                              | 地图工程 / `table` 目录，读取 LNI 物编并自动发现 `war3map.j`                                      |
+| `--data DIR`                             | `jass.storm`、生成文件、`excel_data.lua` 的数据目录                                               |
+| `--war3map-j FILE`                       | 显式指定 JASS 初始化脚本                                                                          |
+| `--compat [5.1]`                         | 兼容旧地图的 Lua 5.1 接口                                                                         |
 
 完整参数与运行模型见 [SKILL.md](SKILL.md) 和 `run.cmd --help`。
 
@@ -145,3 +145,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 
 本项目采用 MIT 许可；内置 Lua 5.3.5、LNI、openwar3 等第三方组件的许可与来源见
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及 [jass-vm/licenses/](jass-vm/licenses/)。
+
