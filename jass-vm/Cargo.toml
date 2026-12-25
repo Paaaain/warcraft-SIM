@@ -7,6 +7,7 @@ members = [
     "crates/ow3-math",
     "crates/xlsx-reader",
     "crates/xlsx-reader-lua",
+    "crates/xlsx-reader-ffi",
 ]
 
 [workspace.package]

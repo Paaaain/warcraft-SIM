@@ -1,0 +1,25 @@
+[package]
+name = "xlsx-reader-ffi"
+description = "Plain C ABI DLL for the Rust XLSX reader (load via Lua FFI or any C caller)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "xlsx_reader_ffi"
+crate-type = ["cdylib"]
+
+[features]
+default = []
+# These feature names are compatibility stamps for separately packaged Lua
+# 5.3 x86 / Lua 5.4 x86 builds. The C ABI itself is Lua-version independent.
+lua53 = []
+lua54 = []
+
+[dependencies]
+xlsx-reader = { path = "../xlsx-reader" }
+
+[lints]
+workspace = true

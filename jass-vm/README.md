@@ -196,6 +196,14 @@ attributes`；结构化引用公式按原文本保留。支持共享字符串/�
 旧 OLE `.xls/.xlsb` 会返回明确错误。详细字段与边界见
 [`crates/xlsx-reader/README.md`](crates/xlsx-reader/README.md)。
 
+另外提供给其他 Lua 项目通过 `ffi` 模块加载的纯 C ABI 分发包：
+[`../ffi/xlsx_reader_lua53_x86/`](../ffi/xlsx_reader_lua53_x86/) 与
+[`../ffi/xlsx_reader_lua54_x86/`](../ffi/xlsx_reader_lua54_x86/)。它们由
+`crates/xlsx-reader-ffi` 分别带 `--features lua53` / `--features lua54` 编译为 32 位
+x86 DLL，不链接 lua53/lua54，目录内自带 `xlsx.lua`（`ffi.load` + `ffi.cdef` + JSON
+解码）和示例；C ABI 为 `xlsx_read_json(path)` / `xlsx_read_json_len(path, out_len)` /
+`xlsx_free(ptr)` / `xlsx_version()` / `xlsx_lua_compat()` / `xlsx_last_error()`。
+
 ### 状态型 common：RNG 切片
 
 `SetRandomSeed`、`GetRandomInt`、`GetRandomReal` 已从 Lua hook 迁到 VM bridge：

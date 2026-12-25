@@ -313,6 +313,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
   Rust 构建的 `bin/xlsx_reader.dll` 直接解析 `.xlsx/.xlsm`（共享字符串/富文本、样式/日期、
   公式缓存、合并单元格、批注、超链接、数据验证、条件格式、Excel 超级表/ListObject、
   自动筛选/排序、图表/图片、数据透视表/查询表等）；加密 xlsx 与旧版二进制 .xls/.xlsb 不支持。
+  其他 Lua 项目可通过 `ffi` 加载独立分发的纯 C ABI DLL：
+  [`ffi/xlsx_reader_lua53_x86`](ffi/xlsx_reader_lua53_x86/) 与
+  [`ffi/xlsx_reader_lua54_x86`](ffi/xlsx_reader_lua54_x86/)（均为 x86，自带 `xlsx.lua`
+  FFI 包装和 JSON 解码，不依赖 lua53/lua54 DLL）。
 - `jass.globals` 已由 Rust JASS 虚拟机执行；它覆盖 JASS 语言与初始化流程，但游戏 native 仍由
   SIM 的简化实现/stub 提供。未知 JASS 函数仍按旧行为记录警告并回退类型默认值；JASS 回调内的
   `TriggerSleepAction` 暂未与 SIM 调度器合并；它不是 vJASS/Zinc 编译器。

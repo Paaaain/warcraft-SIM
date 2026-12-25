@@ -34,6 +34,13 @@ name = "xlsx-reader"
 version = "0.1.0"
 
 [[package]]
+name = "xlsx-reader-ffi"
+version = "0.1.0"
+dependencies = [
+ "xlsx-reader",
+]
+
+[[package]]
 name = "xlsx-reader-lua"
 version = "0.1.0"
 dependencies = [

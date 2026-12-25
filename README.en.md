@@ -351,6 +351,10 @@ directories (`tests/`, `examples/`, `docs/`, `third_party/`) and `test.cmd` are 
   comments, hyperlinks, data validation, conditional formatting, Excel Tables/ListObjects,
   autoFilter/sortState, charts/images, pivot/query tables, ...). Encrypted xlsx and legacy
   binary .xls/.xlsb are rejected.
+  Standalone pure-C-ABI x86 DLLs for other Lua FFI projects are in
+  [`ffi/xlsx_reader_lua53_x86`](ffi/xlsx_reader_lua53_x86/) and
+  [`ffi/xlsx_reader_lua54_x86`](ffi/xlsx_reader_lua54_x86/) (each ships `xlsx.lua`
+  with an FFI loader and JSON decoder and does not link lua53/lua54 DLLs).
 - `jass.globals` now runs on the Rust JASS VM, which covers the JASS language and initialization flow; game natives are still SIM's simplified models/stubs. Unknown JASS functions keep the old warning-plus-default fallback, JASS `TriggerSleepAction` is not merged with the SIM scheduler inside callbacks, and this is not a vJASS/Zinc compiler.
 - A passing SIM run is offline regression evidence only; **it cannot replace real in-game testing** or prove production safety.
 
