@@ -309,7 +309,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 - 不做渲染、模型/贴图、音频、寻路、碰撞、真实 UI 布局或完整输入循环。
 - 不读取 MPQ/W3X/W3M 压缩包，不生成/打包地图，不注入游戏进程。
 - native 多为状态建模或简化公式，不等同引擎内存/平台行为；`ffi`、`lpeglabel` 是子集。
-- 无真实 socket / HTTP / 调试器协议；`libxl.excel` 需要导出的 `excel_data.lua`，不解析二进制 xlsx。
+- 无真实 socket / HTTP / 调试器协议；`libxl.excel` 既支持旧 `excel_data.lua` 快照，也可通过
+  Rust 构建的 `bin/xlsx_reader.dll` 直接解析 `.xlsx/.xlsm`（共享字符串/富文本、样式/日期、
+  公式缓存、合并单元格、批注、超链接、数据验证、条件格式、Excel 超级表/ListObject、
+  自动筛选/排序、图表/图片、数据透视表/查询表等）；加密 xlsx 与旧版二进制 .xls/.xlsb 不支持。
 - `jass.globals` 已由 Rust JASS 虚拟机执行；它覆盖 JASS 语言与初始化流程，但游戏 native 仍由
   SIM 的简化实现/stub 提供。未知 JASS 函数仍按旧行为记录警告并回退类型默认值；JASS 回调内的
   `TriggerSleepAction` 暂未与 SIM 调度器合并；它不是 vJASS/Zinc 编译器。

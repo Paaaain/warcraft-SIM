@@ -5,6 +5,8 @@ members = [
     "crates/jass-vm-lua",
     "crates/ow3-jass",
     "crates/ow3-math",
+    "crates/xlsx-reader",
+    "crates/xlsx-reader-lua",
 ]
 
 [workspace.package]

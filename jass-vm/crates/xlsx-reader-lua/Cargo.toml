@@ -1,0 +1,18 @@
+[package]
+name = "xlsx-reader-lua"
+description = "Lua 5.3 C-module DLL exposing the Rust XLSX reader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "xlsx_reader"
+crate-type = ["cdylib"]
+
+[dependencies]
+xlsx-reader = { path = "../xlsx-reader" }
+
+[lints]
+workspace = true

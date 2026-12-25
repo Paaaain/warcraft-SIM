@@ -1,0 +1,13 @@
+[package]
+name = "xlsx-reader"
+description = "Dependency-free OOXML XLSX workbook reader (styles, formulas, tables/ListObjects, drawings, ...)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

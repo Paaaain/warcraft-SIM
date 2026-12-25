@@ -1,12 +1,19 @@
--- sim/modules/libxl_excel.lua — libxl.excel 的离线回退
+-- sim/modules/libxl_excel.lua — libxl.excel 的离线回退 + Rust XLSX DLL
 --
--- 地图构建产物通常把 Excel 表格编译成 `libxl.excel` + `libxl.<hash>` 模块；源码工程里
--- 这些文件由打包工具生成，直接跑 SIM 时可能不存在。外部 release-sim 兼容脚本常把它
--- 预加载成 `{ load = function() return {} end }`。这里提供一个内置回退：
---   * 若工程 scripts/package.path 中自带真正的 libxl.excel，标准 Lua 文件 searcher
---     会先命中，不会走到本回退；
---   * 否则在 --data 等目录里寻找已经导出的 `excel_data.lua` 快照并让 load() 返回它；
---   * 没有快照时返回空表，且 load() 每次都重新读取，方便热更新。
+-- 两条读取路径：
+--   1) 真实 .xlsx/.xlsm：优先用 Rust 构建的 xlsx_reader.dll（本仓库
+--      jass-vm/crates/xlsx-reader + xlsx-reader-lua），直接解析 OOXML，
+--      支持共享字符串/富文本、样式/日期、公式缓存、合并单元格、批注、
+--      超链接、数据验证、条件格式、Excel 超级表（ListObject/tableParts）、
+--      自动筛选/排序、图表/图片绘图锚点、数据透视表/查询表等；
+--   2) 旧快照 excel_data.lua：当未调用 xlsx 读取时保持原行为，支持热更新。
+--
+-- 典型用法：
+--   local excel = require 'libxl.excel'
+--   local wb, err = excel:read('path/to/book.xlsx') -- 或 excel:load(path)
+--   local wb2 = excel:load()                        -- 旧快照（若存在）
+--   若工程自身 scripts/package.path 里有真正的 libxl/excel.lua，标准 Lua
+--   searcher 仍优先；本模块只在没有该文件时作为 package.searchers 回退。
 local U = require 'sim.util'
 
 local M = {}
@@ -80,17 +87,131 @@ local function read_snapshot(ctx)
     return data, path
 end
 
+-- ---------------------------------------------------------------------------
+-- Rust xlsx_reader.dll
+-- ---------------------------------------------------------------------------
+local DLL_CACHE = nil
+local DLL_PATH = nil
+local DLL_ERRORS = nil
+
+local function dll_candidates(ctx)
+    local cfg = ctx and ctx.cfg or {}
+    local root = (ctx and (ctx.simRoot or (cfg and cfg.sim_root)))
+        or rawget(_G, 'SIM_ROOT') or '.'
+    local out, seen = {}, {}
+    local function add(path)
+        if type(path) ~= 'string' or path == '' then return end
+        local norm = U.normpath(path)
+        if not seen[norm] then
+            seen[norm] = true
+            out[#out + 1] = norm
+        end
+    end
+    add(rawget(_G, 'XLSX_READER_DLL'))
+    add(cfg.xlsx_reader_dll or cfg.xlsx_dll)
+    add(U.joinpath(root, 'bin', 'xlsx_reader.dll'))
+    add(U.joinpath(root, 'bin', 'libxl_excel.dll'))
+    add(U.joinpath('.', 'bin', 'xlsx_reader.dll'))
+    return out
+end
+
+--- 加载 Rust XLSX DLL（带缓存）。返回 module、path、errors。
+local function load_xlsx_dll(ctx)
+    if DLL_CACHE then return DLL_CACHE, DLL_PATH end
+    local errors = {}
+    for _, path in ipairs(dll_candidates(ctx)) do
+        if U.file_exists(path) then
+            local loader, err = package.loadlib(path, 'luaopen_libxl_excel')
+            if not loader then
+                errors[#errors + 1] = path .. ': ' .. tostring(err)
+            else
+                local ok, mod = pcall(loader)
+                if ok and type(mod) == 'table' and type(mod.read) == 'function' then
+                    DLL_CACHE = mod
+                    DLL_PATH = path
+                    return DLL_CACHE, DLL_PATH, errors
+                end
+                errors[#errors + 1] = path .. ': ' .. tostring(mod)
+            end
+        end
+    end
+    DLL_ERRORS = errors
+    return nil, nil, errors
+end
+
+local function read_xlsx_path(ctx, path)
+    if type(path) ~= 'string' or path == '' then
+        return nil, 'libxl.excel: 需要 xlsx 文件路径'
+    end
+    local mod, dll_path, errors = load_xlsx_dll(ctx)
+    if not mod then
+        return nil, ('libxl.excel: 找不到可用的 xlsx_reader.dll（候选 bin/xlsx_reader.dll）: %s')
+            :format(table.concat(errors or {}, '; '))
+    end
+    local wb, err = mod.read(path)
+    if wb == nil then
+        return nil, ('libxl.excel: 读取 xlsx 失败 %s: %s'):format(tostring(path), tostring(err))
+    end
+    wb.dll_path = dll_path
+    return wb
+end
+
 function M.new(ctx)
     local module = {
         snapshot_path = nil,
         data = {},
+        engine = nil,
+        source_path = nil,
     }
-    function module:load()
+
+    --- read(path): 直接解析 .xlsx/.xlsm，返回 Rust 模型（或 nil, err）。
+    function module:read(path)
+        local wb, err = read_xlsx_path(ctx, path)
+        if wb then
+            self.engine = 'rust-xlsx'
+            self.source_path = path
+        end
+        return wb, err
+    end
+
+    --- read_json(path): 返回 UTF-8 JSON 字符串（调试/外部消费）。
+    function module:read_json(path)
+        local mod = load_xlsx_dll(ctx)
+        if not mod then return nil, 'libxl.excel: 找不到 xlsx_reader.dll' end
+        local json, err = mod.read_json(path)
+        if json == nil then
+            return nil, ('libxl.excel: 读取 xlsx 失败 %s: %s'):format(tostring(path), tostring(err))
+        end
+        return json
+    end
+
+    --- has_rust_reader(): 返回 DLL 是否可用及其路径。
+    function module:has_rust_reader()
+        local mod, path = load_xlsx_dll(ctx)
+        return mod ~= nil, path
+    end
+
+    --- load([path]):
+    ---   带路径 -> 通过 Rust DLL 直接读取 xlsx（等价 read）；
+    ---   无参数 -> 旧行为：读取 excel_data.lua 快照并支持热更新。
+    function module:load(target)
+        if type(target) == 'string' and target ~= '' then
+            local wb, err = self:read(target)
+            if wb then self.data = wb end
+            return wb, err
+        end
         local data, path = read_snapshot(ctx)
         self.data = data
         self.snapshot_path = path
+        self.engine = path and 'snapshot' or nil
         return data
     end
+
+    -- 兼容常见别名（不同工程对 libxl.excel 的封装习惯不同）。
+    module.load_xlsx = module.load
+    module.read_xlsx = module.read
+    module.xlsx = module.read
+
     module:load()
     return module
 end

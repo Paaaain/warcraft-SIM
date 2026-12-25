@@ -165,6 +165,37 @@ native、不需要 Lua hook 或 native 实现**；输入同样自动加上 VM �
 error 含 `file/line/column/message`。SIM 的 `run.cmd <脚本> --check` 就是用它来做
 `war3map.j` 的离线检查（同时递归检查项目 `.lua` 语法）。
 
+### XLSX 读取 DLL（`xlsx_reader.dll`）
+
+`crates/xlsx-reader` + `crates/xlsx-reader-lua` 提供无第三方依赖的 Rust `.xlsx/.xlsm`
+读取器，编译成 32 位 Lua 5.3 C 模块 `bin/xlsx_reader.dll`（入口
+`luaopen_libxl_excel`，另有 `xlsx_read_json` 等 C ABI）。SIM 的 `libxl.excel` 回退
+模块会自动加载它：
+
+```powershell
+cd jass-vm
+cargo build --offline --release -p xlsx-reader-lua --target i686-pc-windows-msvc
+Copy-Item target\i686-pc-windows-msvc\release\xlsx_reader.dll ..\bin\xlsx_reader.dll -Force
+cargo test --offline -p xlsx-reader
+```
+
+```lua
+local excel = require 'libxl.excel'
+local wb, err = excel:read('path/to/book.xlsx')  -- 或 excel:load(path) / excel:read_xlsx(path)
+local snap = excel:load()                        -- 旧 excel_data.lua 快照，行为不变
+```
+
+`wb` 含 `sheets[] / tables[] / styles / shared_strings / defined_names / theme /
+properties / drawings（sheet 内）/ media[] / pivot_tables[] / features` 等。Excel 超级表
+（ListObject / `tableParts`）输出 `name/display_name/ref/bounds/header_row_count/
+totals_row_count/columns[]（含 totalsRowFormula/calculatedColumnFormula）/
+auto_filter（filters/customFilters/dynamicFilter/top10...）/sort_state/tableStyleInfo/
+attributes`；结构化引用公式按原文本保留。支持共享字符串/富文本、样式/日期、公式缓存
+（含共享公式平移）、合并单元格、批注、超链接、数据验证、条件格式、冻结窗格、隐藏表、
+图表/图片/形状、透视表/查询表/外部链接元数据。只读、不计算公式、不渲染；加密 xlsx 与
+旧 OLE `.xls/.xlsb` 会返回明确错误。详细字段与边界见
+[`crates/xlsx-reader/README.md`](crates/xlsx-reader/README.md)。
+
 ### 状态型 common：RNG 切片
 
 `SetRandomSeed`、`GetRandomInt`、`GetRandomReal` 已从 Lua hook 迁到 VM bridge：

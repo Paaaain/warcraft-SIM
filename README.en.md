@@ -345,7 +345,12 @@ directories (`tests/`, `examples/`, `docs/`, `third_party/`) and `test.cmd` are 
 - No rendering, models/textures, audio, pathfinding, collision, real UI layout or full input loop.
 - Does not read MPQ/W3X/W3M archives, build/package maps or inject into the game process.
 - Natives are mostly state models or simplified formulas, not engine/platform-equivalent behavior; `ffi` and `lpeglabel` are subsets.
-- No real sockets, HTTP or debugger protocol; `libxl.excel` needs an exported `excel_data.lua` and does not parse binary xlsx.
+- No real sockets, HTTP or debugger protocol; `libxl.excel` reads legacy `excel_data.lua`
+  snapshots and also parses `.xlsx/.xlsm` directly through the Rust-built
+  `bin/xlsx_reader.dll` (shared strings/rich text, styles/dates, cached formulas, merges,
+  comments, hyperlinks, data validation, conditional formatting, Excel Tables/ListObjects,
+  autoFilter/sortState, charts/images, pivot/query tables, ...). Encrypted xlsx and legacy
+  binary .xls/.xlsb are rejected.
 - `jass.globals` now runs on the Rust JASS VM, which covers the JASS language and initialization flow; game natives are still SIM's simplified models/stubs. Unknown JASS functions keep the old warning-plus-default fallback, JASS `TriggerSleepAction` is not merged with the SIM scheduler inside callbacks, and this is not a vJASS/Zinc compiler.
 - A passing SIM run is offline regression evidence only; **it cannot replace real in-game testing** or prove production safety.
 

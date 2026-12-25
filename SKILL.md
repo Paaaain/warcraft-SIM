@@ -27,7 +27,7 @@ license: MIT
 - 不保证真实引擎等价：native 多为状态建模/简化公式，AI/对战/UI/内存/多人同步是简化或安全默认；
 - 不代表真实联机/异步/同步语义，不替代真实游戏或 World Editor 测试；
 - JASS 语法/类型/执行由 Rust 虚拟机负责，但 JASS native 仍是 SIM 的简化实现；不编译 vJASS/Zinc，JASS 回调内的 `TriggerSleepAction` 暂未与 SIM 调度器合并，复杂 JASSHelper/混淆/引擎内存语义不保证；
-- `ffi`/`lpeglabel` 是模拟子集；`yasio` 无真实 socket；`libxl.excel` 需 `excel_data.lua` 快照，不解析二进制 xlsx；
+- `ffi`/`lpeglabel` 是模拟子集；`yasio` 无真实 socket；`libxl.excel` 支持 `excel_data.lua` 快照，也通过 Rust `bin/xlsx_reader.dll` 解析 `.xlsx/.xlsm`（含超级表/ListObject、样式、公式缓存、批注、图表等；加密 xlsx 与旧 .xls/.xlsb 不支持）；
 - 模拟报告只能作为**离线回归证据**，不要宣称“已在游戏内验证/保证线上无问题”。
 
 更细的边界与当前实现见本目录的 [references/boundaries.md](references/boundaries.md)；

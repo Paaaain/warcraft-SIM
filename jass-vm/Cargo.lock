@@ -28,3 +28,14 @@ dependencies = [
 [[package]]
 name = "ow3-math"
 version = "0.1.0"
+
+[[package]]
+name = "xlsx-reader"
+version = "0.1.0"
+
+[[package]]
+name = "xlsx-reader-lua"
+version = "0.1.0"
+dependencies = [
+ "xlsx-reader",
+]

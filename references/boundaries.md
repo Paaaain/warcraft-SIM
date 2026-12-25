@@ -9,7 +9,7 @@ SIM 是离线、确定性的 Lua 状态模拟器，不是 Warcraft III 引擎的
 | Lua 语法/加载/初始化 | 能真实执行 `bin/lua53.exe`，捕获语法/加载/运行时错误 | 是真实 Lua 执行结果；但仍是 SIM 的 Lua 环境 |
 | 计时器/触发器/调度 | 虚拟时钟、协程等待、常见事件派发 | 不保证真实帧时间、输入时序、引擎内部调度 |
 | native 函数 | 3490/3490 注解函数有独立实现 | 许多是状态建模或安全默认，不等于真实引擎/平台行为 |
-| 物编数据 | LNI `data/lni` 基础 + 地图 `table/*.ini` 覆盖 | 不读 MPQ/W3X，不解析二进制 xlsx；`libxl.excel` 需快照 |
+| 物编数据 | LNI `data/lni` 基础 + 地图 `table/*.ini` 覆盖 | 不读 MPQ/W3X；`libxl.excel` 旧 `excel_data.lua` 快照仍兼容，另用 Rust `bin/xlsx_reader.dll` 解析 `.xlsx/.xlsm`（共享字符串/富文本、样式/日期、公式缓存、合并、批注、超链接、数据验证、条件格式、超级表/ListObject、autoFilter/sortState、图表/图片、透视表/查询表）；加密 xlsx 与旧 OLE .xls/.xlsb 不支持 |
 | JASS 初始化 | Rust JASS VM（`bin/jass_vm.dll`）执行 `war3map.j` 的 `globals` + `config`/`main` | 完整经典 JASS 语言，但游戏 native、事件/同步/引擎副作用仍由 SIM 近似；不是 vJASS 编译器 |
 | common.j 内置 | VM 内置 `common.j` 类型、1162 个 native 声明、426 个常量、75 个纯函数、475 个状态型（RNG、游戏状态、游戏类型、gamecache、hashtable、pool、time/game state、core setter、group、force、region、rect、location、timerdialog、quest、dialog/defeat/fog、image、ubersplat/lightning、leaderboard、texttag/weather、music/cinefilter、sound、multiboard、start location/prio、map meta、campaign/UI/difficulty/tax、UI input/display、world settings、terrain/pathing/camera noise、blight/fog state、fog enable/doodad、camera、cinematic subtitles、player scalar state、camera setup、ping/alliance/score、player_state/tech/abilities、SetPlayerState hook、player relation/observer/race pref、hash flush/sound env、stock、race-select/leaderboard/suppress）与 44 个非状态桩（9 core + 21 空操作/查询 + 11 可见性/结构查询 + 2 Player handle 查询 + 1 UnitShareVision 空操作） | 除这 519 个外，common.j（单位/玩家/事件/UI/物编等）仍经 VM native API 由 Lua SIM 绑定；纯函数与已迁移状态不再走 Lua |
 | JASS 原生 | 提供 JASS/Lua 桥接、JASS 回调的常见路径 | JASS 回调内的 `TriggerSleepAction` 暂未合并 SIM 调度；C 内存、真实平台、未注解扩展仍是兼容/占位 |
