@@ -21,6 +21,9 @@ SIM 是离线、确定性的 Lua 状态模拟器，不是 Warcraft III 引擎的
 | AI | `jass.ai` 状态层、脚本函数可运行 | 不是实际战术 AI；不要宣称 AI 对战结果可用于平衡结论 |
 | 工程集成 | 任意目录运行、读取地图 LNI/JASS、生成报告 | 不打包、不修改 W3X、不保证替换原项目构建链 |
 
+`jass.*` 模块与 YDWE master（`yd_lua_engine`）的行为对照（`jass.japi` 注册、`jass.common` 全局变量、`jass.runtime` 默认值、`jass.debug`/`jass.bignum` 等差异）见
+[jass-ydwe-compat.md](jass-ydwe-compat.md)。该报告是静态源码 + SIM 探针结果，不是游戏内实测。
+
 **必须避免的过度承诺**
 
 - 改说“SIM 中通过”，不要说“游戏内实测通过/线上没问题”；
