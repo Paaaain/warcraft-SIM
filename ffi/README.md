@@ -137,6 +137,12 @@ C ABI：`jass_check_json` / `jass_check_json_len` / `jass_check_file_json` /
   `powmod` 大数向量通过；`bignum.lua` 的 hex/bin/new/== 在 Lua 5.3 上验证。
 - `jass_check.dll` 两个版本通过 x86 动态加载：合法脚本 `ok=true`，非法脚本返回诊断
   `war3map.j:2:23 unknown variable 'nope'`；`jass_check.lua` 的 JSON 解码验证通过。
+- **已在 YDWE 自带 Lua 5.4 + luaffi x86 运行时实测**：从 actboy168/YDWE 的
+  `Build/lua/luabuild/` 取 `lua.exe` + `lua54.dll` + `ffi.dll`（`ffi.os=Windows`、
+  `ffi.arch=x86`），三个 Lua 5.4 包（`xlsx_reader` / `bignum` / `jass_check`）均通过真实
+  `ffi.load` + `ffi.cdef` 调用：xlsx 读出超级表、bignum SHA-1/大数模幂正确、
+  jass_check 返回合法/非法脚本结果。`luaffi` 与 LuaJIT 风格 `ffi` 的 `load/cdef/new/
+  string/copy/cast` 兼容。
 
 ## 边界
 
