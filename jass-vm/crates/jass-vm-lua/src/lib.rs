@@ -2349,6 +2349,27 @@ unsafe extern "C" fn lua_registered_natives(state: *mut c_void) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_is_loaded(state: *mut c_void) -> c_int {
+    let Some(bridge) = (unsafe { get_bridge(state) }) else {
+        return unsafe { push_error(state, "invalid JASS VM") };
+    };
+    unsafe { lua_pushboolean(state, i32::from(bridge.is_loaded())) };
+    1
+}
+
+unsafe extern "C" fn lua_pure_natives(state: *mut c_void) -> c_int {
+    let names = jass_vm::common::pure_native_names();
+    unsafe {
+        lua_createtable(state, names.len() as c_int, 0);
+        let table = lua_gettop(state);
+        for (index, name) in names.iter().enumerate() {
+            push_str(state, name);
+            lua_rawseti(state, table, (index + 1) as i64);
+        }
+    }
+    1
+}
+
 unsafe fn set_module_function(
     state: *mut c_void,
     module: c_int,
@@ -2377,6 +2398,8 @@ pub extern "C" fn luaopen_jass_vm(state: *mut c_void) -> c_int {
         set_module_function(state, module, "register_native", lua_register_native);
         set_module_function(state, module, "unregister_native", lua_unregister_native);
         set_module_function(state, module, "registered_natives", lua_registered_natives);
+        set_module_function(state, module, "is_loaded", lua_is_loaded);
+        set_module_function(state, module, "pure_natives", lua_pure_natives);
         set_module_function(state, module, "load", lua_load);
         set_module_function(state, module, "call_name", lua_call_name);
         set_module_function(state, module, "call_index", lua_call_index);

@@ -45,7 +45,7 @@ LUA CHECK:
     lua-check <path>...    Validate Lua 5.x syntax for files, or recursively
                            for every .lua file under directories. The checker
                            uses the existing Lua 5.3 runtime bundled at
-                           jass-vm/vendor/lua/bin/lua53.exe (or --lua-exe /
+                           bin/lua53.exe (or --lua-exe /
                            JASS_VM_LUA). It compiles chunks but does not run
                            them and does not do type/name checking.
 ";
@@ -344,9 +344,7 @@ fn lua_check_cli(args: &[String]) -> ExitCode {
                 println!(
                     "Validate Lua 5.x syntax with the existing Lua runtime; directories are searched recursively for *.lua."
                 );
-                println!(
-                    "Bundled runtime: jass-vm/vendor/lua/bin/lua53.exe; override with --lua-exe or JASS_VM_LUA."
-                );
+                println!("Bundled runtime: bin/lua53.exe; override with --lua-exe or JASS_VM_LUA.");
                 return ExitCode::SUCCESS;
             }
             _ if arg.starts_with('-') => {
@@ -377,7 +375,7 @@ fn lua_check_cli(args: &[String]) -> ExitCode {
     }
     let Some(lua_exe) = find_lua_runtime(lua_exe.as_deref().map(Path::new)) else {
         eprintln!(
-            "jass-vm lua-check: Lua 5.3 runtime not found (expected jass-vm/vendor/lua/bin/lua53.exe); pass --lua-exe <PATH> or set JASS_VM_LUA"
+            "jass-vm lua-check: Lua 5.3 runtime not found (expected bin/lua53.exe); pass --lua-exe <PATH> or set JASS_VM_LUA"
         );
         return ExitCode::from(2);
     };

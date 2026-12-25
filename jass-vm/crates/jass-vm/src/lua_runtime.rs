@@ -1,7 +1,7 @@
 //! Lua syntax checking through the existing Lua 5.3 runtime.
 //!
 //! The JASS VM is written in Rust, but Lua syntax is checked by the actual Lua
-//! 5.3 runtime shipped with this project (`jass-vm/vendor/lua/bin/lua53.exe`),
+//! 5.3 runtime shipped with this project (`bin/lua53.exe`),
 //! not by a re-implemented Lua parser. Rust gathers files, passes their paths
 //! to one Lua process, and lets Lua's own `loadfile` compile each chunk.
 
@@ -38,7 +38,7 @@ pub struct LuaCheckResult {
 /// Search order:
 ///   1. explicit `--lua-exe`;
 ///   2. `JASS_VM_LUA` environment variable;
-///   3. `jass-vm/vendor/lua/bin/lua53.exe` relative to this crate or executable.
+///   3. `bin/lua53.exe` in the project root (or an ancestor of the executable/CWD).
 pub fn find_lua_runtime(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit {
         return path.is_file().then(|| path.to_path_buf());
@@ -49,17 +49,11 @@ pub fn find_lua_runtime(explicit: Option<&Path>) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let compiled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lua/bin/lua53.exe");
+    let compiled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bin/lua53.exe");
     if compiled.is_file() {
         return Some(compiled);
     }
-    let relative = [
-        "vendor/lua/bin/lua53.exe",
-        "jass-vm/vendor/lua/bin/lua53.exe",
-        "bin/lua53.exe",
-        "lua53.exe",
-        "vendor/lua/bin/lua.exe",
-    ];
+    let relative = ["bin/lua53.exe", "lua53.exe"];
     let mut roots = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         roots.extend(exe.ancestors().map(Path::to_path_buf));

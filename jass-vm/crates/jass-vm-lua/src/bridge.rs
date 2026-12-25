@@ -9086,6 +9086,11 @@ impl Bridge {
         }
     }
 
+    /// Whether a script (common-only or common + map) is currently loaded.
+    pub fn is_loaded(&self) -> bool {
+        self.engine.is_some()
+    }
+
     pub fn set_hook(&mut self, state: *mut c_void) -> Result<(), String> {
         let top = unsafe { lua_gettop(state) };
         if top < 2 {

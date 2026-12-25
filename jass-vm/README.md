@@ -55,7 +55,7 @@
 - Rust 只负责递归收集文件，把路径列表一次性通过 stdin 交给现有 Lua 5.3 进程；由 Lua 自己的
   `loadfile` 编译每个 chunk，因此语法判断（含 `goto` 标签可见性、`break`/vararg 上下文等）
   与 Lua 5.3 一致。错误信息保留 Lua 原始的 `file:line: message`。
-- Lua 运行时位于 `jass-vm/vendor/lua/bin/lua53.exe`（现有 5.3.5 Windows 二进制，MIT）；
+- Lua 运行时位于仓库根目录的 `bin/lua53.exe`（现有 5.3.5 Windows 二进制，MIT）；
   可用 `--lua-exe PATH` 或环境变量 `JASS_VM_LUA` 替换。
 - **只编译检查，不执行 Lua 顶层 chunk，不检查全局名/类型/运行时语义**；它不是 Lua SIM。
 - 在本机三个真实地图/框架源码目录（1392 + 414 + 41 个 `.lua` 文件）上，使用该现成 Lua 运行时
@@ -844,7 +844,7 @@ assert_eq!(stats.output, vec!["14"]);
   截断余数，除零抛错）；
 - 新增 `crates/jass-vm`：本 README、CLI、可嵌入 `Engine`、native host、触发器/计时器调度、
   Lua 检查桥接、prelude、示例和测试；
-- 保留现有 Lua 5.3.5 运行时（`vendor/lua/bin/lua53.exe`、`lua53.dll`，LuaBinaries/MIT）
+- 保留现有 Lua 5.3.5 运行时（仓库根 `bin/lua53.exe`、`lua53.dll`，LuaBinaries/MIT）
   用于 Lua 语法检查；`jass_vm.dll` 也动态链接该运行时，便于离线使用；
 - 新增 `crates/jass-vm-lua`：手写 Lua 5.3 C API FFI（无第三方 crate），把 JASS VM
   暴露为 `luaopen_jass_vm` DLL；为 SIM 集成增加计数器、全局/数组访问、`call_name`/

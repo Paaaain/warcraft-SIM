@@ -110,6 +110,15 @@ pub fn is_pure_native(name: &str) -> bool {
     SIMPLE_NAMES.contains(&name) || CONVERTS.iter().any(|(convert, _)| *convert == name)
 }
 
+/// Names implemented by the built-in pure common.j layer. The Lua bridge
+/// exposes this list so SIM can forward Lua-side calls to the VM instead of
+/// keeping a second implementation of the same pure functions.
+pub fn pure_native_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = CONVERTS.iter().map(|(name, _)| *name).collect();
+    names.extend_from_slice(SIMPLE_NAMES);
+    names
+}
+
 fn int_arg(args: &[Value], index: usize) -> i32 {
     match args.get(index) {
         Some(Value::Integer(value)) => *value,

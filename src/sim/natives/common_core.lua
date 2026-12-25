@@ -1,86 +1,49 @@
--- sim/natives/common_core.lua — common.j 基础函数：转换、字符串、数学、随机、游戏时间
+-- sim/natives/common_core.lua — common.j 基础函数：VM 纯函数转发 + SIM 状态桥接
 local H = require 'sim.check'
-local U = require 'sim.util'
+local JassVM = require 'sim.jass_vm'
 
 local R = {}
-
-local function fourcc_string(value)
-    if type(value) ~= 'number' then return U.fmt(value) end
-    local ok, s = pcall(string.pack, '>i4', value)
-    if ok and #s == 4 then
-        local printable = true
-        for i = 1, 4 do
-            local b = s:byte(i)
-            if b < 32 or b > 126 then
-                printable = false
-                break
-            end
-        end
-        if printable then return s end
-    end
-    return ''
-end
-
-R.fourcc_string = fourcc_string
-
---- 注册全部 Convert*：这些函数只是把整数包装成对应句柄类型，本地统一返回整数
-local CONVERT_NAMES = {
-    'ConvertAIDifficulty', 'ConvertAllianceType', 'ConvertAttackType', 'ConvertBlendMode',
-    'ConvertCameraField', 'ConvertDamageType', 'ConvertDialogEvent', 'ConvertEffectType',
-    'ConvertFGameState', 'ConvertFogState', 'ConvertGameDifficulty', 'ConvertGameEvent',
-    'ConvertGameSpeed', 'ConvertGameType', 'ConvertIGameState', 'ConvertItemType',
-    'ConvertLimitOp', 'ConvertMapControl', 'ConvertMapDensity', 'ConvertMapFlag',
-    'ConvertMapSetting', 'ConvertMapVisibility', 'ConvertPathingType', 'ConvertPlacement',
-    'ConvertPlayerColor', 'ConvertPlayerEvent', 'ConvertPlayerGameResult',
-    'ConvertPlayerScore', 'ConvertPlayerSlotState', 'ConvertPlayerState',
-    'ConvertPlayerUnitEvent', 'ConvertRace', 'ConvertRacePref', 'ConvertRarityControl',
-    'ConvertSoundType', 'ConvertStartLocPrio', 'ConvertTexMapFlags', 'ConvertUnitEvent',
-    'ConvertUnitState', 'ConvertUnitType', 'ConvertVersion', 'ConvertVolumeGroup',
-    'ConvertWeaponType', 'ConvertWidgetEvent',
-}
 
 function R.install(ctx, api)
     local common = {}
     local C = api.modules['jass.common'] or {}
+    local vm = JassVM.get(ctx)
 
-    for _, name in ipairs(CONVERT_NAMES) do
-        common[name] = function(_, i)
-            return H.integer(i, name, 0)
+    -- common.j 的 75 个纯函数（Convert*、字符串/数值转换、三角/平方根/Pow、
+    -- rawcode 互转等）由 Rust VM 的 common.rs 实现；这里不再保留第二份实现，
+    -- Lua 侧直接调用同一个 VM native。common.j 的 pure 清单由 VM 自己给出，
+    -- 避免 SIM 再次维护一份函数名单。
+    local function vm_forward(name)
+        return function(_, ...)
+            local target = vm
+            if not target then
+                local err
+                target, err = JassVM.get(ctx)
+                if not target then error(err or 'JASS VM unavailable', 2) end
+            end
+            if not target:is_loaded() then
+                local ok, load_err = target:load('', '')
+                if not ok then error(load_err, 2) end
+            end
+            local result, call_err = target:call_name(name, ...)
+            if call_err then error(call_err, 2) end
+            return result
         end
     end
 
-    -------------------------------------------------------------------
-    -- 数学（角度制）
-    -------------------------------------------------------------------
-    local rad = math.rad
-    local deg = math.deg
-    common.Deg2Rad = function(_, d) return rad(H.real(d, 'Deg2Rad')) end
-    common.Rad2Deg = function(_, r) return deg(H.real(r, 'Rad2Deg')) end
-    common.Sin = function(_, d) return math.sin(rad(H.real(d, 'Sin'))) end
-    common.Cos = function(_, d) return math.cos(rad(H.real(d, 'Cos'))) end
-    common.Tan = function(_, d) return math.tan(rad(H.real(d, 'Tan'))) end
-    common.Asin = function(_, r) return deg(math.asin(H.real(r, 'Asin'))) end
-    common.Acos = function(_, r) return deg(math.acos(H.real(r, 'Acos'))) end
-    common.Atan = function(_, r) return deg(math.atan(H.real(r, 'Atan'))) end
-    common.Atan2 = function(_, y, x) return deg(math.atan(H.real(y, 'Atan2'), H.real(x, 'Atan2'))) end
-    common.SquareRoot = function(_, r)
-        local v = H.real(r, 'SquareRoot')
-        if v < 0 then return 0.0 end
-        return math.sqrt(v)
+    if vm then
+        local ok, names = pcall(function() return vm:pure_natives() end)
+        if ok and type(names) == 'table' then
+            for _, name in ipairs(names) do
+                -- GetHandleId 需要 SIM 的句柄对象适配（不是纯 int），留下面处理。
+                if name ~= 'GetHandleId' then
+                    common[name] = vm_forward(name)
+                end
+            end
+        end
     end
-    common.Pow = function(_, a, b) return H.real(a, 'Pow') ^ H.real(b, 'Pow') end
-    common.RAbs = function(_, r) return math.abs(H.real(r, 'RAbs')) end
-    common.RSign = function(_, r)
-        local v = H.real(r, 'RSign')
-        if v > 0 then return 1.0 elseif v < 0 then return -1.0 else return 0.0 end
-    end
-    common.RMin = function(_, a, b) return math.min(H.real(a, 'RMin'), H.real(b, 'RMin')) end
-    common.RMax = function(_, a, b) return math.max(H.real(a, 'RMax'), H.real(b, 'RMax')) end
-    common.IMin = function(_, a, b) return math.min(H.integer(a, 'IMin'), H.integer(b, 'IMin')) end
-    common.IMax = function(_, a, b) return math.max(H.integer(a, 'IMax'), H.integer(b, 'IMax')) end
-    common.IMod = function(_, a, b)
-        return H.integer(a, 'IMod') % H.integer(b, 'IMod')
-    end
+
+    -- common.j 声明了、但 VM pure 层尚未覆盖的纯函数。
     common.ModuloInteger = function(_, a, b)
         local d = H.integer(b, 'ModuloInteger')
         if d == 0 then return 0 end
@@ -93,70 +56,9 @@ function R.install(ctx, api)
     end
 
     -------------------------------------------------------------------
-    -- 数值转换
+    -- SIM 状态桥接（VM 未实现的纯函数留在 SIM）
     -------------------------------------------------------------------
-    common.I2R = function(_, i) return H.integer(i, 'I2R') + 0.0 end
-    common.R2I = function(_, r)
-        local v = H.real(r, 'R2I')
-        if v >= 0 then return math.floor(v) end
-        return math.ceil(v)
-    end
-    common.I2S = function(_, i) return tostring(H.integer(i, 'I2S')) end
-    common.S2I = function(_, s)
-        local v = tonumber(H.string(s, 'S2I'))
-        return v and math.floor(v) or 0
-    end
-    common.R2S = function(_, r)
-        local v = H.real(r, 'R2S')
-        if v == math.floor(v) and math.abs(v) < 1e15 then
-            return string.format('%d.000', math.tointeger(v) or math.floor(v))
-        end
-        return string.format('%.3f', v)
-    end
-    common.S2R = function(_, s)
-        return tonumber(H.string(s, 'S2R')) or 0.0
-    end
-    common.R2SW = function(_, r, width, precision)
-        width = H.integer(width, 'R2SW', 0)
-        precision = H.integer(precision, 'R2SW', 0)
-        return string.format('%.' .. precision .. 'f', H.real(r, 'R2SW'))
-    end
-    common.I2B = function(_, i) return H.integer(i, 'I2B') ~= 0 end
-    common.B2I = function(_, b) return H.boolean(b, 'B2I') and 1 or 0 end
-
-    -------------------------------------------------------------------
-    -- 字符串
-    -------------------------------------------------------------------
-    common.StringLength = function(_, s) return #H.string(s, 'StringLength') end
-    common.SubString = function(_, s, start, finish)
-        s = H.string(s, 'SubString')
-        start = H.integer(start, 'SubString', 0)
-        finish = H.integer(finish, 'SubString', #s)
-        if start < 0 then start = 0 end
-        return s:sub(start + 1, finish)
-    end
-    common.StringCase = function(_, s, upper)
-        s = H.string(s, 'StringCase')
-        if H.boolean(upper, 'StringCase') then return s:upper() end
-        return s:lower()
-    end
-    common.StringHash = function(_, s)
-        s = H.string(s, 'StringHash')
-        local h = 0
-        for i = 1, #s do
-            h = (h * 31 + s:byte(i)) & 0xFFFFFFFF
-        end
-        if h > 0x7FFFFFFF then h = h - 0x100000000 end
-        return h
-    end
-    common.GetLocalizedString = function(_, s) return H.string(s, 'GetLocalizedString') end
     common.GetLocalizedHotkey = function(_, s) return H.string(s, 'GetLocalizedHotkey') end
-    common.GetObjectName = function(_, type_id)
-        return fourcc_string(type_id)
-    end
-    common.UnitId2String = function(_, id) return fourcc_string(id) end
-    common.AbilityId2String = function(_, id) return fourcc_string(id) end
-    common.OrderId2String = function(_, id) return fourcc_string(id) end
 
     -------------------------------------------------------------------
     -- 随机
@@ -182,7 +84,6 @@ function R.install(ctx, api)
         if id == 0 and type(h) == 'number' then return h end
         return id
     end
-    common.GetObjectName = function(_, type_id) return fourcc_string(type_id) end
 
     -------------------------------------------------------------------
     -- 游戏时间 / 状态

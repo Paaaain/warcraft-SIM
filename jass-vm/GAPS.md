@@ -9,6 +9,11 @@
   （93 个句柄类型、1162 个 native 声明、426 个常量）。
 - `crates/jass-vm/src/common.rs`：75 个纯 common.j 实现（44 个 `Convert*`、
   转换/字符串/数学、`GetHandleId`），由 DLL bridge 跳过 Lua hook 直接执行。
+- SIM Lua 侧不再重复实现这 75 个纯函数：`vm:pure_natives()` 暴露 VM 内置名单，
+  `src/sim/natives/common_core.lua` 直接经 `vm:call_name` 转发（VM 未加载时自动
+  加载 common-only 骨架）；需要 SIM 句柄适配的 `GetHandleId` 仍走 Lua 桥接。
+- 重复的 `jass-vm/vendor/lua` 运行时副本已删除；Lua 语法检查统一使用仓库根
+  `bin/lua53.exe`（`JASS_VM_LUA`/`--lua-exe` 仍可覆盖）。
 - `vm:check`：对 common.j + 调用方扩展 prelude + `war3map.j` 做不执行的
   语法/类型/名称/参数/重复声明检查。
 - `run.cmd <script.lua> --check`：递归检查项目/`--path`/`--map` 下 Lua 语法，
