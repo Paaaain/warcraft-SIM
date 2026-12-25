@@ -256,12 +256,6 @@ function Big.__len(self)
     return (bits + 7) // 8
 end
 
-function Big.__eq(a, b)
-    if type(a) ~= 'table' or type(b) ~= 'table' then return false end
-    if getmetatable(a) ~= Big or getmetatable(b) ~= Big then return false end
-    return compare(a.digits, b.digits) == 0
-end
-
 function Big.__gc(self)
     self.digits = nil
 end
@@ -326,16 +320,25 @@ function bignum.hex(binary)
 end
 
 --- 大端十六进制字符串转为小端二进制字节串。
+-- YDWE 语义：要求偶数长度（assert），逐字符按十六进制表取值；非法字符按 0 处理。
 function bignum.bin(hex)
-    local text = tostring(hex or ''):gsub('%s', '')
-    if #text % 2 ~= 0 then text = '0' .. text end
-    if text:find('[^0-9a-fA-F]') then
-        error('jass.bignum.bin: invalid hexadecimal string', 2)
+    local text = tostring(hex or '')
+    if #text % 2 ~= 0 then
+        error('jass.bignum.bin: hexadecimal string must have even length', 2)
+    end
+    local function nibble(ch)
+        local byte = ch:byte()
+        if byte >= 48 and byte <= 57 then return byte - 48 end
+        if byte >= 65 and byte <= 70 then return byte - 55 end
+        if byte >= 97 and byte <= 102 then return byte - 87 end
+        return 0
     end
     local count = #text // 2
     local out = {}
     for i = 1, count do
-        out[count - i + 1] = string.char(tonumber(text:sub(i * 2 - 1, i * 2), 16))
+        local hi = nibble(text:sub(i * 2 - 1, i * 2 - 1))
+        local lo = nibble(text:sub(i * 2, i * 2))
+        out[count - i + 1] = string.char((hi << 4) | lo)
     end
     return table.concat(out)
 end

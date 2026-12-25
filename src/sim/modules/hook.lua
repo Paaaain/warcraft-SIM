@@ -73,8 +73,10 @@ function M.new(ctx, api)
         __index = function(_, key)
             local entry = active[key]
             if entry then return entry.fn end
-            local fn = find_original(key)
-            return fn
+            -- 与 YDWE 一致：未安装 hook 的名称读取为 nil；原函数由
+            -- 已安装 hook 的最后一个参数提供。安装前的原函数可从 jass.common/
+            -- jass.code 模块直接获取。
+            return nil
         end,
         __newindex = function(_, key, value)
             if type(key) ~= 'string' then return end

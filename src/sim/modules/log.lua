@@ -10,7 +10,12 @@ local LEVEL_NAMES = { 'trace', 'debug', 'info', 'warn', 'error', 'fatal' }
 --- @param format fun(...): string 与宿主模块共用的参数格式化函数
 function M.new(ctx, format)
     local log = {}
-    local state = { level = 1, path = nil }
+    -- YDWE 的 jass.log 打开时就把 path 设为 log\log-YYYY-MM-DD-HH-MM-SS.log；
+    -- 这里保持同样的默认落盘目标（目录不存在时由 append_file 创建）。
+    local now = os.date('*t')
+    local default_path = string.format('log\\log-%04d-%02d-%02d-%02d-%02d-%02d.log',
+        now.year, now.month, now.day, now.hour, now.min, now.sec)
+    local state = { level = 1, path = default_path }
     local levels = {}
     for name in pairs(LEVELS) do levels[#levels + 1] = name end
     table.sort(levels, function(a, b) return LEVELS[a] < LEVELS[b] end)

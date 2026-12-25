@@ -1,7 +1,8 @@
 -- sim/modules/runtime.lua — jass.runtime 的运行期配置与错误回调
 --
 -- 字段在元表上实现：version 只读；console 与 jass.console.enable 同步；
--- error_handle 接到 sim/errors.lua，在每次错误捕获后调用（去重计数更新时也会调用）。
+-- error_handle 与 YDWE 一致默认 nil；脚本设置函数后接到 sim/errors.lua，在每次错误捕获后调用
+-- （去重计数更新时也会调用）。默认错误仍记录在 ctx.errors 中（不自动写日志）。
 -- sleep 在 SIM 中只影响 can_sleep 报告；TriggerSleepAction 始终由调度器安全等待。
 local M = {}
 
@@ -10,7 +11,10 @@ local M = {}
 function M.new(ctx, api)
     local runtime = {}
     local state = {
-        version = 'Lua 5.3.5 / wc3sim',
+        -- YDWE master YDWEVersion.h: 1.32.12；第 4 段是 YDWE 的日期 build。
+        -- 对齐 YDWE `jass.runtime.version`，SIM 自己的 Lua 版本另见 lua_version。
+        version = '1.32.12.261225',
+        lua_version = 'Lua 5.3.5',
         handle_level = 2,
         console = false,
         sleep = false,
@@ -20,11 +24,6 @@ function M.new(ctx, api)
         in_error_handler = false,
         started = os.clock(),
     }
-    state.error_handle = function(err)
-        local msg = tostring(err)
-        ctx:log('error', msg)
-        return msg
-    end
     ctx.runtime_internal = state
     ctx.runtime = runtime
 
@@ -32,14 +31,17 @@ function M.new(ctx, api)
         local stats = ctx.stats or {}
         local elapsed = (os.clock() - state.started) * 1000
         local calls = api and api.calls or 0
+        -- YDWE perf trace 的公开形状：total/call/event 三项，各带 count 与 time。
+        local events = stats.events or 0
         return string.format(
-            'total time[%.03fms], call count[%d], event count[%d], condition count[%d], action count[%d]',
-            elapsed, calls, stats.events or 0, stats.conditions or 0, stats.actions or 0)
+            'total time[%.03fms], call count[%d] time[%.03fms], event count[%d] time[%.03fms]',
+            elapsed, calls, elapsed, events, elapsed)
     end
 
     setmetatable(runtime, {
         __index = function(_, key)
             if key == 'version' then return state.version end
+            if key == 'lua_version' then return state.lua_version end
             if key == 'error_handle' then return state.error_handle end
             if key == 'handle_level' then return state.handle_level end
             if key == 'console' then
@@ -59,10 +61,14 @@ function M.new(ctx, api)
             if key == 'error_handle' then
                 if value == nil or type(value) == 'function' then state.error_handle = value end
             elseif key == 'handle_level' then
-                local level = math.tointeger(tonumber(value))
-                if level ~= nil and level >= 0 and level <= 2 then
-                    state.handle_level = level
+                -- YDWE 使用 luaL_checkinteger：接受 int32 范围内的整数/可转整数数字，
+                -- 不限制在 0..2；非数字类型（含 'bad'）抛出 Lua 错误。
+                local number = type(value) == 'number' and value or tonumber(value)
+                local level = number and math.tointeger(number)
+                if level == nil then
+                    error(('bad argument to handle_level (number expected, got %s)'):format(type(value)), 2)
                 end
+                state.handle_level = level
             elseif key == 'console' then
                 local enabled = value == true
                 state.console = enabled
@@ -80,7 +86,7 @@ function M.new(ctx, api)
                         debugger:set_port(port)
                     end
                 end
-            elseif key == 'version' or key == 'can_sleep' then
+            elseif key == 'version' or key == 'lua_version' or key == 'can_sleep' then
                 -- 只读属性：与真实平台一致，赋值被忽略。
             else
                 rawset(t, key, value)

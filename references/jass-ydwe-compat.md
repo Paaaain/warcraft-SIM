@@ -2,13 +2,13 @@
 
 对照日期：2026-12-25  
 YDWE 基线：[actboy168/YDWE](https://github.com/actboy168/YDWE) master `a69c315`（`YDWEVersion.h` = `1.32.12`，Lua 5.4 x86 + luaffi）  
-SIM 基线：`feat/jass-vm-dll` `e8b6c8c`（Lua 5.3.5，`test.cmd` 292/292）
+SIM 基线：`feat/jass-vm-dll`（对照时 `e8b6c8c`；Lua 5.3.5，`test.cmd` 292/292）；第二轮修正见“修正后状态”
 
 ## 范围与限制
 
 - 覆盖 SIM 暴露的 Lua 侧 `jass.*` **宿主模块接口与可观察行为**，不逐个对比 3490 个 JASS native 的游戏语义。
 - YDWE 地图侧 Lua 引擎是 War3 进程内的 C++ 插件（`yd_lua_engine`）：直接从 MPQ 加载 `script\war3map.lua`、调用真实 JASS native、访问真实 JASS 全局表。该引擎无法脱离 War3 离线运行，因此 YDWE 侧结论来自源码；SIM 侧在本机用 `helper.runtime()` 实际执行探针。无法离线验证的细节在表中标注“需游戏内实测”。
-- 本轮**未修改** `src/sim` 实现、未新增 DLL 或功能；只做源码审计、SIM 探针和本报告。
+- 第一轮只做源码审计、SIM 探针和本报告；第二轮按“除 `jass.japi` 外修正差异”修改了 `src/sim/modules/{runtime,common,hook,ai,log,console,bignum}` 相关行为、同步测试与 FFI bignum 包装；未新增 DLL、未新增 native/功能。
 - 本机 YDWE 自带 Lua 5.4 + `ffi.dll`（luaffi）已用于验证独立 FFI 包（见 [ffi/README.md](../ffi/README.md)），但该 Lua 运行时本身不包含 `jass.*` 模块；`jass.*` 的 YDWE 行为仍是源码级结论。
 
 ## 总结
@@ -21,9 +21,28 @@ SIM 的模块命名和大多数公开函数表与 YDWE 对齐得不错，但有�
 
 其余差异大多是 SIM 的有意扩展、旧行为保留或离线环境必然差异（见下表）。
 
+**第二轮已按用户要求修正（除 `jass.japi`）；以下“对照表/重点差异”保留第一轮基线，实际状态以“修正后状态”为准。**
+
+## 修正后状态（当前工作树，2026-12-25 第二轮）
+
+按“除 `jass.japi` 外修正差异”的要求，**已经修改 SIM 实现与本地回归断言**：
+
+- `jass.common`：增加 YDWE 风格动态代理——先查 common 原始表，再回退 `jass.code`（Blizzard 函数/常量），最后回退 `jass.globals`；`pairs(jass.common)` 只迭代函数（当前 1163 个，与 common.j 函数表一致）；未知名称赋值被忽略，已声明的 JASS 全局通过 `jass.globals` 写入。
+- `jass.runtime`：`version` 对齐为 `1.32.12.261225`（YDWE 1.32.12 风格，另提供 `lua_version`）；`error_handle` 默认改为 nil；`handle_level` 按 `luaL_checkinteger` 语义接受任意整数、对非数字抛错；`perftrace()` 对齐 YDWE 的 total/call/event 形状。
+- `jass.hook`：读取未 hook 名称返回 nil（不再返回原函数）；已安装 hook 的最后一个参数仍是原函数。
+- `jass.ai`：普通赋值被忽略（只读动态代理语义）。
+- `jass.log`：默认 `path` 为 `log\log-YYYY-MM-DD-HH-MM-SS.log`；保留 SIM 额外 `set_level`/`close`。
+- `jass.console`：`read`/`write` 改为无返回值（YDWE 语义）；保留 `push_input/_inputs` 测试注入扩展。
+- `jass.bignum`：`bin` 要求偶数长度、非法字符按 0、移除 `__eq`（值相等的新对象 `==` 为 false）；SIM 与 `ffi/bignum_*` 的 FFI 包装已同步。
+
+**按用户要求明确不改**：`jass.japi`（脚本内可调用注册仍缺失）。
+
+**仍未改（保留为 SIM 扩展/架构差异，或待游戏内实测）**：`jass.debug.gchash` 实际稳定排序效果、`currentpos` 的 Lua 文件行号语义、`handledef` 的 `type` 字符串、`jass.globals` 允许额外 overlay、`jass.slk` 的本地数据源、`jass.code` 拆分、`selector.unit_in_range`/`storm.exists`/message 扩展、`jass.log.set_level`/`close`、`console.push_input/_inputs`。其中 `gchash`、`currentpos`、`handledef` 是离线 SIM 的既有行为，删改会破坏现有 `test_gchash.lua` 等用例；如需“严格 YDWE 模式”可再单独开关处理。
+
 ## 模块对照表
 
-图例：✅ 兼容/一致（至少 API 与已测行为）；⚠️ 有行为差异；❌ 缺少 YDWE 能力；➕ SIM 额外扩展；🧱 结构/数据源不同，不能直接比较。
+图例：✅ 兼容/一致（至少 API 与已测行为）；⚠️ 有行为差异；❌ 缺少 YDWE 能力；➕ SIM 额外扩展；🧱 结构/数据源不同，不能直接比较。 
+**本表是修正前的对照基线；上面“修正后状态”列出的项已经对齐。**
 
 | 模块 | SIM 侧现状（探针/源码） | YDWE 侧行为（源码） | 判定与影响 |
 | --- | --- | --- | --- |

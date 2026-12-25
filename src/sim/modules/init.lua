@@ -658,6 +658,61 @@ function M.install(ctx, api)
     out['lpeglabel'] = require 'sim.modules.lpeglabel'.new(ctx, api)
     local ffi_factory = require 'sim.modules.ffi'
     out['ffi'] = ffi_factory.new(ctx, api)
+
+    -- -----------------------------------------------------------------------
+    -- YDWE 兼容：jass.common 是动态代理，而不是纯静态表。
+    --   * 先找 common 的 native/常量；
+    --   * 再找 jass.code 的 Blizzard.j 函数/常量（SIM 把这块拆到了 jass.code）；
+    --   * 最后回退到 jass.globals（地图 war3map.j 的全局变量）。
+    -- YDWE 的 __pairs 只迭代 JASS 函数；SIM 的 common 原始表还含 426 个常量，
+    -- 这里过滤为函数，避免 pairs(jass.common) 比 YDWE 多出常量。
+    -- unknown 的 jass.common 赋值在 YDWE 被忽略，只有有效 JASS 全局才写入。
+    -- -----------------------------------------------------------------------
+    local common = api.modules['jass.common']
+    local code = api.modules['jass.code']
+    local ai = api.modules['jass.ai']
+    local globals = out['jass.globals']
+    if type(common) == 'table' and getmetatable(common) == nil then
+        setmetatable(common, {
+            __index = function(_, key)
+                local value = rawget(common, key)
+                if value ~= nil then return value end
+                if code then
+                    value = rawget(code, key)
+                    if value ~= nil then return value end
+                end
+                if globals then return globals[key] end
+                return nil
+            end,
+            __newindex = function(_, key, value)
+                if rawget(common, key) ~= nil then
+                    rawset(common, key, value)
+                    return
+                end
+                -- 与 YDWE 一样，只写已声明的 JASS 全局；未知名称忽略。
+                local def = ctx.globals_info and ctx.globals_info.definition_map
+                    and ctx.globals_info.definition_map[key]
+                if def and globals then globals[key] = value end
+            end,
+            __pairs = function(self)
+                local key
+                return function()
+                    while true do
+                        key = next(self, key)
+                        if key == nil then return nil end
+                        local value = rawget(self, key)
+                        if type(value) == 'function' then return key, value end
+                    end
+                end
+            end,
+        })
+    end
+    if type(ai) == 'table' and getmetatable(ai) == nil then
+        -- YDWE 的 jass.ai 是只读动态代理（__newindex 无操作）。
+        setmetatable(ai, {
+            __newindex = function(_, _, _) end,
+        })
+    end
     return out
 end
 

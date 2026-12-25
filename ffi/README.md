@@ -94,8 +94,8 @@ print(bn.hex(bn.sha1('abc')))            --> A9993E364706816ABA3E25717850C26C9CD
 ```
 
 提供 `hex(binary)`、`bin(hex)`、`new(binary)`、`sha1(data)`，以及
-`big:powmod(exponent, modulus)`、`tostring`、`#`、`==`；语义与 `jass.bignum` 一致
-（二进制小端，十六进制大端）。C ABI：
+`big:powmod(exponent, modulus)`、`tostring`、`#`；语义与 `jass.bignum` 一致
+（二进制小端，十六进制大端；`bin` 要求偶数长度，非法字符按 0，无 `__eq`）。C ABI：
 `bignum_version`、`bignum_lua_compat`、`bignum_last_error`、
 `bignum_sha1(data,len,out20)`、`bignum_powmod(base,blen,exp,elen,mod,mlen,out,out_cap)`。
 
