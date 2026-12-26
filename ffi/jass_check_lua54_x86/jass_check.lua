@@ -293,7 +293,7 @@ local function call_raw(handle, prelude, text, is_file)
     else
         ptr = handle.jass_check_json_len(pbuf, sbuf, out_len)
     end
-    if ptr == nil or ffi.cast('intptr_t', ptr) == 0 then
+    if ptr == nil or tonumber(ffi.cast('intptr_t', ptr)) == 0 then
         local ep = handle.jass_check_last_error()
         local msg = (ep ~= nil) and ffi.string(ep) or 'unknown error'
         return nil, msg

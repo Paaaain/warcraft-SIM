@@ -12,7 +12,7 @@
 | `src/xml.rs` | OOXML XML 解析（命名空间不敏感、实体/CDATA/注释） |
 | `src/xlsx.rs` | 工作簿/工作表/样式/表格/绘图等模型组装 |
 | `src/json.rs` | 输出值树 + JSON 序列化 |
-| `../xlsx-reader-lua/src/lib.rs` | `luaopen_libxl_excel`、`xlsx_read_json` C ABI |
+| `../xlsx-reader-lua/src/lib.rs` | `luaopen_libxl_excel`、路径/二进制读取与 C ABI |
 | `tests/parser.rs` | XlsxWriter + openpyxl 真实 xlsx 夹具测试 |
 
 ## 构建
@@ -34,20 +34,38 @@ local excel = require 'libxl.excel'
 local wb, err = excel:read('path/to/book.xlsx')      -- 等价 excel:load(path) / excel:read_xlsx(path)
 local wb2, err2 = excel:load()                      -- 旧行为：excel_data.lua 快照（热更新）
 local json = excel:read_json('path/to/book.xlsx')   -- 同一模型的 UTF-8 JSON
+
+-- 直接解析内存中的 xlsx 字节，不需要文件路径
+local f = assert(io.open('path/to/book.xlsx', 'rb'))
+local data = f:read('a')
+f:close()
+local wb3, err3 = excel:read_bytes(data)            -- 等价 excel:load_bytes(data) / excel:read_xlsx_bytes(data)
+local json3 = excel:read_json_bytes(data)
 local ok, dll_path = excel:has_rust_reader()
 ```
 
+`excel:read(source)` / `excel:read_json(source)` 在字符串以 ZIP 文件头 `PK` 开头时也会自动
+走二进制模式；显式调用 `read_bytes` / `read_json_bytes` 更清晰，也不会与路径混淆。
+
 `package.loadlib("bin/xlsx_reader.dll", "luaopen_libxl_excel")` 也可直接得到 DLL 模块：
-`mod.read(path)`、`mod.read_json(path)`、`mod.version()`。
+`mod.read(path)`、`mod.read_json(path)`、`mod.read_bytes(data)`、
+`mod.load_bytes(data)`、`mod.read_json_bytes(data)`、`mod.version()`。
 
 ### C ABI
 
 ```c
 const char* xlsx_version(void);
 char* xlsx_read_json(const char* path);  // NULL on error; free with xlsx_free
+char* xlsx_read_json_len(const char* path, size_t* out_len);
+char* xlsx_read_json_bytes(const uint8_t* data, size_t len); // 二进制 xlsx，无需路径
+char* xlsx_read_json_bytes_len(const uint8_t* data, size_t len, size_t* out_len);
 void xlsx_free(char* ptr);
 const char* xlsx_last_error(void);
 ```
+
+`xlsx_read_json_bytes*` 接收已在内存中的 `.xlsx/.xlsm` 字节（无需 NUL 结尾，可含任意二进制），
+成功时返回 JSON（由 Rust 分配，用 `xlsx_free` 释放），失败时返回 NULL 并设置 `xlsx_last_error`。
+返回的 JSON 与路径 API 相同，只是不含顶层 `path` 字段（工作表/部件自带的 `path` 仍是部件路径）。
 
 ## 返回模型（关键字段）
 

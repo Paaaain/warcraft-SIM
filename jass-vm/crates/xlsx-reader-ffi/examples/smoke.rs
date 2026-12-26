@@ -2,7 +2,8 @@
 
 //! x86 smoke test for the pure C ABI DLL: dynamically loads it with
 //! LoadLibraryA/GetProcAddress (the same operations performed by ffi.load),
-//! calls xlsx_read_json_len, prints length + a prefix, frees the string.
+//! calls xlsx_read_json_len and xlsx_read_json_bytes_len, prints lengths +
+//! a prefix, frees the strings.
 //!
 //! cargo run --offline --release -p xlsx-reader-ffi --example smoke \
 //!   --target i686-pc-windows-msvc --no-default-features --features lua53 -- \
@@ -39,6 +40,8 @@ fn main() {
     let abi: extern "C" fn() -> u32 = symbol(module, "xlsx_abi_version");
     let read: extern "C" fn(*const c_char, *mut usize) -> *mut c_char =
         symbol(module, "xlsx_read_json_len");
+    let read_bytes: extern "C" fn(*const u8, usize, *mut usize) -> *mut c_char =
+        symbol(module, "xlsx_read_json_bytes_len");
     let last_error: extern "C" fn() -> *const c_char = symbol(module, "xlsx_last_error");
     let free: extern "C" fn(*mut c_char) = symbol(module, "xlsx_free");
 
@@ -61,6 +64,24 @@ fn main() {
         let text = String::from_utf8_lossy(bytes);
         println!("json_len={len} prefix={}", &text[..text.len().min(80)]);
         assert!(text.contains("\"format\":\"xlsx\""));
+        free(ptr);
+
+        let bytes = std::fs::read(args[2].as_str()).expect("read fixture bytes");
+        let mut bytes_len = 0usize;
+        let ptr = read_bytes(bytes.as_ptr(), bytes.len(), &mut bytes_len);
+        assert!(
+            !ptr.is_null(),
+            "xlsx_read_json_bytes_len failed: {}",
+            CStr::from_ptr(last_error()).to_string_lossy()
+        );
+        let out = std::slice::from_raw_parts(ptr.cast::<u8>(), bytes_len);
+        let text = String::from_utf8_lossy(out);
+        println!(
+            "bytes_json_len={bytes_len} prefix={}",
+            &text[..text.len().min(80)]
+        );
+        assert!(text.contains("\"format\":\"xlsx\""));
+        assert!(text.contains("\"display_name\":\"超级表\""));
         free(ptr);
         FreeLibrary(module);
     }

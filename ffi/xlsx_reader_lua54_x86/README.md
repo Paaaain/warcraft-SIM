@@ -6,6 +6,10 @@
 ```lua
 local xlsx = require 'xlsx'
 local wb, err = xlsx.read('book.xlsx')
+local f = assert(io.open('book.xlsx', 'rb'))
+local data = f:read('a')
+f:close()
+local wb_mem, err2 = xlsx.read_bytes(data)     -- 二进制数据读取，不需要路径
 print(xlsx.version(), xlsx.lua_compat(), wb.tables[1].name)
 ```
 

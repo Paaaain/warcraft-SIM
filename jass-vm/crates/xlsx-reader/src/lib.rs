@@ -32,6 +32,11 @@ pub fn read_xlsx_bytes(bytes: &[u8]) -> Result<Value, String> {
     xlsx::parse_workbook(bytes)
 }
 
+/// Parse an xlsx byte buffer and serialize the result as UTF-8 JSON.
+pub fn read_xlsx_bytes_json(bytes: &[u8]) -> Result<String, String> {
+    read_xlsx_bytes(bytes).map(|value| value.to_json())
+}
+
 /// Parse an xlsx file on disk into a JSON-like value tree.
 pub fn read_xlsx(path: &str) -> Result<Value, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("无法读取 xlsx 文件 {path}: {e}"))?;

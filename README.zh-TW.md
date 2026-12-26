@@ -136,7 +136,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 - JASS 語法／型別／執行由 Rust VM 負責，但 JASS native 仍由 SIM 提供；不編譯 vJASS/Zinc，
   JASS 回呼內的 `TriggerSleepAction` 暫未與 SIM 排程器合併。
 - `libxl.excel` 支援 `excel_data.lua` 快照，也可透過 Rust `bin/xlsx_reader.dll` 解析
-  `.xlsx/.xlsm`（超級表／ListObject、樣式、公式快取、註解、圖表等；加密 xlsx 與舊 .xls/.xlsb 不支援）。
+  `.xlsx/.xlsm`（超級表／ListObject、樣式、公式快取、註解、圖表等；加密 xlsx 與舊 .xls/.xlsb 不支援）；
+  `excel:read_bytes(data)`／`excel:read_json_bytes(data)` 可直接解析記憶體中的 xlsx 二進位資料，無需路徑。
 - 報告只能作為**離線回歸證據**，不能替代真實遊戲驗證，也不能宣稱線上無問題。
 
 詳細邊界見 [references/boundaries.md](references/boundaries.md)，更多資料見

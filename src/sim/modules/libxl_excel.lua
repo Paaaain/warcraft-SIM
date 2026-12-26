@@ -156,6 +156,29 @@ local function read_xlsx_path(ctx, path)
     return wb
 end
 
+local function read_xlsx_data(ctx, data)
+    if type(data) ~= 'string' then
+        return nil, 'libxl.excel: 需要 xlsx 二进制字符串'
+    end
+    local mod, dll_path, errors = load_xlsx_dll(ctx)
+    if not mod then
+        return nil, ('libxl.excel: 找不到可用的 xlsx_reader.dll（候选 bin/xlsx_reader.dll）: %s')
+            :format(table.concat(errors or {}, '; '))
+    end
+    local wb, err = mod.read_bytes(data)
+    if wb == nil then
+        return nil, ('libxl.excel: 解析 xlsx 二进制数据失败: %s'):format(tostring(err))
+    end
+    wb.dll_path = dll_path
+    return wb
+end
+
+local function looks_like_xlsx(data)
+    if type(data) ~= 'string' or #data < 4 then return false end
+    local sig = data:sub(1, 4)
+    return sig == 'PK\003\004' or sig == 'PK\005\006' or sig == 'PK\007\008'
+end
+
 function M.new(ctx)
     local module = {
         snapshot_path = nil,
@@ -164,8 +187,9 @@ function M.new(ctx)
         source_path = nil,
     }
 
-    --- read(path): 直接解析 .xlsx/.xlsm，返回 Rust 模型（或 nil, err）。
+    --- read(path_or_bytes): 解析 xlsx 路径，或直接解析 xlsx 二进制数据。
     function module:read(path)
+        if looks_like_xlsx(path) then return self:read_bytes(path) end
         local wb, err = read_xlsx_path(ctx, path)
         if wb then
             self.engine = 'rust-xlsx'
@@ -174,13 +198,38 @@ function M.new(ctx)
         return wb, err
     end
 
-    --- read_json(path): 返回 UTF-8 JSON 字符串（调试/外部消费）。
+    --- read_bytes(data): 直接解析内存中的 .xlsx/.xlsm 二进制数据，不需要文件路径。
+    function module:read_bytes(data)
+        local wb, err = read_xlsx_data(ctx, data)
+        if wb then
+            self.engine = 'rust-xlsx'
+            self.source_path = nil
+        end
+        return wb, err
+    end
+
+    --- read_json(path_or_bytes): 返回 UTF-8 JSON 字符串（调试/外部消费）。
     function module:read_json(path)
+        if looks_like_xlsx(path) then return self:read_json_bytes(path) end
         local mod = load_xlsx_dll(ctx)
         if not mod then return nil, 'libxl.excel: 找不到 xlsx_reader.dll' end
         local json, err = mod.read_json(path)
         if json == nil then
             return nil, ('libxl.excel: 读取 xlsx 失败 %s: %s'):format(tostring(path), tostring(err))
+        end
+        return json
+    end
+
+    --- read_json_bytes(data): 二进制 xlsx 数据 -> UTF-8 JSON 字符串。
+    function module:read_json_bytes(data)
+        local mod = load_xlsx_dll(ctx)
+        if not mod then return nil, 'libxl.excel: 找不到 xlsx_reader.dll' end
+        if type(data) ~= 'string' then
+            return nil, 'libxl.excel: 需要 xlsx 二进制字符串'
+        end
+        local json, err = mod.read_json_bytes(data)
+        if json == nil then
+            return nil, ('libxl.excel: 解析 xlsx 二进制数据失败: %s'):format(tostring(err))
         end
         return json
     end
@@ -211,6 +260,8 @@ function M.new(ctx)
     module.load_xlsx = module.load
     module.read_xlsx = module.read
     module.xlsx = module.read
+    module.load_bytes = module.read_bytes
+    module.read_xlsx_bytes = module.read_bytes
 
     module:load()
     return module

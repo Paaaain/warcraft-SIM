@@ -150,6 +150,7 @@ cargo test --offline -p xlsx-reader
 ```lua
 local excel = require 'libxl.excel'
 local wb, err = excel:read('path/to/book.xlsx')  -- 或 excel:load(path) / excel:read_xlsx(path)
+local wb_bytes, err2 = excel:read_bytes(xlsx_bytes) -- 直接解析二进制数据，无需路径
 local snap = excel:load()                        -- 旧 excel_data.lua 快照，行为不变
 ```
 
@@ -170,7 +171,9 @@ attributes`；结构化引用公式按原文本保留。支持共享字符串/�
 `crates/xlsx-reader-ffi` 分别带 `--features lua53` / `--features lua54` 编译为 32 位
 x86 DLL，不链接 lua53/lua54，目录内自带 `xlsx.lua`（`ffi.load` + `ffi.cdef` + JSON
 解码）和示例；C ABI 为 `xlsx_read_json(path)` / `xlsx_read_json_len(path, out_len)` /
-`xlsx_free(ptr)` / `xlsx_version()` / `xlsx_lua_compat()` / `xlsx_last_error()`。
+`xlsx_read_json_bytes(data, len)` / `xlsx_read_json_bytes_len(data, len, out_len)` /
+`xlsx_free(ptr)` / `xlsx_version()` / `xlsx_lua_compat()` / `xlsx_last_error()`；
+FFI 包装同时提供 `xlsx.read_bytes(data)` 与 `xlsx.read_json_bytes(data)`。
 
 同目录还有两个纯 C ABI 的 FFI 包：`crates/bignum-ffi` → `ffi/bignum_lua53_x86/`、
 `ffi/bignum_lua54_x86/`（大整数模幂/SHA-1，兼容 `jass.bignum` API）；以及

@@ -16,6 +16,9 @@
 //! const char* xlsx_lua_compat(void);
 //! char*       xlsx_read_json(const char* utf8_path);
 //! char*       xlsx_read_json_len(const char* utf8_path, size_t* out_len);
+//! char*       xlsx_read_json_bytes(const uint8_t* data, size_t len);
+//! char*       xlsx_read_json_bytes_len(const uint8_t* data, size_t len,
+//!                                      size_t* out_len);
 //! void        xlsx_free(char* ptr);
 //! const char* xlsx_last_error(void);
 //! ```
@@ -28,6 +31,23 @@ static LAST_ERROR: Mutex<Option<CString>> = Mutex::new(None);
 fn set_last_error(message: &str) {
     if let Ok(mut guard) = LAST_ERROR.lock() {
         *guard = CString::new(message.replace('\0', " ")).ok();
+    }
+}
+
+fn json_to_c_string(json: String, out_len: *mut usize) -> *mut c_char {
+    match CString::new(json) {
+        Ok(cstr) => {
+            let len = cstr.as_bytes().len();
+            let ptr = cstr.into_raw();
+            if !out_len.is_null() {
+                unsafe { *out_len = len };
+            }
+            ptr
+        }
+        Err(_) => {
+            set_last_error("xlsx_read_json: JSON output contains NUL");
+            std::ptr::null_mut()
+        }
     }
 }
 
@@ -89,20 +109,45 @@ pub extern "C" fn xlsx_read_json_len(path: *const c_char, out_len: *mut usize) -
         return std::ptr::null_mut();
     };
     match xlsx_reader::read_xlsx_json(path) {
-        Ok(json) => match CString::new(json) {
-            Ok(cstr) => {
-                let len = cstr.as_bytes().len();
-                let ptr = cstr.into_raw();
-                if !out_len.is_null() {
-                    unsafe { *out_len = len };
-                }
-                ptr
-            }
-            Err(_) => {
-                set_last_error("xlsx_read_json: JSON output contains NUL");
-                std::ptr::null_mut()
-            }
-        },
+        Ok(json) => json_to_c_string(json, out_len),
+        Err(err) => {
+            set_last_error(&err);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Parse xlsx bytes already loaded in memory. This is the path-free equivalent
+/// of `xlsx_read_json`; `data` need not be NUL-terminated and may contain
+/// arbitrary binary bytes. Returns a Rust-allocated NUL-terminated UTF-8 JSON
+/// string (release with `xlsx_free`), or NULL on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn xlsx_read_json_bytes(data: *const u8, len: usize) -> *mut c_char {
+    xlsx_read_json_bytes_len(data, len, std::ptr::null_mut())
+}
+
+/// Binary-data variant of `xlsx_read_json_len`. Writes the JSON byte length
+/// (excluding the trailing NUL) into `out_len` when non-NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn xlsx_read_json_bytes_len(
+    data: *const u8,
+    len: usize,
+    out_len: *mut usize,
+) -> *mut c_char {
+    if !out_len.is_null() {
+        unsafe { *out_len = 0 };
+    }
+    if len > 0 && data.is_null() {
+        set_last_error("xlsx_read_json_bytes: data is NULL");
+        return std::ptr::null_mut();
+    }
+    let bytes = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(data, len) }
+    };
+    match xlsx_reader::read_xlsx_bytes_json(bytes) {
+        Ok(json) => json_to_c_string(json, out_len),
         Err(err) => {
             set_last_error(&err);
             std::ptr::null_mut()
@@ -131,3 +176,33 @@ pub extern "C" fn xlsx_abi_version() -> u32 {
 // toolchains where it is unused in signatures.
 #[allow(dead_code)]
 fn _abi_marker(_: *mut c_void) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_json_from_memory_bytes() {
+        let bytes = include_bytes!("../../xlsx-reader/tests/fixtures/features.xlsx");
+        let mut len = 0usize;
+        let ptr = xlsx_read_json_bytes_len(bytes.as_ptr(), bytes.len(), &mut len);
+        assert!(!ptr.is_null());
+        let text = unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() };
+        assert_eq!(text.len(), len);
+        assert!(text.contains("\"format\":\"xlsx\""));
+        assert!(text.contains("\"display_name\":\"超级表\""));
+        xlsx_free(ptr);
+    }
+
+    #[test]
+    fn byte_api_reports_null_and_invalid_data() {
+        let ptr = xlsx_read_json_bytes(std::ptr::null(), 4);
+        assert!(ptr.is_null());
+        let mut len = 99usize;
+        let ptr = xlsx_read_json_bytes_len(b"not an xlsx".as_ptr(), 11, &mut len);
+        assert!(ptr.is_null());
+        assert_eq!(len, 0);
+        let msg = unsafe { CStr::from_ptr(xlsx_last_error()) }.to_string_lossy();
+        assert!(msg.contains("xlsx"));
+    }
+}

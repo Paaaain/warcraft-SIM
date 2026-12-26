@@ -193,6 +193,8 @@ const char* xlsx_lua_compat(void);
 const char* xlsx_last_error(void);
 char* xlsx_read_json(const char* path);
 char* xlsx_read_json_len(const char* path, size_t* out_len);
+char* xlsx_read_json_bytes(const uint8_t* data, size_t len);
+char* xlsx_read_json_bytes_len(const uint8_t* data, size_t len, size_t* out_len);
 void xlsx_free(char* ptr);
 uint32_t xlsx_abi_version(void);
 ]]
@@ -288,15 +290,22 @@ function M.lua_compat()
     return nil
 end
 
---- read_json(path) -> JSON string | nil, err
+local function looks_like_xlsx(data)
+    if #data < 4 then return false end
+    local sig = data:sub(1, 4)
+    return sig == 'PK\003\004' or sig == 'PK\005\006' or sig == 'PK\007\008'
+end
+
+--- read_json(path_or_bytes) -> JSON string | nil, err
 function M.read_json(a, b)
     local path = (type(a) == 'table') and b or a
     if type(path) ~= 'string' or path == '' then
-        return nil, 'xlsx.read_json: path must be a non-empty string'
+        return nil, 'xlsx.read_json: path or binary data must be a non-empty string'
     end
+    if looks_like_xlsx(path) then return M.read_json_bytes(path) end
     local handle, err = M.load_dll()
     if not handle then return nil, err end
-    local ok, result = pcall(function()
+    local ok, result, err = pcall(function()
         local n = #path
         local buf = ffi.new('char[?]', n + 1)
         ffi.copy(buf, path, n)
@@ -308,7 +317,7 @@ function M.read_json(a, b)
         else
             ptr = handle.xlsx_read_json(buf)
         end
-        if ptr == nil or ffi.cast('intptr_t', ptr) == 0 then
+        if ptr == nil or tonumber(ffi.cast('intptr_t', ptr)) == 0 then
             local ep = handle.xlsx_last_error()
             local msg = (ep ~= nil) and ffi.string(ep) or 'unknown error'
             return nil, msg
@@ -324,6 +333,7 @@ function M.read_json(a, b)
         return out
     end)
     if not ok then return nil, 'xlsx FFI 调用失败: ' .. tostring(result) end
+    if result == nil then return nil, err or 'xlsx: unknown error' end
     return result
 end
 
@@ -334,9 +344,60 @@ function M.read(a, b)
     return json_decode(json)
 end
 
+--- read_json_bytes(data) -> JSON string | nil, err
+--- `data` is the raw .xlsx/.xlsm byte string; no filesystem path is needed.
+function M.read_json_bytes(a, b)
+    local data = (type(a) == 'table') and b or a
+    if type(data) ~= 'string' then
+        return nil, 'xlsx.read_json_bytes: data must be a binary string'
+    end
+    local handle, err = M.load_dll()
+    if not handle then return nil, err end
+    local ok, result, err = pcall(function()
+        local n = #data
+        local buf = ffi.new('uint8_t[?]', math.max(1, n))
+        if n > 0 then ffi.copy(buf, data, n) end
+        local out_len = ffi.new('size_t[1]')
+        local ptr
+        if handle.xlsx_read_json_bytes_len ~= nil then
+            ptr = handle.xlsx_read_json_bytes_len(buf, n, out_len)
+        else
+            ptr = handle.xlsx_read_json_bytes(buf, n)
+        end
+        if ptr == nil or tonumber(ffi.cast('intptr_t', ptr)) == 0 then
+            local ep = handle.xlsx_last_error()
+            local msg = (ep ~= nil) and ffi.string(ep) or 'unknown error'
+            return nil, msg
+        end
+        local length = tonumber(out_len[0])
+        local out
+        if length and length > 0 then
+            out = ffi.string(ptr, length)
+        else
+            out = ffi.string(ptr)
+        end
+        handle.xlsx_free(ptr)
+        return out
+    end)
+    if not ok then return nil, 'xlsx FFI 调用失败: ' .. tostring(result) end
+    if result == nil then return nil, err or 'xlsx: unknown error' end
+    return result
+end
+
+--- read_bytes(data) -> workbook table | nil, err
+--- `data` is the raw .xlsx/.xlsm byte string; no filesystem path is needed.
+function M.read_bytes(a, b)
+    local json, err = M.read_json_bytes(a, b)
+    if not json then return nil, err end
+    return json_decode(json)
+end
+
 M.load = M.read
 M.read_xlsx = M.read
 M.load_xlsx = M.read
 M.open = M.read
+M.load_bytes = M.read_bytes
+M.read_xlsx_bytes = M.read_bytes
+M.open_bytes = M.read_bytes
 
 return M

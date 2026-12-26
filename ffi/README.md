@@ -33,6 +33,13 @@ print(wb.tables[1].name)                     -- 超级表
 print(wb.sheets[1].cells[1].address, wb.sheets[1].cells[1].value)
 
 local json = xlsx.read_json('book.xlsx')     -- 原始 JSON 字符串
+
+-- 已有 xlsx 二进制数据（如来自内存/网络/其他库）时无需路径
+local f = assert(io.open('book.xlsx', 'rb'))
+local data = f:read('a')
+f:close()
+local wb2, err2 = xlsx.read_bytes(data)      -- 等价 xlsx.load_bytes(data) / xlsx.read_xlsx_bytes(data)
+local json2 = xlsx.read_json_bytes(data)
 ```
 
 如果 DLL 不在 `xlsx.lua` 同目录：
@@ -51,6 +58,8 @@ ffi.cdef [[
   const char* xlsx_last_error(void);
   char* xlsx_read_json(const char* path);
   char* xlsx_read_json_len(const char* path, size_t* out_len);
+  char* xlsx_read_json_bytes(const uint8_t* data, size_t len);
+  char* xlsx_read_json_bytes_len(const uint8_t* data, size_t len, size_t* out_len);
   void xlsx_free(char* ptr);
   uint32_t xlsx_abi_version(void);
 ]]
@@ -63,6 +72,12 @@ lib.xlsx_free(ptr)
 ```
 
 `xlsx.lua` 自带纯 Lua JSON 解码器，不依赖 SIM 的 `sim.json` 或第三方库。
+
+`xlsx.read_bytes(data)` / `xlsx.read_json_bytes(data)` 接受任意二进制 xlsx 字节串（无需
+NUL 结尾、无需文件路径）；失败时返回 `nil, err`。底层 `xlsx_read_json_bytes_len` 成功返回
+JSON（`xlsx_free` 释放），失败返回 NULL 并写入 `xlsx_last_error`；结果不含顶层 `path` 字段。
+`xlsx.read(source)` / `xlsx.read_json(source)` 在字符串以 ZIP 头 `PK` 开头时也会自动按二进制
+数据读取；显式 `read_bytes` / `read_json_bytes` 更适合处理未知来源的数据。
 JSON 数组里的 `null` 会保留为 `xlsx.json_null` 占位（用 `xlsx.is_null(v)` 判断），
 对象里的 `null` 字段被省略（nil）。
 

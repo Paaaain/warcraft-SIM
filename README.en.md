@@ -150,7 +150,8 @@ Local development-only directories (`tests/`, `examples/`, `docs/`, `third_party
   merged with the SIM scheduler.
 - `libxl.excel` supports `excel_data.lua` snapshots and parses `.xlsx/.xlsm` through the Rust
   `bin/xlsx_reader.dll` (tables/ListObjects, styles, cached formulas, comments, charts, ...);
-  encrypted xlsx and legacy `.xls/.xlsb` are unsupported.
+  encrypted xlsx and legacy `.xls/.xlsb` are unsupported. `excel:read_bytes(data)` /
+  `excel:read_json_bytes(data)` parse xlsx bytes already in memory without a filesystem path.
 - Reports are **offline regression evidence only**; they do not replace real game validation.
 
 See [references/boundaries.md](references/boundaries.md) for details and

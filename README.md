@@ -135,7 +135,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 - JASS 语法/类型/执行由 Rust VM 负责，但 JASS native 仍由 SIM 提供；不编译 vJASS/Zinc，
   JASS 回调内的 `TriggerSleepAction` 暂未与 SIM 调度器合并。
 - `libxl.excel` 支持 `excel_data.lua` 快照，也通过 Rust `bin/xlsx_reader.dll` 解析
-  `.xlsx/.xlsm`（超级表/ListObject、样式、公式缓存、批注、图表等；加密 xlsx 与旧 .xls/.xlsb 不支持）。
+  `.xlsx/.xlsm`（超级表/ListObject、样式、公式缓存、批注、图表等；加密 xlsx 与旧 .xls/.xlsb 不支持）；
+  `excel:read_bytes(data)` / `excel:read_json_bytes(data)` 可直接解析内存中的 xlsx 二进制数据，无需路径。
 - 报告只能作为**离线回归证据**，不能替代真实游戏验证，也不能宣称线上无问题。
 
 详细边界见 [references/boundaries.md](references/boundaries.md)，更多资料见
@@ -145,4 +146,3 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\install_skill.ps1" 
 
 本项目采用 MIT 许可；内置 Lua 5.3.5、LNI、openwar3 等第三方组件的许可与来源见
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及 [jass-vm/licenses/](jass-vm/licenses/)。
-
